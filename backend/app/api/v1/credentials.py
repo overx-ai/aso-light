@@ -4,10 +4,9 @@ from typing import Any
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import func, select
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-
-from sqlalchemy import inspect as sa_inspect
 
 from app.core.security import encrypt_value, get_current_user
 from app.db.session import get_session
@@ -137,11 +136,9 @@ async def delete_credential(
             detail="Not authorized to delete this credential",
         )
 
-    app_count = (
-        await session.execute(
-            select(func.count()).select_from(App).where(App.credential_id == credential.id)
-        )
-    ).scalar_one()
+    app_count = await session.scalar(
+        select(func.count()).select_from(App).where(App.credential_id == credential.id)
+    )
     if confirm_app_count != app_count:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

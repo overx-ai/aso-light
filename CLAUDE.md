@@ -22,7 +22,7 @@ App Store Optimization SaaS — web-based alternative to aso.dev. Focuses on pri
 - **Error messages**: never expose raw Python errors to API responses; use `HTTPException`. Signal local guard failures with a dedicated exception type (`ASCRequestInvalidError`, `IAPScheduleUnsyncedError`, `ChildResourceNotFoundError` in `app/services/asc/errors.py`) — **never a bare `ValueError`**: `json.JSONDecodeError` is a `ValueError`, so a caller catching it around any JSON-parsing service call turns a malformed upstream body into a confident 4xx whose detail is a raw Python message
 - **ASC errors in REST routes**: `raise asc_http_exception(exc)` from `app/api/v1/_deps.py` — never forward Apple's status (an Apple 401 would log the user out); 401/403 → 502 "re-upload your .p8", network → 504 with a fixed detail
 - **Model style**: SQLAlchemy 2.0 mapped_column with `Mapped[type]` annotations
-- **Relationships are `lazy="raise"`** (`LAZY_RAISE` in `app/db/base.py`): opt in per query with `selectinload()`; never rely on implicit loading. Delete cascades still work: the unit of work loads child collections despite `raise`
+- **Relationships are `lazy="raise_on_sql"`** (`LAZY_RAISE` in `app/db/base.py`): reading an unloaded relationship that would need SQL raises, so opt in per query with `selectinload()`; a many-to-one already in the session resolves from the identity map. Delete cascades still work: the unit of work loads child collections despite the raise
 - **FastAPI**: `redirect_slashes=False` — route paths use `""` not `"/"` for root endpoints
 - **httpx**: use `aclose()` not `close()` on `AsyncClient`
 - **ASC territory codes**: ASC API returns alpha-3 (ARE, USA); our DB uses alpha-2 (AE, US) — use `ALPHA2_TO_ALPHA3` from `app/data/territories.py`

@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.exc import InvalidRequestError
 
 from app.api.v1._deps import _get_verified_app
 from app.api.v1.credentials import delete_credential
@@ -149,7 +150,27 @@ def test_get_verified_app_does_not_load_the_data_graph(graph: SeededGraph):
     assert run_async(_graph_sql_for(load)) == []
 
 
-async def _delete_and_flush(model, pk: int) -> None:
+def test_unloaded_relationship_refuses_implicit_sql(graph: SeededGraph):
+    async def go():
+        async with async_session_factory() as session:
+            app = await session.get(App, graph.app_id)
+            with pytest.raises(InvalidRequestError):
+                app.keyword_trackings
+
+    run_async(go())
+
+
+def test_many_to_one_resolves_from_the_identity_map(graph: SeededGraph):
+    async def go():
+        async with async_session_factory() as session:
+            app = await session.get(App, graph.app_id)
+            tracking = await session.get(KeywordTracking, graph.tracking_id)
+            assert tracking.app is app
+
+    run_async(go())
+
+
+async def _delete_and_commit(model, pk: int) -> None:
     async with async_session_factory() as session:
         obj = (await session.execute(select(model).where(model.id == pk))).scalar_one()
         await session.delete(obj)
@@ -158,7 +179,7 @@ async def _delete_and_flush(model, pk: int) -> None:
 
 def test_deleting_a_subscription_removes_its_prices(graph: SeededGraph):
     async def go():
-        await _delete_and_flush(Subscription, graph.subscription_id)
+        await _delete_and_commit(Subscription, graph.subscription_id)
         async with async_session_factory() as session:
             return await _count(
                 session, SubscriptionPrice, SubscriptionPrice.subscription_id == graph.subscription_id,
@@ -169,7 +190,7 @@ def test_deleting_a_subscription_removes_its_prices(graph: SeededGraph):
 
 def test_deleting_an_iap_removes_its_prices(graph: SeededGraph):
     async def go():
-        await _delete_and_flush(InAppPurchase, graph.iap_id)
+        await _delete_and_commit(InAppPurchase, graph.iap_id)
         async with async_session_factory() as session:
             return await _count(session, IAPPrice, IAPPrice.iap_id == graph.iap_id)
 
@@ -178,7 +199,7 @@ def test_deleting_an_iap_removes_its_prices(graph: SeededGraph):
 
 def test_deleting_a_tracking_removes_its_rankings(graph: SeededGraph):
     async def go():
-        await _delete_and_flush(KeywordTracking, graph.tracking_id)
+        await _delete_and_commit(KeywordTracking, graph.tracking_id)
         async with async_session_factory() as session:
             return await _count(session, KeywordRanking, KeywordRanking.tracking_id == graph.tracking_id)
 

@@ -4,7 +4,7 @@ from sqlalchemy import DateTime, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
-LAZY_RAISE = "raise"
+LAZY_RAISE = "raise_on_sql"
 
 
 class UTCDateTime(TypeDecorator):
