@@ -53,6 +53,7 @@ import {
   useCreateCppFromUpload,
   useDefaultScreenshots,
 } from "@/lib/cpp-hooks";
+import { apiErrorMessage } from "@/lib/api";
 
 // App Store Connect ``screenshotDisplayType`` values, keyed by the device
 // family they target. Mirrors the constants Apple documents for the standard
@@ -105,9 +106,7 @@ const SLOT_HEIGHT = Math.round(SLOT_WIDTH * SLOT_ASPECT);
  * "Request failed with status code 500".
  */
 function errorMessage(error: unknown, fallback: string): string {
-  const detail = (error as { response?: { data?: { detail?: string } } })
-    ?.response?.data?.detail;
-  return detail ?? (error as Error)?.message ?? fallback;
+  return apiErrorMessage(error, (error as Error)?.message ?? fallback);
 }
 
 /** A "before" or "after" image with a stable, displayable URL. */

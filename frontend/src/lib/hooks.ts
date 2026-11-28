@@ -4,7 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
-import api from "@/lib/api";
+import api, { apiErrorMessage } from "@/lib/api";
 import type {
   ASCCredential,
   App,
@@ -1636,12 +1636,12 @@ export function useUpdateAppAvailability() {
       });
     },
     onError: (error: unknown) => {
-      const detail =
-        (error as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail ?? "Could not update availability. Please try again.";
       notifications.show({
         title: "Update failed",
-        message: detail,
+        message: apiErrorMessage(
+          error,
+          "Could not update availability. Please try again.",
+        ),
         color: "red",
       });
     },
@@ -1649,13 +1649,6 @@ export function useUpdateAppAvailability() {
 }
 
 // ---- Subscription group / subscription / intro offer write-paths ----
-
-function ascErrorMessage(error: unknown, fallback: string): string {
-  return (
-    (error as { response?: { data?: { detail?: string } } })?.response?.data
-      ?.detail ?? fallback
-  );
-}
 
 /**
  * Build a TanStack `onError` handler that shows a red toast with the given
@@ -1668,7 +1661,7 @@ function ascErrorToast(title: string, fallback: string) {
   return (error: unknown) => {
     notifications.show({
       title,
-      message: ascErrorMessage(error, fallback),
+      message: apiErrorMessage(error, fallback),
       color: "red",
     });
   };
@@ -1944,7 +1937,7 @@ export function useSyncMetadata() {
     onError: (error) => {
       notifications.show({
         title: "Sync failed",
-        message: ascErrorMessage(
+        message: apiErrorMessage(
           error,
           "Could not sync metadata from App Store Connect.",
         ),
@@ -1996,7 +1989,7 @@ export function useCreateLocale(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Create failed",
-        message: ascErrorMessage(error, "Could not create localization."),
+        message: apiErrorMessage(error, "Could not create localization."),
         color: "red",
       });
     },
@@ -2032,7 +2025,7 @@ export function useUpdateLocale(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Update failed",
-        message: ascErrorMessage(error, "Could not update localization."),
+        message: apiErrorMessage(error, "Could not update localization."),
         color: "red",
       });
     },
@@ -2062,7 +2055,7 @@ export function useDeleteLocale(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Delete failed",
-        message: ascErrorMessage(error, "Could not delete localization."),
+        message: apiErrorMessage(error, "Could not delete localization."),
         color: "red",
       });
     },
@@ -2081,7 +2074,7 @@ export function usePreviewBulkMetadata(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Preview failed",
-        message: ascErrorMessage(error, "Could not preview bulk update."),
+        message: apiErrorMessage(error, "Could not preview bulk update."),
         color: "red",
       });
     },
@@ -2109,7 +2102,7 @@ export function useApplyBulkMetadata(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Bulk apply failed",
-        message: ascErrorMessage(error, "Could not apply bulk update."),
+        message: apiErrorMessage(error, "Could not apply bulk update."),
         color: "red",
       });
     },
@@ -2128,7 +2121,7 @@ export function useTranslateMetadata(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Translation failed",
-        message: ascErrorMessage(
+        message: apiErrorMessage(
           error,
           "Could not generate translations. Check ANTHROPIC_API_KEY.",
         ),
@@ -2189,7 +2182,7 @@ export function useRunListingBrainstorm(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Brainstorm failed",
-        message: ascErrorMessage(error, "Could not brainstorm keywords."),
+        message: apiErrorMessage(error, "Could not brainstorm keywords."),
         color: "red",
       });
     },
@@ -2228,7 +2221,7 @@ export function useRefreshListingRankings(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Refresh failed",
-        message: ascErrorMessage(error, "Could not refresh rankings."),
+        message: apiErrorMessage(error, "Could not refresh rankings."),
         color: "red",
       });
     },
@@ -2247,7 +2240,7 @@ export function useProposeListing(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Proposals failed",
-        message: ascErrorMessage(error, "Could not generate listing proposals."),
+        message: apiErrorMessage(error, "Could not generate listing proposals."),
         color: "red",
       });
     },
@@ -2312,7 +2305,7 @@ export function useLocalizeListing(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Localize failed",
-        message: ascErrorMessage(error, "Could not localize the proposal."),
+        message: apiErrorMessage(error, "Could not localize the proposal."),
         color: "red",
       });
     },
@@ -2345,7 +2338,7 @@ export function useExportListing(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Export failed",
-        message: ascErrorMessage(error, "Could not export the listing."),
+        message: apiErrorMessage(error, "Could not export the listing."),
         color: "red",
       });
     },
@@ -3055,7 +3048,7 @@ export function useDraftReply(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Draft failed",
-        message: ascErrorMessage(
+        message: apiErrorMessage(
           error,
           "Could not generate a draft reply. Check ANTHROPIC_API_KEY.",
         ),
@@ -3084,7 +3077,7 @@ export function useTranslateReview(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Translation failed",
-        message: ascErrorMessage(error, "Could not translate review."),
+        message: apiErrorMessage(error, "Could not translate review."),
         color: "red",
       });
     },
@@ -3119,7 +3112,7 @@ export function useCreateReply(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Post failed",
-        message: ascErrorMessage(error, "Could not post the reply."),
+        message: apiErrorMessage(error, "Could not post the reply."),
         color: "red",
       });
     },
@@ -3156,7 +3149,7 @@ export function useUpdateReply(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Update failed",
-        message: ascErrorMessage(error, "Could not update the reply."),
+        message: apiErrorMessage(error, "Could not update the reply."),
         color: "red",
       });
     },
@@ -3188,7 +3181,7 @@ export function useDeleteReply(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Delete failed",
-        message: ascErrorMessage(error, "Could not delete the reply."),
+        message: apiErrorMessage(error, "Could not delete the reply."),
         color: "red",
       });
     },
@@ -3290,7 +3283,7 @@ export function useAddVisibilityWatch(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Could not add",
-        message: ascErrorMessage(error, "Failed to add watch."),
+        message: apiErrorMessage(error, "Failed to add watch."),
         color: "red",
       });
     },
@@ -3309,7 +3302,7 @@ export function useDeleteVisibilityWatch(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Delete failed",
-        message: ascErrorMessage(error, "Could not remove watch."),
+        message: apiErrorMessage(error, "Could not remove watch."),
         color: "red",
       });
     },
@@ -3336,7 +3329,7 @@ export function usePollVisibilityWatch(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Poll failed",
-        message: ascErrorMessage(error, "Could not poll iTunes."),
+        message: apiErrorMessage(error, "Could not poll iTunes."),
         color: "red",
       });
     },
@@ -3360,7 +3353,7 @@ export function useExportCompetitorSites(appId: number) {
     onError: (error) => {
       notifications.show({
         title: "Export failed",
-        message: ascErrorMessage(error, "Could not collect competitor sites."),
+        message: apiErrorMessage(error, "Could not collect competitor sites."),
         color: "red",
       });
     },
@@ -3725,12 +3718,9 @@ export function useCreateASACredential() {
       });
     },
     onError: (err: unknown) => {
-      const detail =
-        (err as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail ?? "Could not add the credential.";
       notifications.show({
         title: "ASA credential rejected",
-        message: detail,
+        message: apiErrorMessage(err, "Could not add the credential."),
         color: "red",
       });
     },
@@ -3884,12 +3874,9 @@ export function useAddNegativeKeywords() {
       });
     },
     onError: (err: unknown) => {
-      const detail =
-        (err as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail ?? "Could not add negatives.";
       notifications.show({
         title: "Failed to add negatives",
-        message: detail,
+        message: apiErrorMessage(err, "Could not add negatives."),
         color: "red",
       });
     },

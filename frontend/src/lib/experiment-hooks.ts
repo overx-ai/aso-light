@@ -18,7 +18,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
-import api from "@/lib/api";
+import api, { apiErrorMessage } from "@/lib/api";
 
 // ---- Types ----
 
@@ -79,20 +79,6 @@ export interface TreatmentFromUploadIn {
   files: File[];
 }
 
-// ---- Error helpers ----
-
-/**
- * Pull the server-supplied ``detail`` off an axios error body, falling back to
- * ``fallback`` when the shape doesn't match. Used by the mutation ``onError``
- * notifications below.
- */
-function errorDetail(error: unknown, fallback: string): string {
-  return (
-    (error as { response?: { data?: { detail?: string } } })?.response?.data
-      ?.detail ?? fallback
-  );
-}
-
 // ---- Query keys ----
 
 export const experimentQueryKeys = {
@@ -139,7 +125,7 @@ export function useCreateExperiment(appId: number) {
     onError: (error: unknown) => {
       notifications.show({
         title: "Create failed",
-        message: errorDetail(
+        message: apiErrorMessage(
           error,
           "Could not create the experiment. Apple allows only one draft experiment per app at a time.",
         ),
@@ -170,7 +156,7 @@ export function useUpdateExperiment(appId: number) {
     onError: (error: unknown) => {
       notifications.show({
         title: "Update failed",
-        message: errorDetail(error, "Could not update the experiment."),
+        message: apiErrorMessage(error, "Could not update the experiment."),
         color: "red",
       });
     },
@@ -196,7 +182,7 @@ export function useDeleteExperiment(appId: number) {
     onError: (error: unknown) => {
       notifications.show({
         title: "Delete failed",
-        message: errorDetail(
+        message: apiErrorMessage(
           error,
           "Could not delete the experiment (running experiments cannot be deleted — stop it first).",
         ),
@@ -244,7 +230,7 @@ export function useCreateTreatment(appId: number, experimentId: string) {
     onError: (error: unknown) => {
       notifications.show({
         title: "Add treatment failed",
-        message: errorDetail(
+        message: apiErrorMessage(
           error,
           "Could not add the treatment (Apple allows at most 3 per experiment).",
         ),
@@ -275,7 +261,7 @@ export function useDeleteTreatment(appId: number, experimentId: string) {
     onError: (error: unknown) => {
       notifications.show({
         title: "Delete failed",
-        message: errorDetail(error, "Could not delete the treatment."),
+        message: apiErrorMessage(error, "Could not delete the treatment."),
         color: "red",
       });
     },
@@ -328,7 +314,7 @@ export function useUploadTreatmentScreenshots(
     onError: (error: unknown) => {
       notifications.show({
         title: "Upload failed",
-        message: errorDetail(
+        message: apiErrorMessage(
           error,
           "Could not upload the treatment screenshots.",
         ),

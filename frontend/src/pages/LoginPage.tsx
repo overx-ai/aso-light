@@ -13,6 +13,7 @@ import {
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
 import { useAuth } from "@/lib/auth";
+import { apiErrorMessage } from "@/lib/api";
 import type { LoginRequest } from "@/types";
 
 export default function LoginPage() {
@@ -39,9 +40,7 @@ export default function LoginPage() {
       console.error("[login]", e);
       notifications.show({
         title: "Login failed",
-        message:
-          (e as { response?: { data?: { detail?: string } } })?.response?.data
-            ?.detail ?? "Invalid email or password",
+        message: apiErrorMessage(e, "Invalid email or password"),
         color: "red",
       });
     }

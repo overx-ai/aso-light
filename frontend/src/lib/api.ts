@@ -90,5 +90,20 @@ api.interceptors.response.use(
   },
 );
 
+// FastAPI sends `detail` as a string for HTTPException but as an array of
+// `{loc, msg, type}` objects for a 422; rendering the array crashes React.
+export function apiErrorMessage(err: unknown, fallback: string): string {
+  const detail = (err as { response?: { data?: { detail?: unknown } } })
+    ?.response?.data?.detail;
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((d) => (d as { msg?: unknown })?.msg)
+      .filter((m): m is string => typeof m === "string" && m.length > 0);
+    if (msgs.length) return msgs.join("; ");
+  }
+  return fallback;
+}
+
 export { TOKEN_KEY, REFRESH_TOKEN_KEY };
 export default api;

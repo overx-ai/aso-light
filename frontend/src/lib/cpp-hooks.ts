@@ -34,7 +34,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
-import api from "@/lib/api";
+import api, { apiErrorMessage } from "@/lib/api";
 
 // ---- Types ----
 
@@ -74,20 +74,6 @@ export interface DefaultScreenshot {
 
 export interface DefaultScreenshotsResponse {
   items: DefaultScreenshot[];
-}
-
-// ---- Error helpers ----
-
-/**
- * Pull the server-supplied ``detail`` off an axios error body, falling back
- * to ``fallback`` when the shape doesn't match (network error, non-JSON, …).
- * Used by the mutation ``onError`` notifications below.
- */
-function errorDetail(error: unknown, fallback: string): string {
-  return (
-    (error as { response?: { data?: { detail?: string } } })?.response?.data
-      ?.detail ?? fallback
-  );
 }
 
 // ---- Query Keys ----
@@ -138,7 +124,7 @@ export function useCreateCpp(appId: number) {
     onError: (error: unknown) => {
       notifications.show({
         title: "Create failed",
-        message: errorDetail(error, "Could not create the Custom Product Page."),
+        message: apiErrorMessage(error, "Could not create the Custom Product Page."),
         color: "red",
       });
     },
@@ -189,7 +175,7 @@ export function useCreateCppFromUpload(appId: number) {
     onError: (error: unknown) => {
       notifications.show({
         title: "Create failed",
-        message: errorDetail(
+        message: apiErrorMessage(
           error,
           "Could not create the Custom Product Page from upload.",
         ),

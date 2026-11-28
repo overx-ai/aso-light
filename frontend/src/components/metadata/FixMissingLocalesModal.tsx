@@ -23,7 +23,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { notifications } from "@mantine/notifications";
-import api from "@/lib/api";
+import api, { apiErrorMessage } from "@/lib/api";
 import { queryKeys, useTranslateMetadata } from "@/lib/hooks";
 import type {
   AppMetadataLocalization,
@@ -228,7 +228,10 @@ export default function FixMissingLocalesModal({
         return true;
       } catch (err) {
         failedCount += 1;
-        updateRow(locale, { [side]: "failed", error: ascErr(err) });
+        updateRow(locale, {
+          [side]: "failed",
+          error: apiErrorMessage(err, (err as Error)?.message ?? "Request failed"),
+        });
         return false;
       }
     };
@@ -506,15 +509,4 @@ function runReason(
   if (fieldCount === 0) return "Pick at least one field";
   if (overCap) return `Trim selection to ${MAX_TARGETS} or fewer`;
   return "Ready";
-}
-
-function ascErr(err: unknown): string {
-  const e = err as {
-    response?: { data?: { detail?: string | { msg?: string }[] } };
-    message?: string;
-  };
-  const detail = e?.response?.data?.detail;
-  if (typeof detail === "string") return detail;
-  if (Array.isArray(detail) && detail[0]?.msg) return String(detail[0].msg);
-  return e?.message ?? "Request failed";
 }
