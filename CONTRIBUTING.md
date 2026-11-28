@@ -146,7 +146,7 @@ ASO-Light uses Alembic. The app runs `upgrade head` automatically on startup via
 
 ```bash
 make migration msg="describe_your_change"
-# expands to: cd backend && alembic revision --autogenerate -m "describe_your_change"
+# expands to: cd backend && uv run alembic revision --autogenerate -m "describe_your_change"
 ```
 
 Review the generated file in `backend/alembic/versions/` before committing — autogenerate is helpful but not perfect. Never add irreversible destructive operations (e.g. `DROP COLUMN`) without handling existing data.

@@ -16,10 +16,10 @@ db-down:
 	docker-compose down
 
 migrate:
-	cd backend && alembic upgrade head
+	cd backend && uv run alembic upgrade head
 
 migration:
-	cd backend && alembic revision --autogenerate -m "$(msg)"
+	cd backend && uv run alembic revision --autogenerate -m "$(msg)"
 
 install-backend:
 	cd backend && uv sync
