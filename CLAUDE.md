@@ -20,6 +20,7 @@ App Store Optimization SaaS — web-based alternative to aso.dev. Focuses on pri
 - **SQLAlchemy**: use `select()` + `session.execute()` style only — never legacy `.query()`
 - **ASC ownership**: always verify `app.credential_id → credential.user_id == current_user_id` before any ASC operation
 - **Error messages**: never expose raw Python errors to API responses; use `HTTPException`. Signal local guard failures with a dedicated exception type (`ASCRequestInvalidError`, `IAPScheduleUnsyncedError`, `ChildResourceNotFoundError` in `app/services/asc/errors.py`) — **never a bare `ValueError`**: `json.JSONDecodeError` is a `ValueError`, so a caller catching it around any JSON-parsing service call turns a malformed upstream body into a confident 4xx whose detail is a raw Python message
+- **ASC errors in REST routes**: `raise asc_http_exception(exc)` from `app/api/v1/_deps.py` — never forward Apple's status (an Apple 401 would log the user out); 401/403 → 502 "re-upload your .p8", network → 504 with a fixed detail
 - **Model style**: SQLAlchemy 2.0 mapped_column with `Mapped[type]` annotations
 - **FastAPI**: `redirect_slashes=False` — route paths use `""` not `"/"` for root endpoints
 - **httpx**: use `aclose()` not `close()` on `AsyncClient`

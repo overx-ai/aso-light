@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # 000 - Tasks
@@ -84,7 +84,7 @@ updated: 2026-11-28
 | B-026 | withPaid state leaks across apps into another app's saved preference (KeywordsPage.tsx:76) | Frontend | low | audit 2026-11-28 |
 | B-027 | Paid search totals summed with parseFloat across currencies; group by currency, integer minor units (PaidSearchPage.tsx:125) | Frontend | low | audit 2026-11-28 |
 | B-028 | Manual price input is uncontrolled and shows the typed value, not the snapped price (PriceGrid.tsx:487) | Frontend | low | audit 2026-11-28 |
-| B-029 | Frontend tests for money paths, error-message helper and logout cache reset | Frontend | low | audit 2026-11-28 |
+| B-029 | Frontend tests for money paths (error-message helper and logout cache reset done with bugs 029/030) | Frontend | low | audit 2026-11-28 |
 | B-030 | idea_digest_list returns the owner's idea store to every tenant (mcp/tools/ideas.py:29) | Backend | low | audit 2026-11-28 |
 | B-031 | MCP keywords_suggestions/keywords_search lack the 30/min per-user limit of their REST twins (mcp/tools/keywords.py:85/106) | Backend | low | audit 2026-11-28 |
 | B-032 | Prices stored as float; import turns unparseable cells into 0.0; use Numeric/Decimal and reject bad rows (models/subscription.py:75, iap.py:52, export) | Backend | low | audit 2026-11-28 |

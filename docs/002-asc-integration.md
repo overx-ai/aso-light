@@ -85,6 +85,7 @@ _BACKOFF_BASE = 1.0           # exponential: 1s, 2s, 4s, 8s, 16s, 32s
 - **401**: Token expired → regenerate and retry once
 - **429**: Rate limited → exponential backoff (up to 6 retries, max ~32s delay)
 - **4xx/5xx**: Raise `ASCAPIError` with parsed Apple error messages
+- **REST mapping**: routes call `asc_http_exception(exc)` (`app/api/v1/_deps.py`): 400/404/409/422/429 keep their status, 401/403 → 502 (key rejected, re-upload the .p8), `ASCNetworkError` → 504 with a fixed detail, anything else → 502 (bug 027)
 
 **File**: `backend/app/services/asc/errors.py`
 
