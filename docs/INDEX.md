@@ -52,6 +52,8 @@ updated: 2026-10-17
 | [012 - Bulk Locale Creation + Keyword Fixes](specs/012-bulk-locale-creation-and-keyword-research-fixes.md) | `create_missing` on bulk metadata, `keywords_suggestions` storefront header, real `keyword_intel` MCP tools, char-limit dedupe, ASA app scoping | approved |
 | [013 - Screenshots Sync from a Directory](specs/013-screenshots-sync-from-directory.md) | `screenshots_sync` — a studio export dir becomes the version's screenshots; only its display types replaced, Watch untouched | done |
 | [017 - CPP Keywords, Promo Text + Previews](specs/017-cpp-keywords-promo-text-and-previews.md) | `cpp_keywords_get` / `cpp_keywords_set`, `cpp_ensure_localization.promotional_text`, app preview sync (`previews_sync`, `cpp_previews_sync`, `experiment_previews_sync`) on the shared `asset_sync.py` engine | done |
+| [022 - Consent Gate Covers Destructive Writes](specs/022-consent-gate-covers-destructive-writes.md) | Gate sync tools with `apply=True`, `asa_unassign_cpp`, pricing localization updates; confirm before Apply to all territories | approved |
+| [023 - CI Gates and Local Postgres](specs/023-ci-gates-and-local-postgres.md) | Lint and Alembic check in CI, bump vulnerable frontend deps, loopback Postgres | approved |
 
 ## Documentation Tree
 

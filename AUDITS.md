@@ -1,8 +1,8 @@
 | Service | Path | Last audited commit | Audited on | Deps | Findings |
 |---------|------|---------------------|------------|------|----------|
-| backend | backend | working tree | 2026-08-27 | fastmcp 3.2.4 | Destructive-operation audit — see below |
-| frontend | frontend | — | — | — | — |
-| (root)  | .    | — | — | — | — |
+| backend | backend | 1a57c67 | 2026-11-28 | — (pip-audit missing) | 7 bugs, 1 specs, 16 backlog |
+| frontend | frontend | 2fbd6c3 | 2026-11-28 | c2c6596 @ 2026-11-28 | 5 bugs, 0 specs, 8 backlog |
+| (root)  | .    | 1a57c67 | 2026-11-28 | — | 2 bugs, 1 specs, 5 backlog |
 | (docs)  | docs | — | 2026-09-22 | — | 33 docs @ 2026-09-22 — audit [020](docs/020-documentation-audit.md) |
 
 ## 2026-08-27 — Destructive MCP operations

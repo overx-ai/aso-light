@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-10-28
+updated: 2026-11-28
 ---
 
 # 000 - Tasks
@@ -72,3 +72,32 @@ updated: 2026-10-28
 | B-008 | Admin panel for index data management | Frontend | low | Manual override of Netflix/Spotify data |
 | B-009 | Email notifications for rank changes | Backend | low | Alerting system |
 | B-010 | Subscription price equalization (Apple's cross-territory sync) | Backend | high | `GET /v1/subscriptionPricePoints/{id}/equalizations` |
+| B-017 | ci.yml: add permissions: contents: read, a concurrency group, pin third-party actions to SHAs | CI | low | audit 2026-11-28 |
+| B-018 | ops/ai.overx.aso-ideas.plist: absolute /Users paths in a public repo, no install target, unbounded log | Ops | low | audit 2026-11-28 |
+| B-019 | Makefile db-up/db-down use docker-compose v1; use docker compose | Ops | low | audit 2026-11-28 |
+| B-020 | Backend port 8002 hardcoded in Makefile, vite config and docs; BACKEND_PORT variable | Ops | low | audit 2026-11-28 |
+| B-021 | Delete the stale untracked aso_light.db at the repo root (backend uses backend/aso_light.db) | Ops | low | audit 2026-11-28 |
+| B-022 | Money pages show empty states on query errors; shared error state (DashboardPage.tsx:141, PricingPage.tsx:406/927, 8 pages ignore isError) | Frontend | low | audit 2026-11-28 |
+| B-023 | fetchUser clears tokens on network/5xx errors; only on 401/403 (auth.tsx:52) | Frontend | low | audit 2026-11-28 |
+| B-024 | SubscriptionsTab vs IAPsTab near-copies; one panel and hook family with kind; safety band from preview (PricingPage.tsx:102-1075) | Frontend | low | audit 2026-11-28 |
+| B-025 | Refresh rankings does not invalidate keywordRankings (hooks.ts:1336) | Frontend | low | audit 2026-11-28 |
+| B-026 | withPaid state leaks across apps into another app's saved preference (KeywordsPage.tsx:76) | Frontend | low | audit 2026-11-28 |
+| B-027 | Paid search totals summed with parseFloat across currencies; group by currency, integer minor units (PaidSearchPage.tsx:125) | Frontend | low | audit 2026-11-28 |
+| B-028 | Manual price input is uncontrolled and shows the typed value, not the snapped price (PriceGrid.tsx:487) | Frontend | low | audit 2026-11-28 |
+| B-029 | Frontend tests for money paths, error-message helper and logout cache reset | Frontend | low | audit 2026-11-28 |
+| B-030 | idea_digest_list returns the owner's idea store to every tenant (mcp/tools/ideas.py:29) | Backend | low | audit 2026-11-28 |
+| B-031 | MCP keywords_suggestions/keywords_search lack the 30/min per-user limit of their REST twins (mcp/tools/keywords.py:85/106) | Backend | low | audit 2026-11-28 |
+| B-032 | Prices stored as float; import turns unparseable cells into 0.0; use Numeric/Decimal and reject bad rows (models/subscription.py:75, iap.py:52, export) | Backend | low | audit 2026-11-28 |
+| B-033 | Import: drop .xls, 400 on bad xlsx/CSV, parse in a thread, cap upload size (api/v1/export.py:113) | Backend | low | audit 2026-11-28 |
+| B-034 | availability.py:148 bare except ValueError returns raw JSONDecodeError as 400; raise ASCRequestInvalidError | Backend | low | audit 2026-11-28 |
+| B-035 | MCP subscription/IAP apply duplicates REST apply (mcp/tools/pricing.py:1038, :1985); one shared service | Backend | low | audit 2026-11-28 |
+| B-036 | 72 MCP tool sites call _get_asc_client_for_app instead of resolve_asc_client (mcp/tools/metadata.py:116 etc.) | Backend | low | audit 2026-11-28 |
+| B-037 | ASA token cache keyed by credential.id survives credential delete; invalidate on delete (services/asa/auth.py:129) | Backend | low | audit 2026-11-28 |
+| B-038 | price_point_cache writes in place and unlinks on parse error; temp file + os.replace (price_point_cache.py:284/117) | Backend | low | audit 2026-11-28 |
+| B-039 | ASC 429 backoff and throttle are per client instance; module-level registry by key_id (asc/client.py:107/240) | Backend | low | audit 2026-11-28 |
+| B-040 | ratelimit _buckets never evicted (core/ratelimit.py:30) | Backend | low | audit 2026-11-28 |
+| B-041 | services/reviews/serialize.py unused while REST and MCP keep their own serializers | Backend | low | audit 2026-11-28 |
+| B-042 | growth_router included twice under /apps (api/v1/__init__.py:48/52) | Backend | low | audit 2026-11-28 |
+| B-043 | PricePointCache.clear has no caller; delete (price_point_cache.py:269) | Backend | low | audit 2026-11-28 |
+| B-044 | MCP auth writes last_used_at on every call; update only when older than ~5 min (mcp/auth.py:38) | Backend | low | audit 2026-11-28 |
+| B-045 | Backend dependency scan skipped: pip-audit not installed (uv.lock bc72256) | Backend | low | audit 2026-11-28 |
