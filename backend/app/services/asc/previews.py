@@ -36,7 +36,9 @@ from app.services.asc.asset_sync import (
     FileRefused,
     LocalizationAssetService,
     SyncPathError,
+    open_within_root,
     require_unchanged,
+    within_root,
 )
 from app.services.asc.cpp import CPPSource
 from app.services.asc.experiment import TreatmentSource
@@ -148,11 +150,12 @@ def _frame_time_code(path: Path, root: Path) -> str:
     poster = _poster_path(path)
     if not poster.is_file():
         return PREVIEW_DEFAULT_FRAME_TIME_CODE
-    if not poster.resolve().is_relative_to(root):
+    if not within_root(poster, root):
         raise FileRefused(f"{poster.name} {OUTSIDE_SYNC_FOLDER}")
     try:
-        time_code = poster.read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeDecodeError) as exc:
+        with open_within_root(poster, root) as handle:
+            time_code = handle.read().decode("utf-8").strip()
+    except (FileRefused, OSError, UnicodeDecodeError) as exc:
         raise FileRefused(f"{poster.name} is unreadable") from exc
     if not _FRAME_TIME_CODE.match(time_code):
         raise FileRefused(f"{poster.name} holds {time_code!r}, not HH:MM:SS:FF")
@@ -161,7 +164,7 @@ def _frame_time_code(path: Path, root: Path) -> str:
 
 def _checked_file(path: Path, root: Path) -> int:
     """The file's size, once it is a readable preview file within ``root``."""
-    if not path.resolve().is_relative_to(root):
+    if not within_root(path, root):
         raise FileRefused(OUTSIDE_SYNC_FOLDER)
     if not path.is_file():
         raise FileRefused("not a file")
@@ -176,10 +179,10 @@ def _checked_file(path: Path, root: Path) -> int:
     return size
 
 
-def _md5_of(path: Path) -> str:
+def _md5_of(path: Path, root: Path) -> str:
     digest = hashlib.md5()  # noqa: S324 — Apple's sourceFileChecksum, not security
     try:
-        with path.open("rb") as handle:
+        with open_within_root(path, root) as handle:
             while chunk := handle.read(_HASH_CHUNK_BYTES):
                 digest.update(chunk)
     except OSError as exc:
@@ -194,7 +197,7 @@ def read_preview_file(path: Path, root: Path) -> tuple[str, ExportFile] | None:
     size = _checked_file(path, root)
     preview_type = preview_type_of(run_ffprobe(path))
     attributes = {"previewFrameTimeCode": _frame_time_code(path, root)}
-    return preview_type, ExportFile(path, _md5_of(path), size, root, attributes)
+    return preview_type, ExportFile(path, _md5_of(path, root), size, root, attributes)
 
 
 def read_planned_preview(export_file: ExportFile) -> bytes:
@@ -203,7 +206,7 @@ def read_planned_preview(export_file: ExportFile) -> bytes:
         _checked_file(export_file.path, export_file.root)
         # One byte past the planned size: a file that grew fails the MD5
         # without being read whole.
-        with export_file.path.open("rb") as handle:
+        with open_within_root(export_file.path, export_file.root) as handle:
             data = handle.read(export_file.size + 1)
     except (FileRefused, OSError) as exc:
         raise ExportChangedError(f"{export_file.path}: {exc}.") from exc

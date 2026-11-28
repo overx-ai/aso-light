@@ -62,6 +62,7 @@ from app.services.asc.asset_sync import (  # noqa: F401
     list_set_resources,
     locales_of,
     missing_families,
+    open_within_root,
     require_unchanged,
     resolve_sync_dir,
     scan_export_dir,
@@ -70,6 +71,7 @@ from app.services.asc.asset_sync import (  # noqa: F401
     source_checksum,
     sync_roots_for,
     upload_asset,
+    within_root,
 )
 from app.services.metadata.client import (
     EDITABLE_VERSION_STATES,
@@ -529,14 +531,14 @@ def display_type_for_size(width: int, height: int) -> str | None:
 
 def _read_export_file(path: Path, root: Path) -> tuple[str, bytes]:
     """``(display type, bytes)``; size, type and checksum all come from one read."""
-    if not path.resolve().is_relative_to(root):
+    if not within_root(path, root):
         raise FileRefused(OUTSIDE_SYNC_FOLDER)
     if not path.is_file():
         raise FileRefused("not a file")
     if path.suffix.lower() not in SYNC_IMAGE_SUFFIXES:
         raise FileRefused("not a PNG or JPEG file")
     try:
-        with path.open("rb") as handle:
+        with open_within_root(path, root) as handle:
             data = handle.read(MAX_SCREENSHOT_BYTES + 1)
     except OSError as exc:
         raise FileRefused(f"unreadable ({exc.strerror})") from exc

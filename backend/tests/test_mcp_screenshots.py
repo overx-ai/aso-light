@@ -1719,13 +1719,54 @@ def test_sync_reads_the_users_own_folder_matching_the_email_case_insensitively(
     root = tmp_path / "allowed"
     out = root / "out"
     md5s = _export(out, {"en-US": 2})
-    _allow_sync(monkeypatch, root, email=SYNC_USER_EMAIL.upper())
+    # Two keys differing only in case merge their folders; neither wins.
+    monkeypatch.setattr(
+        settings,
+        "SCREENSHOT_SYNC_ROOTS",
+        {SYNC_USER_EMAIL.upper(): [str(root)], SYNC_USER_EMAIL: [str(tmp_path / "x")]},
+    )
     client = _sync_client({"en-US": md5s["en-US"]})
 
     result = _sync(monkeypatch, client, out)
 
     assert _errors(result) == []
     assert _actions(result)[("en-US", "APP_IPHONE_67")] == "skip"
+
+
+@pytest.mark.parametrize("stored", [None, User(id=1, email=SYNC_USER_EMAIL, is_active=False)])
+def test_resolve_current_user_refuses_a_missing_or_inactive_user(monkeypatch, stored):
+    from app.mcp import context
+
+    class _Session:
+        async def get(self, model, user_id):
+            return stored
+
+    monkeypatch.setattr(context, "get_user_id", lambda: 1)
+    with pytest.raises(ToolError, match="Not authenticated"):
+        asyncio.run(context.resolve_current_user(_Session()))
+
+
+def test_a_symlink_swapped_out_of_the_root_after_the_check_is_refused(
+    export, monkeypatch
+):
+    out, _ = export
+    inside = out / "en-US" / "01.png"
+    outside = out.parent.parent / "outside.png"
+    outside.write_bytes(inside.read_bytes())
+    link = out / "en-US" / "03.png"
+    link.symlink_to(outside)
+    real_open = Path.open
+
+    def _open_then_swap_back(self, *args, **kwargs):
+        handle = real_open(self, *args, **kwargs)
+        if self == link:
+            link.unlink()
+            link.symlink_to(inside)
+        return handle
+
+    monkeypatch.setattr(Path, "open", _open_then_swap_back)
+    with pytest.raises(shots.FileRefused, match="outside the sync folder"):
+        shots.open_within_root(link, out)
 
 
 def test_sync_refuses_a_symlink_inside_the_export_that_leaves_the_allowlist(

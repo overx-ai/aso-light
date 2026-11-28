@@ -17,10 +17,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import os
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, BinaryIO, ClassVar
 
 from app.core.config import settings
 from app.schemas.previews import PREVIEW_TYPES
@@ -710,12 +711,42 @@ def _slot_matches(existing: dict, export_file: ExportFile) -> bool:
 OUTSIDE_SYNC_FOLDER = "resolves outside the sync folder"
 
 
+def within_root(path: Path, root: Path) -> bool:
+    return path.resolve().is_relative_to(root.resolve())
+
+
+def open_within_root(path: Path, root: Path) -> BinaryIO:
+    """``path`` opened for reading; raises :class:`FileRefused` unless the open
+    file is the one its realpath under ``root`` names now.
+
+    Checked after the open: a symlink swapped between a pre-check and the read
+    would otherwise hand over a file outside the root.
+    """
+    try:
+        handle = path.open("rb")
+    except OSError as exc:
+        raise FileRefused(f"unreadable ({exc.strerror})") from exc
+    try:
+        real = path.resolve()
+        opened, named = os.fstat(handle.fileno()), real.stat()
+    except OSError as exc:
+        handle.close()
+        raise FileRefused(f"unreadable ({exc.strerror})") from exc
+    if not real.is_relative_to(root.resolve()) or (
+        (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)
+    ):
+        handle.close()
+        raise FileRefused(OUTSIDE_SYNC_FOLDER)
+    return handle
+
+
 def sync_roots_for(email: str) -> list[Path]:
-    by_email = {
-        key.lower(): roots for key, roots in settings.SCREENSHOT_SYNC_ROOTS.items()
-    }
+    wanted = email.lower()
     return [
-        Path(root).expanduser().resolve() for root in by_email.get(email.lower(), [])
+        Path(root).expanduser().resolve()
+        for key, roots in settings.SCREENSHOT_SYNC_ROOTS.items()
+        if key.lower() == wanted
+        for root in roots
     ]
 
 
@@ -746,7 +777,7 @@ def _scan_locale(
 ) -> list[SyncStep]:
     kind = service.kind
     locale = locale_dir.name
-    if not locale_dir.resolve().is_relative_to(root):
+    if not within_root(locale_dir, root):
         return [SyncStep(locale, error=f"{locale}/ {OUTSIDE_SYNC_FOLDER}.")]
 
     steps: list[SyncStep] = []
