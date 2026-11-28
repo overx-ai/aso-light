@@ -45,12 +45,19 @@ def dummy_verify_password() -> None:
 # ---------------------------------------------------------------------------
 
 
+BCRYPT_MAX_BYTES = 72
+
+
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+    # bcrypt 5 raises on >72 bytes where older versions truncated. Truncating
+    # here keeps login from 500ing, keeps its timing equal to any other attempt,
+    # and still matches hashes made under the old truncating behaviour.
+    plain = plain_password.encode("utf-8")[:BCRYPT_MAX_BYTES]
+    return bcrypt.checkpw(plain, hashed_password.encode("utf-8"))
 
 
 # ---------------------------------------------------------------------------

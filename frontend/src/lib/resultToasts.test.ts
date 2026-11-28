@@ -46,6 +46,15 @@ describe("priceApplyToast", () => {
     expect(toast.message).toContain("3 of 175 intro offers failed");
   });
 
+  it("falls back to the failed count when the intro offer error is empty", () => {
+    const toast = priceApplyToast({
+      ...applied,
+      intro_offer_failed: 2,
+      intro_offer_error: "",
+    });
+    expect(toast.message).toContain("Free trial: 2 territories failed.");
+  });
+
   it("is green when everything applied", () => {
     expect(priceApplyToast({ ...applied, intro_offer_synced: true }).color).toBe(
       "green",

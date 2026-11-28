@@ -15,9 +15,18 @@ import { notifications } from "@mantine/notifications";
 import { useAuth } from "@/lib/auth";
 import { apiErrorMessage } from "@/lib/api";
 
-// Mirrors RegisterRequest in backend/app/schemas/auth.py (bcrypt caps at 72).
+// Mirrors RegisterRequest in backend/app/schemas/auth.py: bcrypt caps input
+// at 72 bytes, and a non-Latin character is 2-4 UTF-8 bytes.
 const PASSWORD_MIN_LENGTH = 8;
-const PASSWORD_MAX_LENGTH = 72;
+const PASSWORD_MAX_BYTES = 72;
+
+function passwordError(value: string): string | null {
+  if (value.length < PASSWORD_MIN_LENGTH)
+    return `Password must be at least ${PASSWORD_MIN_LENGTH} characters`;
+  if (new TextEncoder().encode(value).length > PASSWORD_MAX_BYTES)
+    return `Password is too long: at most ${PASSWORD_MAX_BYTES} bytes (non-Latin characters count as 2 or more)`;
+  return null;
+}
 
 interface RegisterFormValues {
   name: string;
@@ -40,11 +49,7 @@ export default function RegisterPage() {
     validate: {
       name: (value) => (value.length >= 1 ? null : "Name is required"),
       email: (value) => (/^\S+@\S+$/.test(value) ? null : "Invalid email"),
-      password: (value) =>
-        value.length >= PASSWORD_MIN_LENGTH &&
-        value.length <= PASSWORD_MAX_LENGTH
-          ? null
-          : `Password must be ${PASSWORD_MIN_LENGTH}-${PASSWORD_MAX_LENGTH} characters`,
+      password: passwordError,
       confirmPassword: (value, values) =>
         value === values.password ? null : "Passwords do not match",
     },

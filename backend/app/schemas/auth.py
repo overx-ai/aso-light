@@ -4,13 +4,14 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
 from pydantic_core import PydanticCustomError
 
+from app.core.security import BCRYPT_MAX_BYTES
+
 # Email is matched byte-for-byte against users.email (no COLLATE NOCASE), so a
 # single capital from autofill/autocapitalize would miss the row and surface as
 # "invalid password". Normalize once, here, for every auth path — login must
 # lowercase the same way register does or the two disagree.
 NormalizedEmail = Annotated[EmailStr, AfterValidator(str.lower)]
 
-BCRYPT_MAX_BYTES = 72
 PASSWORD_MIN_LENGTH = 8
 
 
@@ -33,7 +34,7 @@ BcryptPassword = Annotated[str, AfterValidator(_fits_bcrypt)]
 
 class LoginRequest(BaseModel):
     email: NormalizedEmail
-    password: BcryptPassword
+    password: str
 
 
 class RegisterRequest(BaseModel):

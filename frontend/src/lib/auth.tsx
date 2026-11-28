@@ -74,14 +74,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const login = useCallback(
-    async (data: LoginRequest) =>
-      startSession((await api.post<AuthTokens>("/auth/login", data)).data),
+    async (data: LoginRequest) => {
+      const response = await api.post<AuthTokens>("/auth/login", data);
+      await startSession(response.data);
+    },
     [startSession],
   );
 
   const register = useCallback(
-    async (data: RegisterRequest) =>
-      startSession((await api.post<AuthTokens>("/auth/register", data)).data),
+    async (data: RegisterRequest) => {
+      const response = await api.post<AuthTokens>("/auth/register", data);
+      await startSession(response.data);
+    },
     [startSession],
   );
 

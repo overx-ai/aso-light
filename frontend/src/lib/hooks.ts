@@ -116,6 +116,19 @@ function downloadBlob(blob: Blob, filename: string): void {
   window.URL.revokeObjectURL(url);
 }
 
+function errorToast(
+  title: string,
+  fallback: string,
+): (error: unknown) => void {
+  return (error: unknown) => {
+    notifications.show({
+      title,
+      message: apiErrorMessage(error, fallback),
+      color: "red",
+    });
+  };
+}
+
 // ---- Query Keys ----
 
 export const queryKeys = {
@@ -1613,37 +1626,14 @@ export function useUpdateAppAvailability() {
         color: "green",
       });
     },
-    onError: (error: unknown) => {
-      notifications.show({
-        title: "Update failed",
-        message: apiErrorMessage(
-          error,
-          "Could not update availability. Please try again.",
-        ),
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Update failed",
+      "Could not update availability. Please try again.",
+    ),
   });
 }
 
 // ---- Subscription group / subscription / intro offer write-paths ----
-
-/**
- * Build a TanStack `onError` handler that shows a red toast with the given
- * title and the ASC error detail (falling back to `fallback`).
- *
- * The clone and RevenueCat write-path mutations below share this exact
- * shape; the per-hook title + fallback stay explicit at each call site.
- */
-function ascErrorToast(title: string, fallback: string) {
-  return (error: unknown) => {
-    notifications.show({
-      title,
-      message: apiErrorMessage(error, fallback),
-      color: "red",
-    });
-  };
-}
 
 /** Shared notification copy for the simple ASC write-path mutations below. */
 interface NotifyCopy {
@@ -1679,7 +1669,7 @@ function useNotifyingMutation<TVars, TData>(
         color: "green",
       });
     },
-    onError: ascErrorToast(copy.errorTitle, copy.errorFallback),
+    onError: errorToast(copy.errorTitle, copy.errorFallback),
   });
 }
 
@@ -1912,16 +1902,10 @@ export function useSyncMetadata() {
         color: "green",
       });
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Sync failed",
-        message: apiErrorMessage(
-          error,
-          "Could not sync metadata from App Store Connect.",
-        ),
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Sync failed",
+      "Could not sync metadata from App Store Connect.",
+    ),
   });
 }
 
@@ -1964,13 +1948,7 @@ export function useCreateLocale(appId: number) {
         color: "green",
       });
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Create failed",
-        message: apiErrorMessage(error, "Could not create localization."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Create failed", "Could not create localization."),
   });
 }
 
@@ -2000,13 +1978,7 @@ export function useUpdateLocale(appId: number) {
         color: "green",
       });
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Update failed",
-        message: apiErrorMessage(error, "Could not update localization."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Update failed", "Could not update localization."),
   });
 }
 
@@ -2030,13 +2002,7 @@ export function useDeleteLocale(appId: number) {
         color: "green",
       });
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Delete failed",
-        message: apiErrorMessage(error, "Could not delete localization."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Delete failed", "Could not delete localization."),
   });
 }
 
@@ -2049,13 +2015,7 @@ export function usePreviewBulkMetadata(appId: number) {
       );
       return response.data;
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Preview failed",
-        message: apiErrorMessage(error, "Could not preview bulk update."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Preview failed", "Could not preview bulk update."),
   });
 }
 
@@ -2077,13 +2037,7 @@ export function useApplyBulkMetadata(appId: number) {
         color: data.failed > 0 ? "yellow" : "green",
       });
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Bulk apply failed",
-        message: apiErrorMessage(error, "Could not apply bulk update."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Bulk apply failed", "Could not apply bulk update."),
   });
 }
 
@@ -2096,16 +2050,10 @@ export function useTranslateMetadata(appId: number) {
       );
       return response.data;
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Translation failed",
-        message: apiErrorMessage(
-          error,
-          "Could not generate translations. Check ANTHROPIC_API_KEY.",
-        ),
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Translation failed",
+      "Could not generate translations. Check ANTHROPIC_API_KEY.",
+    ),
   });
 }
 
@@ -2157,13 +2105,7 @@ export function useRunListingBrainstorm(appId: number) {
       );
       queryClient.invalidateQueries({ queryKey: queryKeys.listingGaps(appId) });
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Brainstorm failed",
-        message: apiErrorMessage(error, "Could not brainstorm keywords."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Brainstorm failed", "Could not brainstorm keywords."),
   });
 }
 
@@ -2196,13 +2138,7 @@ export function useRefreshListingRankings(appId: number) {
         color: "green",
       });
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Refresh failed",
-        message: apiErrorMessage(error, "Could not refresh rankings."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Refresh failed", "Could not refresh rankings."),
   });
 }
 
@@ -2215,13 +2151,10 @@ export function useProposeListing(appId: number) {
       );
       return response.data;
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Proposals failed",
-        message: apiErrorMessage(error, "Could not generate listing proposals."),
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Proposals failed",
+      "Could not generate listing proposals.",
+    ),
   });
 }
 
@@ -2280,13 +2213,7 @@ export function useLocalizeListing(appId: number) {
         picks,
       };
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Localize failed",
-        message: apiErrorMessage(error, "Could not localize the proposal."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Localize failed", "Could not localize the proposal."),
   });
 }
 
@@ -2313,13 +2240,7 @@ export function useExportListing(appId: number) {
         });
       downloadBlob(new Blob([response.data]), `listing-${appId}-${source}.json`);
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Export failed",
-        message: apiErrorMessage(error, "Could not export the listing."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Export failed", "Could not export the listing."),
   });
 }
 
@@ -2418,7 +2339,7 @@ export function useCloneSubOrIAP() {
         });
       }
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Clone failed",
       "Could not start the clone. Check ASC credentials.",
     ),
@@ -2619,7 +2540,7 @@ export function useCreateRCEntitlement() {
         queryKey: queryKeys.rcEntitlements(variables.appId),
       });
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Failed to create entitlement",
       "Could not create the entitlement.",
     ),
@@ -2645,7 +2566,7 @@ export function useUpdateRCEntitlement() {
         queryKey: queryKeys.rcEntitlements(variables.appId),
       });
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Failed to update entitlement",
       "Could not update the entitlement.",
     ),
@@ -2666,7 +2587,7 @@ export function useArchiveRCEntitlement() {
         queryKey: queryKeys.rcEntitlements(variables.appId),
       });
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Failed to archive entitlement",
       "Could not archive the entitlement.",
     ),
@@ -2692,7 +2613,7 @@ export function useAttachProductsToEntitlement() {
         queryKey: queryKeys.rcEntitlements(variables.appId),
       });
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Failed to attach products",
       "Could not attach products to the entitlement.",
     ),
@@ -2718,7 +2639,7 @@ export function useDetachProductsFromEntitlement() {
         queryKey: queryKeys.rcEntitlements(variables.appId),
       });
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Failed to detach products",
       "Could not detach products from the entitlement.",
     ),
@@ -2764,7 +2685,7 @@ export function useCreateRCOffering() {
         queryKey: queryKeys.rcOfferings(variables.appId),
       });
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Failed to create offering",
       "Could not create the offering.",
     ),
@@ -2796,7 +2717,7 @@ export function useUpdateRCOffering() {
         queryKey: queryKeys.rcOfferings(variables.appId),
       });
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Failed to update offering",
       "Could not update the offering.",
     ),
@@ -2817,7 +2738,7 @@ export function useArchiveRCOffering() {
         queryKey: queryKeys.rcOfferings(variables.appId),
       });
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Failed to archive offering",
       "Could not archive the offering.",
     ),
@@ -2865,7 +2786,7 @@ export function useCreateRCPackage() {
         queryKey: queryKeys.rcOfferings(variables.appId),
       });
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Failed to create package",
       "Could not create the package.",
     ),
@@ -2890,7 +2811,7 @@ export function useDeleteRCPackage() {
         queryKey: queryKeys.rcPackages(variables.appId, variables.offeringId),
       });
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Failed to delete package",
       "Could not delete the package.",
     ),
@@ -2917,7 +2838,7 @@ export function useAttachProductsToPackage() {
         queryKey: queryKeys.rcPackages(variables.appId, variables.offeringId),
       });
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Failed to attach products",
       "Could not attach products to the package.",
     ),
@@ -2944,7 +2865,7 @@ export function useDetachProductsFromPackage() {
         queryKey: queryKeys.rcPackages(variables.appId, variables.offeringId),
       });
     },
-    onError: ascErrorToast(
+    onError: errorToast(
       "Failed to detach products",
       "Could not detach products from the package.",
     ),
@@ -3023,16 +2944,10 @@ export function useDraftReply(appId: number) {
       );
       return response.data;
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Draft failed",
-        message: apiErrorMessage(
-          error,
-          "Could not generate a draft reply. Check ANTHROPIC_API_KEY.",
-        ),
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Draft failed",
+      "Could not generate a draft reply. Check ANTHROPIC_API_KEY.",
+    ),
   });
 }
 
@@ -3052,13 +2967,7 @@ export function useTranslateReview(appId: number) {
       );
       return response.data;
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Translation failed",
-        message: apiErrorMessage(error, "Could not translate review."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Translation failed", "Could not translate review."),
   });
 }
 
@@ -3087,13 +2996,7 @@ export function useCreateReply(appId: number) {
         color: "green",
       });
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Post failed",
-        message: apiErrorMessage(error, "Could not post the reply."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Post failed", "Could not post the reply."),
   });
 }
 
@@ -3124,13 +3027,7 @@ export function useUpdateReply(appId: number) {
         color: "green",
       });
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Update failed",
-        message: apiErrorMessage(error, "Could not update the reply."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Update failed", "Could not update the reply."),
   });
 }
 
@@ -3156,13 +3053,7 @@ export function useDeleteReply(appId: number) {
         color: "green",
       });
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Delete failed",
-        message: apiErrorMessage(error, "Could not delete the reply."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Delete failed", "Could not delete the reply."),
   });
 }
 
@@ -3258,13 +3149,7 @@ export function useAddVisibilityWatch(appId: number) {
         color: "green",
       });
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Could not add",
-        message: apiErrorMessage(error, "Failed to add watch."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Could not add", "Failed to add watch."),
   });
 }
 
@@ -3277,13 +3162,7 @@ export function useDeleteVisibilityWatch(appId: number) {
     onSuccess: () => {
       invalidateVisibility(queryClient, appId);
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Delete failed",
-        message: apiErrorMessage(error, "Could not remove watch."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Delete failed", "Could not remove watch."),
   });
 }
 
@@ -3304,13 +3183,7 @@ export function usePollVisibilityWatch(appId: number) {
         color: "green",
       });
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Poll failed",
-        message: apiErrorMessage(error, "Could not poll iTunes."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Poll failed", "Could not poll iTunes."),
   });
 }
 
@@ -3328,13 +3201,7 @@ export function useExportCompetitorSites(appId: number) {
       );
       return response.data.items;
     },
-    onError: (error) => {
-      notifications.show({
-        title: "Export failed",
-        message: apiErrorMessage(error, "Could not collect competitor sites."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Export failed", "Could not collect competitor sites."),
   });
 }
 
@@ -3695,13 +3562,10 @@ export function useCreateASACredential() {
         color: "green",
       });
     },
-    onError: (err: unknown) => {
-      notifications.show({
-        title: "ASA credential rejected",
-        message: apiErrorMessage(err, "Could not add the credential."),
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "ASA credential rejected",
+      "Could not add the credential.",
+    ),
   });
 }
 
@@ -3851,13 +3715,7 @@ export function useAddNegativeKeywords() {
         color: "green",
       });
     },
-    onError: (err: unknown) => {
-      notifications.show({
-        title: "Failed to add negatives",
-        message: apiErrorMessage(err, "Could not add negatives."),
-        color: "red",
-      });
-    },
+    onError: errorToast("Failed to add negatives", "Could not add negatives."),
   });
 }
 

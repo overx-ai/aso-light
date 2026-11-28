@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -40,14 +39,20 @@ def _client(user: object | None) -> TestClient:
     return TestClient(app, raise_server_exceptions=False)
 
 
-# Login needs a stored user to reach bcrypt; register needs a free email.
-@pytest.mark.parametrize(
-    ("path", "extra", "user"),
-    [("/auth/register", {"name": "X"}, None), ("/auth/login", {}, EXISTING_USER)],
-)
-def test_password_over_72_bytes_is_a_422(path: str, extra: dict, user: object) -> None:
-    assert len(CYRILLIC_40) == 40 and len(CYRILLIC_40.encode()) == 80
-    response = _client(user).post(
+def _post(path: str, user: object | None, **extra: str):
+    return _client(user).post(
         path, json={"email": "cyr@example.com", "password": CYRILLIC_40, **extra}
     )
-    assert response.status_code == 422
+
+
+def test_register_rejects_password_over_72_bytes() -> None:
+    assert len(CYRILLIC_40) == 40 and len(CYRILLIC_40.encode()) == 80
+    assert _post("/auth/register", None, name="X").status_code == 422
+
+
+# Login stays permissive: an over-long password is an ordinary failed login,
+# never a 500 from bcrypt 5 and never a 422 that differs from a wrong password.
+def test_login_with_password_over_72_bytes_is_a_plain_401() -> None:
+    response = _post("/auth/login", EXISTING_USER)
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid email or password"

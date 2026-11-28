@@ -53,8 +53,8 @@ export function priceApplyToast(result: PriceApplyResponse): ResultToast {
       result.errors.length > 0 && listErrors(result.errors),
       introFailed &&
         `Free trial: ${
-          result.intro_offer_error ??
-          `${result.intro_offer_failed} territories failed.`
+          result.intro_offer_error ||
+          `${result.intro_offer_failed ?? 0} territories failed.`
         }`,
       !introFailed && !!result.intro_offer_synced && "Free trial applied.",
     ],
