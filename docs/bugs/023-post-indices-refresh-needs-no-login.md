@@ -1,10 +1,10 @@
 ---
 id: 023
 title: "POST /indices/refresh needs no login"
-status: open
+status: fixed
 priority: p1
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-11-29
 source: audit
 repo: aso-light
 files: backend/app/api/v1/indices.py
@@ -22,7 +22,7 @@ An unauthenticated `curl -X POST /api/v1/indices/refresh` returns success and st
 backend/app/api/v1/indices.py:59 declares the route without `Depends(get_current_user)`.
 
 ## Fix
-To do. Suggested: add `Depends(get_current_user)` and a rate limit.
+`refresh_indices` (backend/app/api/v1/indices.py) now depends on `rate_limit("indices.refresh", per_min=INDEX_REFRESHES_PER_MIN)` from `app.core.ratelimit`, the same per-user limiter the keyword and niche routes use. It resolves `get_current_user` first, so an anonymous call is a 401 and a logged-in user gets at most 2 refreshes a minute (429 after that). The MCP `indices` refresh tool was already behind PAT auth.
 
 ## Regression test
-The route returns 401 without a token.
+backend/tests/test_indices_refresh_auth.py: a POST to `/indices/refresh` without a token returns 401 and the (faked) `IndexRefreshService` is never called. Before the fix it returned 200.

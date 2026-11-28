@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.ratelimit import rate_limit
 from app.db.session import get_session
 from app.models.economic_index import EconomicIndex
 from app.models.territory import Territory
@@ -15,6 +16,7 @@ router = APIRouter()
 
 VALID_INDEX_TYPES = {"ppp", "bigmac", "netflix", "spotify", "gdp_per_capita_ppp"}
 GDP_INDEX_TYPE = "gdp_per_capita_ppp"
+INDEX_REFRESHES_PER_MIN = 2
 
 
 @router.get("/status")
@@ -61,6 +63,9 @@ async def refresh_indices(
     index_type: str | None = Query(
         default=None,
         description="Specific index type to refresh. If omitted, all types are refreshed.",
+    ),
+    _current_user: dict[str, Any] = Depends(
+        rate_limit("indices.refresh", per_min=INDEX_REFRESHES_PER_MIN),
     ),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
