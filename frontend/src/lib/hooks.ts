@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
 import api, { apiErrorMessage } from "@/lib/api";
+import { localizationSaveToast, priceApplyToast } from "@/lib/resultToasts";
 import type {
   ASCCredential,
   App,
@@ -494,17 +495,12 @@ export function useApplyPrices() {
           variables.subId,
         ),
       });
-      const skippedMsg =
-        result.skipped > 0
-          ? ` ${result.skipped} skipped (exceeded safety limit).`
-          : "";
-      notifications.show({
-        title: "Prices applied",
-        message: `Applied ${result.applied} price(s) to App Store Connect.${
-          result.failed > 0 ? ` ${result.failed} failed.` : ""
-        }${skippedMsg}`,
-        color: result.skipped > 0 || result.failed > 0 ? "yellow" : "green",
-      });
+      if (variables.data.intro_offer) {
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.introOffers(variables.appId, variables.subId),
+        });
+      }
+      notifications.show(priceApplyToast(result));
     },
     onError: () => {
       notifications.show({
@@ -692,17 +688,7 @@ export function useApplyIAPPrices() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.iapPrices(variables.appId, variables.iapId),
       });
-      const skippedMsg =
-        result.skipped > 0
-          ? ` ${result.skipped} skipped (exceeded safety limit).`
-          : "";
-      notifications.show({
-        title: "Prices applied",
-        message: `Applied ${result.applied} price(s) to App Store Connect.${
-          result.failed > 0 ? ` ${result.failed} failed.` : ""
-        }${skippedMsg}`,
-        color: result.skipped > 0 || result.failed > 0 ? "yellow" : "green",
-      });
+      notifications.show(priceApplyToast(result));
     },
     onError: () => {
       notifications.show({
@@ -832,11 +818,7 @@ export function useSaveSubscriptionLocalizations() {
           variables.subId,
         ),
       });
-      notifications.show({
-        title: "Localizations saved",
-        message: `Created ${result.created}, updated ${result.updated} localizations.`,
-        color: "green",
-      });
+      notifications.show(localizationSaveToast(result));
     },
     onError: () => {
       notifications.show({
@@ -884,11 +866,7 @@ export function useSaveIAPLocalizations() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.iapLocalizations(variables.appId, variables.iapId),
       });
-      notifications.show({
-        title: "Localizations saved",
-        message: `Created ${result.created}, updated ${result.updated} localizations.`,
-        color: "green",
-      });
+      notifications.show(localizationSaveToast(result));
     },
     onError: () => {
       notifications.show({

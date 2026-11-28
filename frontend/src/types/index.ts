@@ -268,6 +268,8 @@ export interface BulkLocalizationResponse {
   created: number;
   updated: number;
   localizations: Localization[];
+  failed: number;
+  errors: string[];
 }
 
 export interface PriceResolveResponse {
