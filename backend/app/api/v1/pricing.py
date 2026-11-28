@@ -76,6 +76,7 @@ from app.services.asc.errors import (
     ASCRequestInvalidError,
     ChildResourceNotFoundError,
     IAPScheduleUnsyncedError,
+    asc_http_exception,
 )
 from app.services.asc.price_point_cache import PricePointCache
 from app.services.asc.pricing import (
@@ -460,7 +461,7 @@ async def get_subscription_availability(
                 subscription.asc_subscription_id
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     territories = sorted(
         ALPHA3_TO_ALPHA2[code] for code in alpha3 if code in ALPHA3_TO_ALPHA2
@@ -1329,7 +1330,7 @@ async def create_iap(
                 family_sharable=body.family_sharable,
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     record = await _upsert_iap_row(session, app, created)
     await session.flush()
@@ -1367,7 +1368,7 @@ async def update_iap(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         )
     except ASCAPIError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        raise asc_http_exception(exc)
 
     if body.name is not None:
         iap.name = body.name
@@ -1401,7 +1402,7 @@ async def delete_iap(
         try:
             await pricing_service.delete_iap(iap.asc_iap_id)
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     await session.delete(iap)
     await session.flush()
@@ -1441,7 +1442,7 @@ async def delete_iap_localization(
                 status_code=status.HTTP_404_NOT_FOUND, detail=str(exc),
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
 
 @router.get(
@@ -1468,7 +1469,7 @@ async def get_iap_prices(
                 iap.asc_iap_id
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     price_responses: list[IAPPricePointResponse] = []
     now = datetime.now(timezone.utc)
@@ -1563,7 +1564,7 @@ async def sync_iap_prices(
                 iap.asc_iap_id
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     now = datetime.now(timezone.utc)
     prices_synced = 0
@@ -1845,7 +1846,7 @@ async def apply_iap_prices(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc),
         )
     except ASCAPIError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        raise asc_http_exception(exc)
 
     territory_map = await _get_territory_map(session)
     territory_by_id = {t.id: t for t in territory_map.values()}
@@ -2247,10 +2248,7 @@ async def create_subscription_localization(
                 body.description,
             )
         except ASCAPIError as exc:
-            raise HTTPException(
-                status_code=exc.status_code,
-                detail=exc.message,
-            )
+            raise asc_http_exception(exc)
 
     return _parse_localization(result.get("data", result))
 
@@ -2291,10 +2289,7 @@ async def update_subscription_localization(
                 status_code=status.HTTP_404_NOT_FOUND, detail=str(exc),
             )
         except ASCAPIError as exc:
-            raise HTTPException(
-                status_code=exc.status_code,
-                detail=exc.message,
-            )
+            raise asc_http_exception(exc)
 
     return _parse_localization(result.get("data", result))
 
@@ -2330,10 +2325,7 @@ async def delete_subscription(
                 subscription.asc_subscription_id,
             )
         except ASCAPIError as exc:
-            raise HTTPException(
-                status_code=exc.status_code,
-                detail=exc.message,
-            )
+            raise asc_http_exception(exc)
 
     await session.delete(subscription)
     await session.flush()
@@ -2378,10 +2370,7 @@ async def delete_subscription_localization(
                 status_code=status.HTTP_404_NOT_FOUND, detail=str(exc),
             )
         except ASCAPIError as exc:
-            raise HTTPException(
-                status_code=exc.status_code,
-                detail=exc.message,
-            )
+            raise asc_http_exception(exc)
 
 
 @router.post(
@@ -2429,7 +2418,7 @@ async def bulk_sync_subscription_localizations(
                 ),
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
 
 # ------------------------------------------------------------------
@@ -2486,10 +2475,7 @@ async def create_iap_localization(
                 body.description,
             )
         except ASCAPIError as exc:
-            raise HTTPException(
-                status_code=exc.status_code,
-                detail=exc.message,
-            )
+            raise asc_http_exception(exc)
 
     return _parse_localization(result.get("data", result))
 
@@ -2528,10 +2514,7 @@ async def update_iap_localization(
                 status_code=status.HTTP_404_NOT_FOUND, detail=str(exc),
             )
         except ASCAPIError as exc:
-            raise HTTPException(
-                status_code=exc.status_code,
-                detail=exc.message,
-            )
+            raise asc_http_exception(exc)
 
     return _parse_localization(result.get("data", result))
 
@@ -2577,7 +2560,7 @@ async def bulk_sync_iap_localizations(
                 ),
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
 
 # ------------------------------------------------------------------
@@ -2744,7 +2727,7 @@ async def create_subscription_group(
                 app.asc_app_id, body.reference_name
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     asc_group_id = result["data"]["id"]
     reference_name = (
@@ -2788,7 +2771,7 @@ async def update_subscription_group(
                 group.asc_group_id, body.reference_name
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     group.name = body.reference_name
     await session.commit()
@@ -2824,7 +2807,7 @@ async def list_subscription_group_localizations(
                 group.asc_group_id
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     return [_parse_group_localization(item) for item in data]
 
@@ -2856,7 +2839,7 @@ async def create_subscription_group_localization(
                 body.custom_app_name,
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     return _parse_group_localization(result.get("data", result))
 
@@ -2893,7 +2876,7 @@ async def update_subscription_group_localization(
                 status_code=status.HTTP_404_NOT_FOUND, detail=str(exc),
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     return _parse_group_localization(result.get("data", result))
 
@@ -2935,10 +2918,7 @@ async def delete_subscription_group_localization(
                 status_code=status.HTTP_404_NOT_FOUND, detail=str(exc),
             )
         except ASCAPIError as exc:
-            raise HTTPException(
-                status_code=exc.status_code,
-                detail=exc.message,
-            )
+            raise asc_http_exception(exc)
 
 
 # ------------------------------------------------------------------
@@ -2977,7 +2957,7 @@ async def create_subscription(
                 review_note=body.review_note,
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
         asc_sub_id = result["data"]["id"]
 
@@ -3054,7 +3034,7 @@ async def update_subscription(
                 review_note=body.review_note,
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     if body.name is not None:
         sub.name = body.name
@@ -3091,7 +3071,7 @@ async def list_subscription_intro_offers(
                 sub.asc_subscription_id
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     return [_parse_intro_offer(item) for item in data]
 
@@ -3150,7 +3130,7 @@ async def create_subscription_intro_offer(
                 },
                 exc.response_body,
             )
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
     return _parse_intro_offer(
         {"resource": result.get("data", result), "included": []}
@@ -3186,7 +3166,7 @@ async def delete_subscription_intro_offer(
                 status_code=status.HTTP_404_NOT_FOUND, detail=str(exc),
             )
         except ASCAPIError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+            raise asc_http_exception(exc)
 
 
 # ------------------------------------------------------------------
