@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
+from pydantic_core import PydanticCustomError
 
 # Email is matched byte-for-byte against users.email (no COLLATE NOCASE), so a
 # single capital from autofill/autocapitalize would miss the row and surface as
@@ -9,17 +10,35 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field
 # lowercase the same way register does or the two disagree.
 NormalizedEmail = Annotated[EmailStr, AfterValidator(str.lower)]
 
+BCRYPT_MAX_BYTES = 72
+PASSWORD_MIN_LENGTH = 8
+
+
+# bcrypt limits input to 72 bytes, not characters: bcrypt 5 raises on longer
+# input (a 500), older versions truncate silently so two passwords sharing a
+# 72-byte prefix verify as equal. A non-ASCII character takes 2-4 bytes.
+def _fits_bcrypt(password: str) -> str:
+    if len(password.encode()) > BCRYPT_MAX_BYTES:
+        raise PydanticCustomError(
+            "password_too_long",
+            "Password is too long: at most {max_bytes} bytes "
+            "(non-Latin characters count as 2 or more)",
+            {"max_bytes": BCRYPT_MAX_BYTES},
+        )
+    return password
+
+
+BcryptPassword = Annotated[str, AfterValidator(_fits_bcrypt)]
+
 
 class LoginRequest(BaseModel):
     email: NormalizedEmail
-    password: str
+    password: BcryptPassword
 
 
 class RegisterRequest(BaseModel):
     email: NormalizedEmail
-    # bcrypt silently truncates input past 72 bytes; cap the length so two long
-    # passwords sharing a 72-byte prefix can't be set and verify as equal.
-    password: str = Field(min_length=8, max_length=72)
+    password: BcryptPassword = Field(min_length=PASSWORD_MIN_LENGTH)
     name: str = Field(min_length=1)
 
 

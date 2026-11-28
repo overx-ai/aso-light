@@ -13,6 +13,11 @@ import {
 import { useForm } from "@mantine/form";
 import { notifications } from "@mantine/notifications";
 import { useAuth } from "@/lib/auth";
+import { apiErrorMessage } from "@/lib/api";
+
+// Mirrors RegisterRequest in backend/app/schemas/auth.py (bcrypt caps at 72).
+const PASSWORD_MIN_LENGTH = 8;
+const PASSWORD_MAX_LENGTH = 72;
 
 interface RegisterFormValues {
   name: string;
@@ -36,7 +41,10 @@ export default function RegisterPage() {
       name: (value) => (value.length >= 1 ? null : "Name is required"),
       email: (value) => (/^\S+@\S+$/.test(value) ? null : "Invalid email"),
       password: (value) =>
-        value.length >= 6 ? null : "Password must be at least 6 characters",
+        value.length >= PASSWORD_MIN_LENGTH &&
+        value.length <= PASSWORD_MAX_LENGTH
+          ? null
+          : `Password must be ${PASSWORD_MIN_LENGTH}-${PASSWORD_MAX_LENGTH} characters`,
       confirmPassword: (value, values) =>
         value === values.password ? null : "Passwords do not match",
     },
@@ -50,10 +58,10 @@ export default function RegisterPage() {
         password: values.password,
       });
       navigate("/");
-    } catch {
+    } catch (e) {
       notifications.show({
         title: "Registration failed",
-        message: "Could not create account. Please try again.",
+        message: apiErrorMessage(e, "Could not create account. Please try again."),
         color: "red",
       });
     }
