@@ -467,7 +467,7 @@ async def clone_subscription(
     app = await _get_verified_app(app_id, user_id, session)
     sub = await _get_verified_subscription(sub_id, app.id, session)
 
-    op = CloneOperation(
+    op = CloneOperation.pending(
         app_id=app.id,
         user_id=user_id,
         source_kind="subscription",
@@ -478,10 +478,6 @@ async def clone_subscription(
         scope_json=body.scope.model_dump(),
         swap_revenuecat=body.swap_revenuecat,
         new_name=body.new_name,
-        asc_steps_json=[],
-        revenuecat_steps_json=[],
-        status="pending",
-        error_log_json=[],
     )
     session.add(op)
     await session.flush()
@@ -543,7 +539,7 @@ async def clone_iap(
     app = await _get_verified_app(app_id, user_id, session)
     iap = await _get_verified_iap(iap_id, app.id, session)
 
-    op = CloneOperation(
+    op = CloneOperation.pending(
         app_id=app.id,
         user_id=user_id,
         source_kind="iap",
@@ -554,10 +550,6 @@ async def clone_iap(
         scope_json=body.scope.model_dump(),
         swap_revenuecat=body.swap_revenuecat,
         new_name=body.new_name,
-        asc_steps_json=[],
-        revenuecat_steps_json=[],
-        status="pending",
-        error_log_json=[],
     )
     session.add(op)
     await session.flush()

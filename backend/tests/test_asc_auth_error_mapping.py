@@ -16,7 +16,12 @@ sys.path.insert(0, str(TESTS_DIR))
 from _async_harness import run_async  # noqa: E402
 
 from app.api.v1 import pricing  # noqa: E402
-from app.services.asc.errors import ASCAPIError  # noqa: E402
+from app.api.v1._deps import ASC_UNREACHABLE_DETAIL, asc_http_exception  # noqa: E402
+from app.services.asc.errors import (  # noqa: E402
+    ASCAPIError,
+    ASCNetworkError,
+    ASCRateLimitError,
+)
 
 
 class _FakeClient:
@@ -60,3 +65,25 @@ def test_an_apple_401_from_a_pricing_route_is_a_502(monkeypatch):
 
     assert exc_info.value.status_code == 502
     assert ".p8" in exc_info.value.detail
+
+
+@pytest.mark.parametrize(
+    "exc, expected_status",
+    [
+        (ASCAPIError(400, {"errors": [{"detail": "bad attr"}]}), 400),
+        (ASCRateLimitError({"errors": [{"detail": "slow down"}]}), 429),
+        (ASCAPIError(500, {"errors": [{"detail": "apple down"}]}), 502),
+    ],
+)
+def test_apple_status_mapping_keeps_apples_message(exc, expected_status):
+    mapped = asc_http_exception(exc)
+
+    assert mapped.status_code == expected_status
+    assert mapped.detail == exc.message
+
+
+def test_a_network_error_is_a_504_without_the_python_exception_text():
+    mapped = asc_http_exception(ASCNetworkError(ConnectionError("10.0.0.5:443 refused")))
+
+    assert mapped.status_code == 504
+    assert mapped.detail == ASC_UNREACHABLE_DETAIL

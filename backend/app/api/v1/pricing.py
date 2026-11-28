@@ -13,7 +13,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.v1._deps import _get_asc_client_for_app, _get_verified_app
+from app.api.v1._deps import (
+    _get_asc_client_for_app,
+    _get_verified_app,
+    asc_http_exception,
+)
 from app.core.security import get_current_user
 from app.db.session import get_session
 from app.models.app import App
@@ -76,7 +80,6 @@ from app.services.asc.errors import (
     ASCRequestInvalidError,
     ChildResourceNotFoundError,
     IAPScheduleUnsyncedError,
-    asc_http_exception,
 )
 from app.services.asc.price_point_cache import PricePointCache
 from app.services.asc.pricing import (

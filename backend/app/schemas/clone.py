@@ -6,6 +6,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.models.clone_operation import CLONE_NEW_NAME_MAX_LENGTH
+
 
 class CloneScope(BaseModel):
     """Toggles for what to copy from the source product."""
@@ -41,7 +43,7 @@ class CloneRequest(BaseModel):
     """Body of ``POST /apps/{id}/subscriptions/{id}/clone``."""
 
     new_product_id: str = Field(min_length=1, max_length=255)
-    new_name: str | None = Field(default=None, max_length=64)
+    new_name: str | None = Field(default=None, max_length=CLONE_NEW_NAME_MAX_LENGTH)
     scope: CloneScope = Field(default_factory=CloneScope)
     swap_revenuecat: bool = True
 

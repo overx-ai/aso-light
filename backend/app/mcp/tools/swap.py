@@ -9,6 +9,9 @@ tailored subset based on the actual swap outcome.
 
 from __future__ import annotations
 
+from typing import Annotated
+
+from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import _get_asc_client_for_app
@@ -27,7 +30,7 @@ from app.mcp.context import (
 )
 from app.mcp.server import mcp
 from app.models.app import App
-from app.models.clone_operation import CloneOperation
+from app.models.clone_operation import CLONE_NEW_NAME_MAX_LENGTH, CloneOperation
 from app.schemas.clone import CloneScope
 from app.schemas.swap import SwapResponse
 from app.services.asc.clone import (
@@ -176,12 +179,15 @@ async def _finalize_swap(
     )
 
 
+CloneNewName = Annotated[str | None, Field(max_length=CLONE_NEW_NAME_MAX_LENGTH)]
+
+
 @mcp.tool(name="swap_subscription_product")
 async def swap_subscription_product(
     app_id: int,
     subscription_id: int,
     new_product_id: str,
-    new_name: str | None = None,
+    new_name: CloneNewName = None,
     # Default off: the minimum-argument call used to archive a live revenue
     # product at Apple (not reversible) and rewire RevenueCat. Opt in.
     auto_archive: bool = False,
@@ -204,7 +210,7 @@ async def swap_subscription_product(
         sub = await resolve_subscription(subscription_id, app.id, session)
 
         scope = CloneScope(auto_archive=auto_archive)
-        op = CloneOperation(
+        op = CloneOperation.pending(
             app_id=app.id,
             user_id=user_id,
             source_kind="subscription",
@@ -215,10 +221,6 @@ async def swap_subscription_product(
             scope_json=scope.model_dump(),
             swap_revenuecat=swap_revenuecat,
             new_name=new_name,
-            asc_steps_json=[],
-            revenuecat_steps_json=[],
-            status="pending",
-            error_log_json=[],
         )
         session.add(op)
         await session.flush()
@@ -269,7 +271,7 @@ async def swap_iap(
     app_id: int,
     iap_id: int,
     new_product_id: str,
-    new_name: str | None = None,
+    new_name: CloneNewName = None,
     # Default off: the minimum-argument call used to archive a live revenue
     # product at Apple (not reversible) and rewire RevenueCat. Opt in.
     auto_archive: bool = False,
@@ -286,7 +288,7 @@ async def swap_iap(
         iap = await resolve_iap(iap_id, app.id, session)
 
         scope = CloneScope(auto_archive=auto_archive)
-        op = CloneOperation(
+        op = CloneOperation.pending(
             app_id=app.id,
             user_id=user_id,
             source_kind="iap",
@@ -297,10 +299,6 @@ async def swap_iap(
             scope_json=scope.model_dump(),
             swap_revenuecat=swap_revenuecat,
             new_name=new_name,
-            asc_steps_json=[],
-            revenuecat_steps_json=[],
-            status="pending",
-            error_log_json=[],
         )
         session.add(op)
         await session.flush()

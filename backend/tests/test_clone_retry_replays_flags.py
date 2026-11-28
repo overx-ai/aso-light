@@ -118,7 +118,9 @@ async def _seed() -> tuple[int, int, int]:
         return user.id, app.id, sub.id
 
 
-async def _clone_then_retry(*, legacy_null_flags: bool) -> None:
+async def _clone_then_retry(
+    *, legacy_null_flags: bool, swap_revenuecat: bool = False,
+) -> None:
     from sqlalchemy import update
 
     from app.db.session import async_session_factory
@@ -132,7 +134,7 @@ async def _clone_then_retry(*, legacy_null_flags: bool) -> None:
             body=CloneRequest(
                 new_product_id="com.example.retry.v2",
                 new_name="Renamed",
-                swap_revenuecat=False,
+                swap_revenuecat=swap_revenuecat,
             ),
             current_user=claims, session=session,
         )
@@ -163,3 +165,10 @@ def test_retry_of_a_legacy_op_without_stored_flag_never_swaps_revenuecat(monkeyp
     run_async(_clone_then_retry(legacy_null_flags=True))
 
     assert _FakeRCSwap.calls == []
+
+
+def test_retry_of_an_opted_in_op_swaps_revenuecat_again(monkeypatch):
+    _wire_fakes(monkeypatch)
+    run_async(_clone_then_retry(legacy_null_flags=False, swap_revenuecat=True))
+
+    assert len(_FakeRCSwap.calls) == 2

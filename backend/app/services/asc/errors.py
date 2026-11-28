@@ -1,17 +1,5 @@
 """Custom exceptions for App Store Connect API interactions."""
 
-from fastapi import HTTPException, status
-
-ASC_KEY_REJECTED_DETAIL = (
-    "App Store Connect rejected the API key. Re-upload your .p8 key."
-)
-_ASC_AUTH_STATUSES = frozenset({status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN})
-_ASC_PASSTHROUGH_STATUSES = frozenset({
-    status.HTTP_404_NOT_FOUND,
-    status.HTTP_409_CONFLICT,
-    status.HTTP_422_UNPROCESSABLE_ENTITY,
-})
-
 
 class CredentialDecryptError(Exception):
     """The stored .p8 cannot be decrypted or is not a valid PEM private key.
@@ -103,19 +91,3 @@ class ASCNetworkError(ASCAPIError):
             self.STATUS,
             {"errors": [{"detail": f"network error: {type(cause).__name__}: {cause}"}]},
         )
-
-
-def asc_http_exception(exc: ASCAPIError) -> HTTPException:
-    """Map an Apple failure to the status our API answers with.
-
-    Apple's 401/403 must never be forwarded as-is: the frontend reads our 401
-    as an expired session and logs the user out, when the real fault is a
-    revoked or expired .p8 key.
-    """
-    if exc.status_code in _ASC_AUTH_STATUSES:
-        return HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY, detail=ASC_KEY_REJECTED_DETAIL,
-        )
-    if exc.status_code in _ASC_PASSTHROUGH_STATUSES:
-        return HTTPException(status_code=exc.status_code, detail=exc.message)
-    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=exc.message)

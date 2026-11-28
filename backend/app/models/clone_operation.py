@@ -12,6 +12,9 @@ if TYPE_CHECKING:
     from app.models.app import App
 
 
+CLONE_NEW_NAME_MAX_LENGTH = 64
+
+
 class CloneOperation(TimestampMixin, Base):
     """Tracks a sub/IAP clone-and-version-bump run.
 
@@ -36,7 +39,9 @@ class CloneOperation(TimestampMixin, Base):
     # NULL on rows created before these were stored; a retry reads NULL as
     # "do not rewire RevenueCat".
     swap_revenuecat: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    new_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    new_name: Mapped[str | None] = mapped_column(
+        String(CLONE_NEW_NAME_MAX_LENGTH), nullable=True,
+    )
     asc_steps_json: Mapped[dict] = mapped_column(JSON, default=dict)
     revenuecat_steps_json: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(20), default="pending")
@@ -46,6 +51,38 @@ class CloneOperation(TimestampMixin, Base):
     )
 
     app: Mapped[App] = relationship()
+
+    @classmethod
+    def pending(
+        cls,
+        *,
+        app_id: int,
+        user_id: int,
+        source_kind: str,
+        source_local_id: int,
+        source_asc_id: str,
+        source_product_id: str,
+        target_product_id: str,
+        scope_json: dict,
+        swap_revenuecat: bool,
+        new_name: str | None,
+    ) -> CloneOperation:
+        return cls(
+            app_id=app_id,
+            user_id=user_id,
+            source_kind=source_kind,
+            source_local_id=source_local_id,
+            source_asc_id=source_asc_id,
+            source_product_id=source_product_id,
+            target_product_id=target_product_id,
+            scope_json=scope_json,
+            swap_revenuecat=swap_revenuecat,
+            new_name=new_name,
+            asc_steps_json=[],
+            revenuecat_steps_json=[],
+            status="pending",
+            error_log_json=[],
+        )
 
     def __repr__(self) -> str:
         return (

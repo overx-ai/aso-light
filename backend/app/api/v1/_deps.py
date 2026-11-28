@@ -18,7 +18,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.app import App
 from app.models.credential import ASCCredential
 from app.services.asc.client import ASCClient
-from app.services.asc.errors import CredentialDecryptError
+from app.services.asc.errors import (
+    ASCAPIError,
+    ASCNetworkError,
+    CredentialDecryptError,
+)
+
+ASC_KEY_REJECTED_DETAIL = (
+    "App Store Connect rejected the API key. Re-upload your .p8 key."
+)
+ASC_UNREACHABLE_DETAIL = "App Store Connect could not be reached. Try again shortly."
+_ASC_AUTH_STATUSES = frozenset({status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN})
+_ASC_PASSTHROUGH_STATUSES = frozenset({
+    status.HTTP_400_BAD_REQUEST,
+    status.HTTP_404_NOT_FOUND,
+    status.HTTP_409_CONFLICT,
+    status.HTTP_422_UNPROCESSABLE_CONTENT,
+    status.HTTP_429_TOO_MANY_REQUESTS,
+})
 
 
 async def _get_verified_app(
@@ -82,3 +99,21 @@ async def _get_asc_client_for_app(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
+
+
+def asc_http_exception(exc: ASCAPIError) -> HTTPException:
+    """Map an Apple failure to the status our API answers with.
+
+    Apple's 401/403 must never be forwarded as-is: the frontend reads our 401
+    as an expired session and logs the user out, when the real fault is a
+    revoked or expired .p8 key.
+    """
+    if isinstance(exc, ASCNetworkError):
+        return HTTPException(status_code=exc.status_code, detail=ASC_UNREACHABLE_DETAIL)
+    if exc.status_code in _ASC_AUTH_STATUSES:
+        return HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=ASC_KEY_REJECTED_DETAIL,
+        )
+    if exc.status_code in _ASC_PASSTHROUGH_STATUSES:
+        return HTTPException(status_code=exc.status_code, detail=exc.message)
+    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=exc.message)
