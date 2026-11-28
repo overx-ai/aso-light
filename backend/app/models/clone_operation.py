@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, ForeignKey, String
+from sqlalchemy import JSON, Boolean, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UTCDateTime
@@ -33,6 +33,10 @@ class CloneOperation(TimestampMixin, Base):
     target_product_id: Mapped[str] = mapped_column(String(255))
     target_asc_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     scope_json: Mapped[dict] = mapped_column(JSON)
+    # NULL on rows created before these were stored; a retry reads NULL as
+    # "do not rewire RevenueCat".
+    swap_revenuecat: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    new_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
     asc_steps_json: Mapped[dict] = mapped_column(JSON, default=dict)
     revenuecat_steps_json: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(20), default="pending")

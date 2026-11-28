@@ -476,6 +476,8 @@ async def clone_subscription(
         source_product_id=sub.product_id,
         target_product_id=body.new_product_id,
         scope_json=body.scope.model_dump(),
+        swap_revenuecat=body.swap_revenuecat,
+        new_name=body.new_name,
         asc_steps_json=[],
         revenuecat_steps_json=[],
         status="pending",
@@ -550,6 +552,8 @@ async def clone_iap(
         source_product_id=iap.product_id,
         target_product_id=body.new_product_id,
         scope_json=body.scope.model_dump(),
+        swap_revenuecat=body.swap_revenuecat,
+        new_name=body.new_name,
         asc_steps_json=[],
         revenuecat_steps_json=[],
         status="pending",
@@ -685,8 +689,9 @@ async def retry_clone_operation(
 
     body = CloneRequest(
         new_product_id=op.target_product_id,
+        new_name=op.new_name,
         scope=CloneScope(**(op.scope_json or {})),
-        swap_revenuecat=True,
+        swap_revenuecat=bool(op.swap_revenuecat),
     )
 
     if op.source_kind == "subscription":

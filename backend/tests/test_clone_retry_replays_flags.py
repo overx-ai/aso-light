@@ -1,0 +1,165 @@
+"""Bug 022: a clone retry replays the original ``swap_revenuecat`` and
+``new_name`` instead of rewiring RevenueCat nobody asked for."""
+
+from __future__ import annotations
+
+import sys
+import uuid
+from pathlib import Path
+
+TESTS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(TESTS_DIR))
+sys.path.insert(0, str(TESTS_DIR.parent))
+
+import app.models  # noqa: F401,E402
+
+from _async_harness import run_async  # noqa: E402
+
+from app.api.v1 import clone as clone_api  # noqa: E402
+from app.schemas.clone import CloneRequest  # noqa: E402
+
+
+class _FakeASCClient:
+    async def close(self) -> None:
+        return None
+
+
+class _FakeCloner:
+    calls: list[dict] = []
+
+    def __init__(self, **_: object) -> None:
+        pass
+
+    async def clone(self, *, source, new_product_id, new_name, scope) -> dict:
+        _FakeCloner.calls.append({"new_name": new_name})
+        return {
+            "target_asc_id": "sub-new",
+            "steps": [],
+            "errors": ["archive_source: 500 boom"],
+        }
+
+
+class _FakeRCClient:
+    async def __aenter__(self) -> "_FakeRCClient":
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+
+class _FakeRCSwap:
+    calls: list[dict] = []
+
+    def __init__(self, *_: object) -> None:
+        pass
+
+    async def swap(self, **kwargs: object) -> dict:
+        _FakeRCSwap.calls.append(kwargs)
+        return {"steps": [], "errors": []}
+
+
+def _wire_fakes(monkeypatch) -> None:
+    _FakeCloner.calls = []
+    _FakeRCSwap.calls = []
+
+    async def _asc_client(app, session):
+        return _FakeASCClient()
+
+    async def _rc_cred(app, user_id, session):
+        return type("RCCred", (), {"rc_app_id": "rc-app"})()
+
+    monkeypatch.setattr(clone_api, "_get_asc_client_for_app", _asc_client)
+    monkeypatch.setattr(clone_api, "_get_rc_credential", _rc_cred)
+    monkeypatch.setattr(clone_api, "SubscriptionCloner", _FakeCloner)
+    monkeypatch.setattr(clone_api, "RevenueCatProductSwap", _FakeRCSwap)
+    monkeypatch.setattr(
+        clone_api.RevenueCatClient, "from_credential",
+        classmethod(lambda cls, cred: _FakeRCClient()),
+    )
+
+
+async def _seed() -> tuple[int, int, int]:
+    from app.db.base import Base
+    from app.db.session import async_session_factory, engine
+    from app.models.app import App
+    from app.models.credential import ASCCredential
+    from app.models.subscription import Subscription, SubscriptionGroup
+    from app.models.user import User
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    suffix = uuid.uuid4().hex[:8]
+    async with async_session_factory() as session:
+        user = User(email=f"retry-{suffix}@example.com", password_hash="x", name="R")
+        session.add(user)
+        await session.flush()
+        cred = ASCCredential(
+            user_id=user.id, name="ASC", issuer_id=f"iss-{suffix}",
+            key_id=f"key-{suffix}", private_key_encrypted="fixture",
+        )
+        session.add(cred)
+        await session.flush()
+        app = App(
+            credential_id=cred.id, asc_app_id=f"adam-{suffix}",
+            bundle_id=f"com.example.retry.{suffix}", name="Retry", platform="ios",
+        )
+        session.add(app)
+        await session.flush()
+        group = SubscriptionGroup(app_id=app.id, asc_group_id=f"g-{suffix}", name="P")
+        session.add(group)
+        await session.flush()
+        sub = Subscription(
+            group_id=group.id, asc_subscription_id=f"sub-{suffix}", name="Sub",
+            product_id=f"com.example.retry.{suffix}.a",
+        )
+        session.add(sub)
+        await session.commit()
+        return user.id, app.id, sub.id
+
+
+async def _clone_then_retry(*, legacy_null_flags: bool) -> None:
+    from sqlalchemy import update
+
+    from app.db.session import async_session_factory
+    from app.models.clone_operation import CloneOperation
+
+    user_id, app_id, sub_id = await _seed()
+    claims = {"user_id": str(user_id)}
+    async with async_session_factory() as session:
+        op = await clone_api.clone_subscription(
+            app_id=app_id, sub_id=sub_id,
+            body=CloneRequest(
+                new_product_id="com.example.retry.v2",
+                new_name="Renamed",
+                swap_revenuecat=False,
+            ),
+            current_user=claims, session=session,
+        )
+        if legacy_null_flags:
+            await session.execute(
+                update(CloneOperation)
+                .where(CloneOperation.id == op.id)
+                .values(swap_revenuecat=None, new_name=None)
+            )
+        await session.commit()
+
+    async with async_session_factory() as session:
+        await clone_api.retry_clone_operation(
+            app_id=app_id, op_id=op.id, current_user=claims, session=session,
+        )
+
+
+def test_retry_of_an_opted_out_op_never_swaps_revenuecat(monkeypatch):
+    _wire_fakes(monkeypatch)
+    run_async(_clone_then_retry(legacy_null_flags=False))
+
+    assert _FakeRCSwap.calls == []
+    assert [c["new_name"] for c in _FakeCloner.calls] == ["Renamed", "Renamed"]
+
+
+def test_retry_of_a_legacy_op_without_stored_flag_never_swaps_revenuecat(monkeypatch):
+    _wire_fakes(monkeypatch)
+    run_async(_clone_then_retry(legacy_null_flags=True))
+
+    assert _FakeRCSwap.calls == []
