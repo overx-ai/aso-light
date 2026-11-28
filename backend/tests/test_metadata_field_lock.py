@@ -378,7 +378,11 @@ def test_mcp_create_locked_version_field_raises_tool_error(monkeypatch) -> None:
 class _StubTranslator:
     model_name = "stub:model"
 
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
     async def translate(self, text, source_locale, target_locale, field_kind, brand_allowlist=None):  # noqa: D401
+        self.calls.append(text)
         return f"t:{text}"
 
 
@@ -404,10 +408,11 @@ def test_translation_cap_raises_at_cap() -> None:
                 )
             await session.commit()
 
+        translator = _StubTranslator()
         async with async_session_factory() as session:
             with pytest.raises(TranslationQuotaExceededError):
                 await translate_with_cache(
-                    translator=_StubTranslator(),
+                    translator=translator,
                     session=session,
                     app_id=app_id,
                     text="Brand new source text",
@@ -416,6 +421,8 @@ def test_translation_cap_raises_at_cap() -> None:
                     field_kind="promotional_text",
                     monthly_cap=5,
                 )
+        # Bug 026: over the cap the paid provider is never called.
+        assert translator.calls == []
 
     run_async(go())
 

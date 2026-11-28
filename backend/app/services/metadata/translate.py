@@ -541,8 +541,10 @@ async def translate_with_cache(
     if row is not None:
         return row.translated_text, True
 
-    # 2. Translate (outside the cap critical section — the network call is the
-    #    slow part; we re-check the cap atomically just before billing/insert).
+    # 2. Cheap unlocked pre-check so an app already over the cap is never
+    #    billed, then translate outside the critical section — the network
+    #    call is the slow part; the cap is re-checked atomically before insert.
+    await _assert_under_cap(session, app_id, monthly_cap)
     translated = await translator.translate(
         text,
         source_locale,
@@ -563,12 +565,7 @@ async def translate_with_cache(
     #        re-checking the count immediately before insert suffices.
     await _acquire_app_cap_lock(session, app_id)
 
-    used = await _count_recent_translations(session, app_id)
-    if used >= monthly_cap:
-        raise TranslationQuotaExceededError(
-            f"App {app_id} has used {used} translations in the last "
-            f"30 days (cap: {monthly_cap})",
-        )
+    await _assert_under_cap(session, app_id, monthly_cap)
 
     new_row = MetadataTranslationCache(
         app_id=app_id,
@@ -615,6 +612,17 @@ async def keyword_variants(
         )
         return []
     return split_variants(text)
+
+
+async def _assert_under_cap(
+    session: AsyncSession, app_id: int, monthly_cap: int,
+) -> None:
+    used = await _count_recent_translations(session, app_id)
+    if used >= monthly_cap:
+        raise TranslationQuotaExceededError(
+            f"App {app_id} has used {used} translations in the last "
+            f"30 days (cap: {monthly_cap})",
+        )
 
 
 async def _count_recent_translations(
