@@ -400,9 +400,12 @@ class LocalizationAssetService:
             f"{type(self).__name__} does not create localizations ({locale})."
         )
 
-    def read_export_file(self, path: Path) -> tuple[str, ExportFile] | None:
-        """``(set type, file)`` for one export file, ``None`` for a companion
-        file the kind reads alongside another; raises :class:`FileRefused`."""
+    def read_export_file(
+        self, path: Path, root: Path
+    ) -> tuple[str, ExportFile] | None:
+        """``(set type, file)`` for one export file under ``root``, ``None`` for
+        a companion file the kind reads alongside another; raises
+        :class:`FileRefused`."""
         raise NotImplementedError
 
     def read_planned_bytes(self, export_file: ExportFile) -> bytes:
@@ -607,11 +610,14 @@ class FileRefused(Exception):
 
 @dataclass(frozen=True)
 class ExportFile:
-    """``attributes`` are extra reservation attributes sent with its upload."""
+    """``root`` is the export directory the file was planned under, so the
+    re-read at apply is held to it; ``attributes`` are extra reservation
+    attributes sent with its upload."""
 
     path: Path
     md5: str
     size: int
+    root: Path
     attributes: dict[str, str] = field(default_factory=dict, hash=False)
 
 
@@ -701,42 +707,47 @@ def _slot_matches(existing: dict, export_file: ExportFile) -> bool:
     ) or _slot_processing(existing, export_file)
 
 
-def _sync_roots() -> list[Path]:
+OUTSIDE_SYNC_FOLDER = "resolves outside the sync folder"
+
+
+def sync_roots_for(email: str) -> list[Path]:
+    by_email = {
+        key.lower(): roots for key, roots in settings.SCREENSHOT_SYNC_ROOTS.items()
+    }
     return [
-        Path(root).expanduser().resolve() for root in settings.SCREENSHOT_SYNC_ROOTS
+        Path(root).expanduser().resolve() for root in by_email.get(email.lower(), [])
     ]
 
 
-def within_sync_roots(path: Path) -> bool:
-    real = path.resolve()
-    return any(real.is_relative_to(root) for root in _sync_roots())
+def resolve_sync_dir(directory: str, roots: list[Path]) -> Path:
+    """The export directory, refused unless its realpath is under one of ``roots``.
 
-
-def resolve_sync_dir(directory: str) -> Path:
-    """The export directory, refused unless its realpath is under an allowed root."""
+    The refusal never names the roots: they are another tenant's paths too.
+    """
+    if not roots:
+        raise SyncPathError("No sync folders are configured for your account.")
     root = Path(directory)
     if not root.is_absolute():
         raise SyncPathError(f"dir must be an absolute path, got {directory!r}.")
-    if not within_sync_roots(root):
-        allowed = ", ".join(str(r) for r in _sync_roots()) or "none"
-        raise SyncPathError(
-            f"{directory} resolves outside SCREENSHOT_SYNC_ROOTS ({allowed})."
-        )
-    if not root.is_dir():
+    real = root.resolve()
+    if not any(real.is_relative_to(allowed) for allowed in roots):
+        raise SyncPathError(f"{directory} is outside your sync folders.")
+    if not real.is_dir():
         raise SyncPathError(f"{directory} is not a directory.")
-    return root.resolve()
+    return real
 
 
 def _scan_locale(
     service: LocalizationAssetService,
+    root: Path,
     locale_dir: Path,
     localization_id: str | None,
     types: list[str] | None,
 ) -> list[SyncStep]:
     kind = service.kind
     locale = locale_dir.name
-    if not within_sync_roots(locale_dir):
-        return [SyncStep(locale, error=f"{locale}/ resolves outside SCREENSHOT_SYNC_ROOTS.")]
+    if not locale_dir.resolve().is_relative_to(root):
+        return [SyncStep(locale, error=f"{locale}/ {OUTSIDE_SYNC_FOLDER}.")]
 
     steps: list[SyncStep] = []
     by_type: dict[str, list[ExportFile]] = {}
@@ -744,7 +755,7 @@ def _scan_locale(
         if path.name.startswith("."):
             continue
         try:
-            read = service.read_export_file(path)
+            read = service.read_export_file(path, root)
         except FileRefused as exc:
             steps.append(SyncStep(locale, error=f"{locale}/{path.name}: {exc}."))
             continue
@@ -873,7 +884,9 @@ def scan_export_dir(
                 )
             )
             continue
-        steps.extend(_scan_locale(target.service, entry, localization_id, types))
+        steps.extend(
+            _scan_locale(target.service, root, entry, localization_id, types)
+        )
 
     for locale in locales or []:
         if locale not in seen:

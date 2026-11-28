@@ -422,7 +422,7 @@ async def sync_experiment_screenshots(
     """Make a studio variant export (``<dir>/<locale>/NN.png``) a PPO treatment's screenshots.
 
     ``cpp_screenshots_sync`` with an experiment treatment as the target: the
-    same directory rules, size table and ``SCREENSHOT_SYNC_ROOTS`` allowlist,
+    same directory rules, size table and per-user sync-folder allowlist,
     each display type replaced as a unit in filename order, unchanged slots
     skipped by MD5, other display types never touched. A locale the treatment
     has no localization for is planned as ``create_localization`` and created
@@ -437,7 +437,7 @@ async def sync_experiment_screenshots(
         app_id: The local app id.
         experiment_id: The experiment (``appStoreVersionExperiments``) id.
         treatment_id: The treatment id, one of the experiment's.
-        dir: Absolute path under ``SCREENSHOT_SYNC_ROOTS``, e.g. a studio
+        dir: Absolute path under your configured sync folders, e.g. a studio
             ``out/variants/<name>``.
         locales: Sync only these locale directories (default: every one).
         display_types: Sync only these device families (default: every family

@@ -26,7 +26,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.utilities.types import Image
 
 from app.api.v1._deps import _get_asc_client_for_app
-from app.mcp.context import resolve_app, session_scope
+from app.mcp.context import resolve_app, resolve_current_user, session_scope
 from app.mcp.progress import ProgressReporter
 from app.mcp.server import mcp
 from app.schemas.screenshots import (
@@ -60,6 +60,7 @@ from app.services.asc.screenshots import (
     missing_families,
     resolve_sync_dir,
     scan_export_dir,
+    sync_roots_for,
 )
 from app.services.visual.compare import build_comparison
 
@@ -722,18 +723,19 @@ async def run_asset_sync(
 
     The one sync path behind the screenshot and preview syncs of the main
     listing, a CPP and a PPO treatment. ``bind`` resolves the source's
-    editable version and localizations; the root allowlist runs before it, so
-    a refused ``dir`` makes no ASC call. An apply reports progress per row
-    through ``ctx`` and is refused while another apply of the same kind
-    writes the same page.
+    editable version and localizations; the current user's sync folders are
+    checked before it, so a refused ``dir`` makes no ASC call. An apply
+    reports progress per row through ``ctx`` and is refused while another
+    apply of the same kind writes the same page.
     """
     for type_value in types or []:
         _require_type(kind, type_value)
 
     inventory: VersionScreenshotInventory | None = None
     try:
-        root = resolve_sync_dir(directory)
         async with session_scope() as session:
+            user = await resolve_current_user(session)
+            root = resolve_sync_dir(directory, sync_roots_for(user.email))
             app = await resolve_app(app_id, session)
             async with await _get_asc_client_for_app(app, session) as client:
                 async with asc_tool_error():
@@ -846,14 +848,14 @@ async def sync_version_screenshots(
 
     Dry run by default. With ``apply=True`` nothing is written while any row
     is an ``error`` (unknown pixel size, unknown locale directory, over 10
-    files, a path leaving ``SCREENSHOT_SYNC_ROOTS``). A row Apple fails
+    files, a path leaving the sync folder). A row Apple fails
     during the apply is re-planned and applied once more; a second failure
     sets that row's ``error`` and the other rows still apply. Run it again to
     repair the row.
 
     Args:
         app_id: The local app id.
-        dir: Absolute path under ``SCREENSHOT_SYNC_ROOTS``. Locale directories
+        dir: Absolute path under your configured sync folders. Locale directories
             are App Store Connect codes the editable version already has.
             ``variants/``, dot-directories and top-level files are listed under
             ``untouched`` and never synced.

@@ -23,6 +23,7 @@ from app.models.credential import ASCCredential
 from app.models.iap import InAppPurchase
 from app.models.revenuecat_credential import RevenueCatCredential
 from app.models.subscription import Subscription, SubscriptionGroup
+from app.models.user import User
 from app.services.asc.errors import CredentialDecryptError
 
 
@@ -66,6 +67,13 @@ async def session_scope() -> AsyncIterator[AsyncSession]:
         except Exception:
             await session.rollback()
             raise
+
+
+async def resolve_current_user(session: AsyncSession) -> User:
+    user = await session.get(User, get_user_id())
+    if user is None or not user.is_active:
+        raise ToolError("Not authenticated")
+    return user
 
 
 def http_to_tool_error(exc: HTTPException) -> ToolError:

@@ -72,7 +72,7 @@ async def sync_version_previews(
 
     Args:
         app_id: The local app id.
-        dir: Absolute path under ``SCREENSHOT_SYNC_ROOTS``: one project's
+        dir: Absolute path under your configured sync folders: one project's
             hero-ai export (its ``export_dir``,
             ``appstore-exports/previews/<project_id>``) or a fastlane ``previews/``.
         locales: Sync only these locale directories (default: every one).
@@ -118,7 +118,7 @@ async def sync_cpp_previews(
     Args:
         app_id: The local app id.
         cpp_id: The Custom Product Page id.
-        dir: Absolute path under ``SCREENSHOT_SYNC_ROOTS``.
+        dir: Absolute path under your configured sync folders.
         locales: Sync only these locale directories (default: every one).
         preview_types: Sync only these ``previewType`` values.
         apply: False (default) returns the plan and writes nothing.
@@ -158,7 +158,7 @@ async def sync_experiment_previews(
         app_id: The local app id.
         experiment_id: The experiment (``appStoreVersionExperiments``) id.
         treatment_id: The treatment id, one of the experiment's.
-        dir: Absolute path under ``SCREENSHOT_SYNC_ROOTS``.
+        dir: Absolute path under your configured sync folders.
         locales: Sync only these locale directories (default: every one).
         preview_types: Sync only these ``previewType`` values.
         apply: False (default) returns the plan and writes nothing.

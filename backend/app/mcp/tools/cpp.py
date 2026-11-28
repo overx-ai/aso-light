@@ -445,7 +445,7 @@ async def sync_cpp_screenshots(
     """Make a studio variant export (``<dir>/<locale>/NN.png``) a Custom Product Page's screenshots.
 
     ``screenshots_sync`` with the CPP's editable version as the target: the
-    same directory rules, size table and ``SCREENSHOT_SYNC_ROOTS`` allowlist,
+    same directory rules, size table and per-user sync-folder allowlist,
     each display type replaced as a unit in filename order, unchanged slots
     skipped by MD5, other display types never touched. A locale directory the
     page has no localization for is planned as ``create_localization`` and
@@ -465,7 +465,7 @@ async def sync_cpp_screenshots(
     Args:
         app_id: The local app id.
         cpp_id: The Custom Product Page id.
-        dir: Absolute path under ``SCREENSHOT_SYNC_ROOTS``, e.g. a studio
+        dir: Absolute path under your configured sync folders, e.g. a studio
             ``out/variants/<name>``.
         locales: Sync only these locale directories (default: every one).
         display_types: Sync only these device families (default: every family

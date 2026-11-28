@@ -80,6 +80,7 @@ App Store Optimization SaaS — web-based alternative to aso.dev. Focuses on pri
 - Submit-for-review is **not** automated — subscription state transitions are done manually in App Store Connect
 - **AI translation is suggestion-only**: `AnthropicTranslator` (and any future `AbstractTranslator` impl) returns text for the user to review — the metadata router never auto-applies translations. Per-app monthly soft cap is 500 calls (rolling 30 days, cached); raise via `MetadataTranslationCache` table.
 - **Metadata version state machine**: when `editable_version_state == 'READY_FOR_DISTRIBUTION'`, only `promotional_text` is mutable on `appStoreVersionLocalizations`. The `editable_fields` list returned by `GET /apps/{id}/metadata` is the source of truth for the UI.
+- Directory sync roots are per user: `SCREENSHOT_SYNC_ROOTS` JSON maps email → folders; unlisted users cannot sync.
 
 ## Modes
 When I switch to plan mode (shift+tab), you MUST only outline steps and reasoning.

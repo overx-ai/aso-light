@@ -35,8 +35,9 @@ class Settings(BaseSettings):
     # automatic fallback chain (failover on any provider error).
     TRANSLATION_PROVIDER_CHAIN: str = "openrouter,anthropic"
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
-    # Directories screenshots_sync may read an export from (after realpath).
-    SCREENSHOT_SYNC_ROOTS: list[str] = [str(Path.home() / "JACK")]
+    # Per user email (case-insensitive): the folders the directory-sync tools
+    # may read an export from (after realpath). An unlisted user cannot sync.
+    SCREENSHOT_SYNC_ROOTS: dict[str, list[str]] = {}
     # ffprobe probes each app preview before previews_sync plans it.
     FFPROBE_BIN: str = "ffprobe"
     # Idea cards are files so Studio can list and decide them (studio.json).
@@ -76,7 +77,7 @@ class Settings(BaseSettings):
             raise ValueError("FERNET_KEY is not a valid Fernet key.") from exc
         return v
 
-    @field_validator("CORS_ORIGINS", "SCREENSHOT_SYNC_ROOTS", mode="before")
+    @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def parse_str_list(cls, v: str | list[str]) -> list[str]:
         if isinstance(v, str):

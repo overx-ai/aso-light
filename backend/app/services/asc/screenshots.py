@@ -42,6 +42,7 @@ from app.services.asc.asset_sync import (  # noqa: F401
     ASSET_STATE_COMPLETE,
     ASSET_STATE_FAILED,
     DISPLAY_TYPE_BY_SIZE,
+    OUTSIDE_SYNC_FOLDER,
     SCREENSHOT,
     SYNC_SKIPPED_DIRS,
     EditableVersion,
@@ -67,8 +68,8 @@ from app.services.asc.asset_sync import (  # noqa: F401
     set_asset_order,
     shape_asset,
     source_checksum,
+    sync_roots_for,
     upload_asset,
-    within_sync_roots,
 )
 from app.services.metadata.client import (
     EDITABLE_VERSION_STATES,
@@ -386,9 +387,9 @@ class LocalizationScreenshotService(LocalizationAssetService):
 
     kind = SCREENSHOT
 
-    def read_export_file(self, path: Path) -> tuple[str, ExportFile]:
-        display_type, data = _read_export_file(path)
-        return display_type, ExportFile(path, source_checksum(data), len(data))
+    def read_export_file(self, path: Path, root: Path) -> tuple[str, ExportFile]:
+        display_type, data = _read_export_file(path, root)
+        return display_type, ExportFile(path, source_checksum(data), len(data), root)
 
     def read_planned_bytes(self, export_file: ExportFile) -> bytes:
         return read_planned_bytes(export_file)
@@ -526,10 +527,10 @@ def display_type_for_size(width: int, height: int) -> str | None:
     return SCREENSHOT.type_for_size(width, height)
 
 
-def _read_export_file(path: Path) -> tuple[str, bytes]:
+def _read_export_file(path: Path, root: Path) -> tuple[str, bytes]:
     """``(display type, bytes)``; size, type and checksum all come from one read."""
-    if not within_sync_roots(path):
-        raise FileRefused("resolves outside SCREENSHOT_SYNC_ROOTS")
+    if not path.resolve().is_relative_to(root):
+        raise FileRefused(OUTSIDE_SYNC_FOLDER)
     if not path.is_file():
         raise FileRefused("not a file")
     if path.suffix.lower() not in SYNC_IMAGE_SUFFIXES:
@@ -558,7 +559,7 @@ def _read_export_file(path: Path) -> tuple[str, bytes]:
 def read_planned_bytes(export_file: ExportFile) -> bytes:
     """The file's bytes, refused unless they still hash to the planned MD5."""
     try:
-        _, data = _read_export_file(export_file.path)
+        _, data = _read_export_file(export_file.path, export_file.root)
     except FileRefused as exc:
         raise ExportChangedError(f"{export_file.path}: {exc}.") from exc
     return require_unchanged(export_file, data)

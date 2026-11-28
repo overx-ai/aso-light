@@ -12,6 +12,10 @@ updated: 2026-09-30
 
 ## [Unreleased]
 
+### Fixed — directory sync folders are configured per user (2026-11-29)
+- Every directory-sync tool (screenshots and previews, main listing, CPP and PPO treatment) read one server-wide `SCREENSHOT_SYNC_ROOTS`, so any registered user could upload the host's files ([bug 028](bugs/028-dir-sync-reads-server-filesystem.md), [docs/007](007-mcp-integration.md)).
+- `SCREENSHOT_SYNC_ROOTS` is now a JSON object mapping a user's email to their folders, default `{}`. An unlisted user cannot sync, and a refusal never names any folder.
+
 ### Added — CPP search keywords and promotional text; app preview videos from a directory (2026-10-17)
 - **`cpp_keywords_get` / `cpp_keywords_set {app_id, cpp_id, locale, keywords[], apply=false}`** link a Custom Product Page localization's `searchKeywords` to the `appKeywords` ids Apple lists for the app's locale, so the page can rank in organic search ([spec 017](specs/017-cpp-keywords-promo-text-and-previews.md), [docs/013](013-custom-product-pages-and-visual-compare.md)). `set` returns `add` / `remove` / `keep`. A keyword Apple does not offer is an `error` row and blocks the apply; a crowded 4.3(b) term is a `warning`.
 - **`cpp_ensure_localization` takes `promotional_text`** (≤170 characters, refused before any call) and writes it to the editable version's localization.

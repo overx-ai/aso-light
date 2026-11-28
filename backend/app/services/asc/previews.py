@@ -19,6 +19,7 @@ from pathlib import Path
 
 from app.core.config import settings
 from app.services.asc.asset_sync import (
+    OUTSIDE_SYNC_FOLDER,
     PREVIEW,
     PREVIEW_AUDIO_CHANNELS,
     PREVIEW_DEFAULT_FRAME_TIME_CODE,
@@ -36,7 +37,6 @@ from app.services.asc.asset_sync import (
     LocalizationAssetService,
     SyncPathError,
     require_unchanged,
-    within_sync_roots,
 )
 from app.services.asc.cpp import CPPSource
 from app.services.asc.experiment import TreatmentSource
@@ -144,12 +144,12 @@ def _poster_path(path: Path) -> Path:
     return path.with_name(f"{path.stem}{PREVIEW_POSTER_SUFFIX}")
 
 
-def _frame_time_code(path: Path) -> str:
+def _frame_time_code(path: Path, root: Path) -> str:
     poster = _poster_path(path)
     if not poster.is_file():
         return PREVIEW_DEFAULT_FRAME_TIME_CODE
-    if not within_sync_roots(poster):
-        raise FileRefused(f"{poster.name} resolves outside SCREENSHOT_SYNC_ROOTS")
+    if not poster.resolve().is_relative_to(root):
+        raise FileRefused(f"{poster.name} {OUTSIDE_SYNC_FOLDER}")
     try:
         time_code = poster.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError) as exc:
@@ -159,10 +159,10 @@ def _frame_time_code(path: Path) -> str:
     return time_code
 
 
-def _checked_file(path: Path) -> int:
-    """The file's size, once it is a readable preview file within the roots."""
-    if not within_sync_roots(path):
-        raise FileRefused("resolves outside SCREENSHOT_SYNC_ROOTS")
+def _checked_file(path: Path, root: Path) -> int:
+    """The file's size, once it is a readable preview file within ``root``."""
+    if not path.resolve().is_relative_to(root):
+        raise FileRefused(OUTSIDE_SYNC_FOLDER)
     if not path.is_file():
         raise FileRefused("not a file")
     if path.suffix.lower() not in PREVIEW_SUFFIXES:
@@ -187,20 +187,20 @@ def _md5_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def read_preview_file(path: Path) -> tuple[str, ExportFile] | None:
+def read_preview_file(path: Path, root: Path) -> tuple[str, ExportFile] | None:
     """``(previewType, file)`` for an Apple-valid preview; ``None`` for a poster."""
     if path.name.endswith(PREVIEW_POSTER_SUFFIX):
         return None
-    size = _checked_file(path)
+    size = _checked_file(path, root)
     preview_type = preview_type_of(run_ffprobe(path))
-    attributes = {"previewFrameTimeCode": _frame_time_code(path)}
-    return preview_type, ExportFile(path, _md5_of(path), size, attributes)
+    attributes = {"previewFrameTimeCode": _frame_time_code(path, root)}
+    return preview_type, ExportFile(path, _md5_of(path), size, root, attributes)
 
 
 def read_planned_preview(export_file: ExportFile) -> bytes:
     """The file's bytes, refused unless they still hash to the planned MD5."""
     try:
-        _checked_file(export_file.path)
+        _checked_file(export_file.path, export_file.root)
         # One byte past the planned size: a file that grew fails the MD5
         # without being read whole.
         with export_file.path.open("rb") as handle:
@@ -215,8 +215,10 @@ class PreviewSyncService(LocalizationAssetService):
 
     kind = PREVIEW
 
-    def read_export_file(self, path: Path) -> tuple[str, ExportFile] | None:
-        return read_preview_file(path)
+    def read_export_file(
+        self, path: Path, root: Path
+    ) -> tuple[str, ExportFile] | None:
+        return read_preview_file(path, root)
 
     def read_planned_bytes(self, export_file: ExportFile) -> bytes:
         return read_planned_preview(export_file)

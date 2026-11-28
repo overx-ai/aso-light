@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-05-09
-updated: 2026-11-24
+updated: 2026-11-29
 ---
 
 # 007 — MCP Integration
@@ -259,7 +259,7 @@ image passes through the agent's context. That replaces ~160 base64
    - a directory that is not one of the version's locales (`nl`, not `nl-NL`);
    - more than 10 files of one type;
    - a file that is not a PNG or JPEG;
-   - a path whose realpath leaves `SCREENSHOT_SYNC_ROOTS`;
+   - a path whose realpath leaves the export directory (a symlink out of it);
    - two device families in one locale directory, unless `display_types` narrows it.
 3. `screenshots_sync(app_id, dir, apply=true)` replaces each type present as a unit,
    in filename order. Changed slots are replaced in place and trailing extras are
@@ -288,8 +288,19 @@ single worker.
 The display type comes from the pixel size, portrait or landscape:
 `DISPLAY_TYPE_BY_SIZE` in `backend/app/services/asc/asset_sync.py`. The 6.9"
 iPhone's 1320×2868 is filed under `APP_IPHONE_67`, because Apple has no
-`APP_IPHONE_69`. `SCREENSHOT_SYNC_ROOTS` (a JSON list, or comma-separated in `.env`)
-defaults to `~/JACK`.
+`APP_IPHONE_69`.
+
+Sync folders are per user ([bug 028](bugs/028-dir-sync-reads-server-filesystem.md)).
+`SCREENSHOT_SYNC_ROOTS` is a JSON object in `.env` mapping a user's email
+(case-insensitive) to the folders their syncs may read, e.g.
+`SCREENSHOT_SYNC_ROOTS={"owner@example.com": ["~/JACK"]}`. It defaults to `{}`: a user
+with no entry is refused with "No sync folders are configured for your account." A
+`dir` outside the caller's folders is refused as "`<dir>` is outside your sync
+folders.", which never lists any folder. Both refusals happen before any App Store
+Connect call. `run_asset_sync` loads the caller from the PAT's `user_id`
+(`resolve_current_user` in `backend/app/mcp/context.py`), then resolves the
+directory. Every file, poster and locale directory is then held to that resolved
+export directory, at plan time and again at apply.
 
 **Ship a studio variant export as a Custom Product Page's screenshots**
 

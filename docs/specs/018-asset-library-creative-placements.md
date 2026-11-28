@@ -57,7 +57,7 @@ source: META_STATE bridge 017 (aso-light → asset library); founder, 2026-10-18
   - ref data, cached per process;
   - upload;
   - place, list and delete.
-- **Sync engine:** follow `LocalizationAssetService` and `ExportScan` (spec 013/017), with the same `resolve_sync_dir` and `within_sync_roots` guards.
+- **Sync engine:** follow `LocalizationAssetService` and `ExportScan` (spec 013/017), with the same `resolve_sync_dir(directory, sync_roots_for(user.email))` guard and the per-file `is_relative_to(root)` checks (bug 028: sync folders are per user).
 - **Target editability:** reuse `EditableVersion` / `NotEditableError`. For a CPP, use the CPP version state; for a treatment, the experiment state.
 - **Tools** live in `mcp/tools/creative.py` and follow `mcp/tools/previews.py`, including the dry-run default and the error mapping.
 - **Not in scope:** moving the deprecated `appScreenshotSets` / `appPreviewSets` sync to the asset library (backlog; Apple gives no end date), and in-app event media (B-003).

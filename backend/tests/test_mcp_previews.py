@@ -24,6 +24,7 @@ from tests.test_mcp_screenshots import (
     CPP_VERSION,
     WRITES,
     FakeASC,
+    _allow_sync,
     _cpp_version,
     _patch_tools,
     _tool,
@@ -95,7 +96,7 @@ def _probe(width=886, height=1920, duration=20.0, codec="h264", fps="30/1", chan
 def out(tmp_path, monkeypatch):
     """An allowlisted export root; ``probes`` maps a file name to its ffprobe JSON."""
     root = tmp_path / "allowed"
-    monkeypatch.setattr(settings, "SCREENSHOT_SYNC_ROOTS", [str(root)])
+    _allow_sync(monkeypatch, root)
     probes: dict[str, dict] = {}
     monkeypatch.setattr(previews, "run_ffprobe", lambda path: probes.get(path.name, _probe()))
     directory = root / "previews"
@@ -299,7 +300,7 @@ def test_a_live_version_is_refused_naming_previews_before_any_write(out, monkeyp
 def test_a_missing_ffprobe_is_one_clear_error(tmp_path, monkeypatch):
     directory = tmp_path / "previews"
     _video(directory / "en-US" / "01_preview.mp4", "en")
-    monkeypatch.setattr(settings, "SCREENSHOT_SYNC_ROOTS", [str(tmp_path)])
+    _allow_sync(monkeypatch, tmp_path)
     monkeypatch.setattr(settings, "FFPROBE_BIN", str(tmp_path / "no-ffprobe"))
 
     with pytest.raises(ToolError, match="ffprobe is not available"):

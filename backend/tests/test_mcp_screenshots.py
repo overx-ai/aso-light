@@ -31,6 +31,7 @@ from app.core.config import settings
 from app.mcp.server import mcp
 from app.mcp.tools import screenshots as screenshot_tools
 from app.models.app import App
+from app.models.user import User
 from app.schemas.screenshots import (
     MAX_SCREENSHOT_BYTES,
     decode_screenshot_payload,
@@ -415,7 +416,18 @@ async def _fake_resolve_app(app_id: int, session) -> App:
     return app
 
 
-def _patch_tools(monkeypatch, client: FakeASC) -> None:
+SYNC_USER_EMAIL = "owner@example.com"
+
+
+def _allow_sync(monkeypatch, *roots: Path, email: str = SYNC_USER_EMAIL) -> None:
+    monkeypatch.setattr(
+        settings, "SCREENSHOT_SYNC_ROOTS", {email: [str(root) for root in roots]}
+    )
+
+
+def _patch_tools(
+    monkeypatch, client: FakeASC, *, email: str = SYNC_USER_EMAIL
+) -> None:
     class _Ctx:
         async def __aenter__(self):
             return client
@@ -431,6 +443,11 @@ def _patch_tools(monkeypatch, client: FakeASC) -> None:
     monkeypatch.setattr(
         screenshot_tools, "_get_asc_client_for_app", _fake_asc_client_for_app
     )
+
+    async def _fake_current_user(session) -> User:
+        return User(id=1, email=email, password_hash="x", name="Owner")
+
+    monkeypatch.setattr(screenshot_tools, "resolve_current_user", _fake_current_user)
     monkeypatch.setattr(screenshot_tools, "_VERIFY_DELAY_SECONDS", 0)
 
 
@@ -1430,7 +1447,7 @@ def _sync_client(md5s: dict[str, list[str]]) -> FakeASC:
 def export(tmp_path, monkeypatch):
     """An allowlisted export root holding en-US, de-DE and fr-FR, 2 slides each."""
     root = tmp_path / "allowed"
-    monkeypatch.setattr(settings, "SCREENSHOT_SYNC_ROOTS", [str(root)])
+    _allow_sync(monkeypatch, root)
     out = root / "out"
     md5s = _export(out, {"en-US": 2, "de-DE": 2, "fr-FR": 2})
     return out, md5s
@@ -1634,7 +1651,7 @@ def test_sync_lists_version_locales_without_a_directory_as_untouched(
     tmp_path, monkeypatch
 ):
     root = tmp_path / "allowed"
-    monkeypatch.setattr(settings, "SCREENSHOT_SYNC_ROOTS", [str(root)])
+    _allow_sync(monkeypatch, root)
     out = root / "out"
     md5s = _export(out, {"en-US": 2})
     client = _sync_client(md5s)
@@ -1647,17 +1664,68 @@ def test_sync_lists_version_locales_without_a_directory_as_untouched(
 def test_sync_refuses_a_dir_outside_the_allowlist(tmp_path, monkeypatch):
     root = tmp_path / "allowed"
     root.mkdir()
-    monkeypatch.setattr(settings, "SCREENSHOT_SYNC_ROOTS", [str(root)])
+    _allow_sync(monkeypatch, root)
     outside = tmp_path / "outside" / "out"
     md5s = _export(outside, {"en-US": 2})
     (root / "link").symlink_to(outside, target_is_directory=True)
     client = _sync_client({"en-US": md5s["en-US"]})
 
-    with pytest.raises(ToolError, match="SCREENSHOT_SYNC_ROOTS"):
+    with pytest.raises(ToolError, match="outside your sync folders"):
         _sync(monkeypatch, client, outside)
-    with pytest.raises(ToolError, match="SCREENSHOT_SYNC_ROOTS"):
+    with pytest.raises(ToolError, match="outside your sync folders"):
         _sync(monkeypatch, client, root / "link")
     assert client.calls == []
+
+
+def test_sync_refuses_a_user_without_sync_folders_before_any_asc_call(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "allowed"
+    out = root / "out"
+    md5s = _export(out, {"en-US": 2})
+    _allow_sync(monkeypatch, root, email="someone-else@example.com")
+    client = _sync_client({"en-US": md5s["en-US"]})
+
+    with pytest.raises(
+        ToolError, match="No sync folders are configured for your account"
+    ):
+        _sync(monkeypatch, client, out)
+    assert client.calls == []
+
+
+def test_sync_refuses_a_folder_configured_only_for_another_user(
+    tmp_path, monkeypatch
+):
+    mine, theirs = tmp_path / "mine", tmp_path / "theirs"
+    mine.mkdir()
+    out = theirs / "out"
+    md5s = _export(out, {"en-US": 2})
+    monkeypatch.setattr(
+        settings,
+        "SCREENSHOT_SYNC_ROOTS",
+        {SYNC_USER_EMAIL: [str(mine)], "other@example.com": [str(theirs)]},
+    )
+    client = _sync_client({"en-US": md5s["en-US"]})
+
+    with pytest.raises(ToolError) as refused:
+        _sync(monkeypatch, client, out)
+    assert str(refused.value) == f"{out} is outside your sync folders."
+    assert client.calls == []
+
+
+def test_sync_reads_the_users_own_folder_matching_the_email_case_insensitively(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "allowed"
+    out = root / "out"
+    md5s = _export(out, {"en-US": 2})
+    _allow_sync(monkeypatch, root, email=SYNC_USER_EMAIL.upper())
+    client = _sync_client({"en-US": md5s["en-US"]})
+
+    result = _sync(monkeypatch, client, out)
+
+    assert _errors(result) == []
+    assert _actions(result)[("en-US", "APP_IPHONE_67")] == "skip"
 
 
 def test_sync_refuses_a_symlink_inside_the_export_that_leaves_the_allowlist(
@@ -1672,7 +1740,7 @@ def test_sync_refuses_a_symlink_inside_the_export_that_leaves_the_allowlist(
     result = _sync(monkeypatch, client, out, apply=True)
 
     assert result.applied is False
-    assert any("03.png" in e for e in _errors(result))
+    assert any("03.png: resolves outside the sync folder" in e for e in _errors(result))
     assert _writes(client) == []
 
 
@@ -1758,7 +1826,7 @@ def test_sync_refuses_a_locale_directory_symlinked_out_of_the_allowlist(
 def test_sync_apply_uploads_only_the_bytes_the_plan_checked(export):
     out, md5s = export
     path = out / "en-US" / "01.png"
-    planned = shots.ExportFile(path, md5s["en-US"][0], path.stat().st_size)
+    planned = shots.ExportFile(path, md5s["en-US"][0], path.stat().st_size, out)
     original = path.read_bytes()
     assert shots.read_planned_bytes(planned) == original
 
@@ -1772,7 +1840,7 @@ def test_sync_apply_uploads_only_the_bytes_the_plan_checked(export):
     escape.write_bytes(original)
     path.unlink()
     path.symlink_to(escape)
-    with pytest.raises(shots.ExportChangedError, match="SCREENSHOT_SYNC_ROOTS"):
+    with pytest.raises(shots.ExportChangedError, match="outside the sync folder"):
         shots.read_planned_bytes(planned)
 
 
@@ -1795,7 +1863,7 @@ def test_sync_stops_when_a_file_changes_between_plan_and_apply(export, monkeypat
 
 
 def test_sync_replaces_a_failed_asset_even_when_its_checksum_matches(tmp_path):
-    export_file = shots.ExportFile(tmp_path / "01.png", "abc", 3)
+    export_file = shots.ExportFile(tmp_path / "01.png", "abc", 3, tmp_path)
     step = shots.SyncStep(
         "en-US",
         "APP_IPHONE_67",
@@ -2098,12 +2166,12 @@ def test_cpp_sync_refuses_a_dir_outside_the_allowlist_before_any_asc_call(
 ):
     root = tmp_path / "allowed"
     root.mkdir()
-    monkeypatch.setattr(settings, "SCREENSHOT_SYNC_ROOTS", [str(root)])
+    _allow_sync(monkeypatch, root)
     outside = tmp_path / "outside" / "out"
     md5s = _export(outside, {"en-US": 2})
     client = _cpp_sync_client({"en-US": md5s["en-US"]})
 
-    with pytest.raises(ToolError, match="SCREENSHOT_SYNC_ROOTS"):
+    with pytest.raises(ToolError, match="outside your sync folders"):
         _cpp_sync(monkeypatch, client, outside)
     assert client.calls == []
 
@@ -2280,12 +2348,12 @@ def test_treatment_sync_refuses_a_dir_outside_the_allowlist_before_any_asc_call(
 ):
     root = tmp_path / "allowed"
     root.mkdir()
-    monkeypatch.setattr(settings, "SCREENSHOT_SYNC_ROOTS", [str(root)])
+    _allow_sync(monkeypatch, root)
     outside = tmp_path / "outside" / "out"
     md5s = _export(outside, {"en-US": 2})
     client = _treatment_sync_client({"en-US": md5s["en-US"]})
 
-    with pytest.raises(ToolError, match="SCREENSHOT_SYNC_ROOTS"):
+    with pytest.raises(ToolError, match="outside your sync folders"):
         _treatment_sync(monkeypatch, client, outside)
     assert client.calls == []
 
