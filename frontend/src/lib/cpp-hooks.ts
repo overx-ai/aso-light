@@ -27,9 +27,10 @@
  * to the ``/cpps/from-upload`` endpoint, which creates the page, ensures a
  * localization, and uploads each screenshot to App Store Connect.
  */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   useMutation,
+  queryOptions,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -185,18 +186,9 @@ export function useCreateCppFromUpload(appId: number) {
   });
 }
 
-// ---- Compare image (binary PNG -> object URL) ----
+// ---- Compare image (binary PNG -> Blob, object URL per consumer) ----
 
-/**
- * Fetch the composited BEFORE/AFTER montage for a (cpp, locale, displayType)
- * triple and return it as an object URL ready to drop into ``<img src>``.
- *
- * The query is disabled until all three selectors are present so the page
- * can render its pickers before any request fires. The returned object URL
- * is revoked when the underlying blob changes or the component unmounts to
- * avoid leaking blob handles.
- */
-export function useCompareImage(
+export function compareImageQueryOptions(
   appId: number,
   cppId: string | null,
   locale: string | null,
@@ -205,14 +197,14 @@ export function useCompareImage(
   const enabled =
     appId > 0 && !!cppId && !!locale && !!displayType;
 
-  const query = useQuery({
+  return queryOptions({
     queryKey: cppQueryKeys.compare(
       appId,
       cppId ?? "",
       locale ?? "",
       displayType ?? "",
     ),
-    queryFn: async (): Promise<string> => {
+    queryFn: async (): Promise<Blob> => {
       const response = await api.get<Blob>(
         `/apps/${appId}/screenshots/compare`,
         {
@@ -220,7 +212,7 @@ export function useCompareImage(
           responseType: "blob",
         },
       );
-      return URL.createObjectURL(response.data);
+      return response.data;
     },
     enabled,
     // The montage is expensive to build (downloads + composites images),
@@ -228,16 +220,39 @@ export function useCompareImage(
     staleTime: 5 * 60_000,
     retry: false,
   });
+}
 
-  // Revoke the object URL when it is replaced or the consumer unmounts.
+// The cache holds the Blob and outlives the component, so the object URL must
+// belong to the component: a URL cached for 5 minutes but revoked on unmount
+// is served dead to the next mount.
+function useObjectUrl(blob: Blob | undefined): string | undefined {
+  const [url, setUrl] = useState<string>();
   useEffect(() => {
-    const url = query.data;
-    return () => {
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [query.data]);
+    if (!blob) {
+      setUrl(undefined);
+      return;
+    }
+    const next = URL.createObjectURL(blob);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [blob]);
+  return url;
+}
 
-  return query;
+/**
+ * The composited BEFORE/AFTER montage for a (cpp, locale, displayType) triple
+ * as an object URL for ``<img src>``; disabled until all three are picked.
+ */
+export function useCompareImage(
+  appId: number,
+  cppId: string | null,
+  locale: string | null,
+  displayType: string | null,
+) {
+  const query = useQuery(
+    compareImageQueryOptions(appId, cppId, locale, displayType),
+  );
+  return { ...query, data: useObjectUrl(query.data) };
 }
 
 // ---- Live default-page screenshots (JSON) ----
