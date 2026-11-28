@@ -45,7 +45,7 @@ class CloneRequest(BaseModel):
     new_product_id: str = Field(min_length=1, max_length=255)
     new_name: str | None = Field(default=None, max_length=CLONE_NEW_NAME_MAX_LENGTH)
     scope: CloneScope = Field(default_factory=CloneScope)
-    swap_revenuecat: bool = True
+    swap_revenuecat: bool = False
 
 
 class CloneStepStatus(BaseModel):

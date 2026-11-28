@@ -1,5 +1,6 @@
 """Bug 022: a clone retry replays the original ``swap_revenuecat`` and
-``new_name`` instead of rewiring RevenueCat nobody asked for."""
+``new_name`` instead of rewiring RevenueCat nobody asked for; a REST clone
+that never mentions ``swap_revenuecat`` does not rewire it either."""
 
 from __future__ import annotations
 
@@ -118,6 +119,20 @@ async def _seed() -> tuple[int, int, int]:
         return user.id, app.id, sub.id
 
 
+async def _clone(body: CloneRequest):
+    from app.db.session import async_session_factory
+
+    user_id, app_id, sub_id = await _seed()
+    claims = {"user_id": str(user_id)}
+    async with async_session_factory() as session:
+        op = await clone_api.clone_subscription(
+            app_id=app_id, sub_id=sub_id, body=body,
+            current_user=claims, session=session,
+        )
+        await session.commit()
+    return claims, app_id, op.id
+
+
 async def _clone_then_retry(
     *, legacy_null_flags: bool, swap_revenuecat: bool = False,
 ) -> None:
@@ -126,30 +141,35 @@ async def _clone_then_retry(
     from app.db.session import async_session_factory
     from app.models.clone_operation import CloneOperation
 
-    user_id, app_id, sub_id = await _seed()
-    claims = {"user_id": str(user_id)}
-    async with async_session_factory() as session:
-        op = await clone_api.clone_subscription(
-            app_id=app_id, sub_id=sub_id,
-            body=CloneRequest(
-                new_product_id="com.example.retry.v2",
-                new_name="Renamed",
-                swap_revenuecat=swap_revenuecat,
-            ),
-            current_user=claims, session=session,
+    claims, app_id, op_id = await _clone(
+        CloneRequest(
+            new_product_id="com.example.retry.v2",
+            new_name="Renamed",
+            swap_revenuecat=swap_revenuecat,
         )
+    )
+    async with async_session_factory() as session:
         if legacy_null_flags:
             await session.execute(
                 update(CloneOperation)
-                .where(CloneOperation.id == op.id)
+                .where(CloneOperation.id == op_id)
                 .values(swap_revenuecat=None, new_name=None)
             )
-        await session.commit()
-
-    async with async_session_factory() as session:
+            await session.commit()
         await clone_api.retry_clone_operation(
-            app_id=app_id, op_id=op.id, current_user=claims, session=session,
+            app_id=app_id, op_id=op_id, current_user=claims, session=session,
         )
+
+
+def test_a_rest_clone_body_without_swap_revenuecat_never_swaps(monkeypatch):
+    _wire_fakes(monkeypatch)
+    body = CloneRequest.model_validate({"new_product_id": "com.example.retry.v2"})
+
+    run_async(_clone(body))
+
+    assert body.swap_revenuecat is False
+    assert _FakeRCSwap.calls == []
+    assert len(_FakeCloner.calls) == 1
 
 
 def test_retry_of_an_opted_out_op_never_swaps_revenuecat(monkeypatch):

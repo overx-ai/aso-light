@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-05-09
-updated: 2026-05-09
+updated: 2026-11-29
 ---
 
 # 006 — Product Swap & iOS Integration
@@ -39,8 +39,10 @@ a product is created. The only path to change either is:
    `productId` to the new one.
 
 The clone subsystem (`POST /apps/{app_id}/subscriptions/{sub_id}/clone` with
-`auto_archive=true`, `swap_revenuecat=true`, or the `swap.subscription_product`
-MCP tool) does all four steps in a single operation.
+`auto_archive=true`, `swap_revenuecat=true`, or the `swap_subscription_product`
+MCP tool) does all four steps in a single operation. `swap_revenuecat` defaults
+to `false` on the REST body and the MCP tools alike: RevenueCat is rewired only
+when the caller asks for it.
 
 The **subscription group is preserved** by the swap — that's the key invariant
 the iOS-side guidance below depends on. Group identity is what RevenueCat's
