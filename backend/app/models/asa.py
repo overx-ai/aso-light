@@ -27,7 +27,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin, UTCDateTime
+from app.db.base import Base, LAZY_RAISE, TimestampMixin, UTCDateTime
 
 if TYPE_CHECKING:
     from app.models.app import App
@@ -60,7 +60,7 @@ class ASACredential(TimestampMixin, Base):
     orgs: Mapped[list[ASAOrg]] = relationship(
         back_populates="credential",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy=LAZY_RAISE,
     )
 
 
@@ -80,10 +80,11 @@ class ASAOrg(TimestampMixin, Base):
     timezone: Mapped[str] = mapped_column(String(64))
     role: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
-    credential: Mapped[ASACredential] = relationship(back_populates="orgs")
+    credential: Mapped[ASACredential] = relationship(back_populates="orgs", lazy=LAZY_RAISE)
     campaigns: Mapped[list[ASACampaign]] = relationship(
         back_populates="org",
         cascade="all, delete-orphan",
+        lazy=LAZY_RAISE,
     )
 
     __table_args__ = (
@@ -127,15 +128,17 @@ class ASACampaign(TimestampMixin, Base):
         nullable=True,
     )
 
-    org: Mapped[ASAOrg] = relationship(back_populates="campaigns")
+    org: Mapped[ASAOrg] = relationship(back_populates="campaigns", lazy=LAZY_RAISE)
     ad_groups: Mapped[list[ASAAdGroup]] = relationship(
         back_populates="campaign",
         cascade="all, delete-orphan",
+        lazy=LAZY_RAISE,
     )
     negative_keywords: Mapped[list[ASANegativeKeyword]] = relationship(
         back_populates="campaign",
         cascade="all, delete-orphan",
         foreign_keys="ASANegativeKeyword.campaign_id",
+        lazy=LAZY_RAISE,
     )
 
     __table_args__ = (
@@ -173,19 +176,22 @@ class ASAAdGroup(TimestampMixin, Base):
         nullable=True,
     )
 
-    campaign: Mapped[ASACampaign] = relationship(back_populates="ad_groups")
+    campaign: Mapped[ASACampaign] = relationship(back_populates="ad_groups", lazy=LAZY_RAISE)
     keywords: Mapped[list[ASAKeyword]] = relationship(
         back_populates="ad_group",
         cascade="all, delete-orphan",
+        lazy=LAZY_RAISE,
     )
     negative_keywords: Mapped[list[ASANegativeKeyword]] = relationship(
         back_populates="ad_group",
         cascade="all, delete-orphan",
         foreign_keys="ASANegativeKeyword.ad_group_id",
+        lazy=LAZY_RAISE,
     )
     search_terms: Mapped[list[ASASearchTerm]] = relationship(
         back_populates="ad_group",
         cascade="all, delete-orphan",
+        lazy=LAZY_RAISE,
     )
 
     __table_args__ = (
@@ -218,7 +224,7 @@ class ASAKeyword(TimestampMixin, Base):
         nullable=True,
     )
 
-    ad_group: Mapped[ASAAdGroup] = relationship(back_populates="keywords")
+    ad_group: Mapped[ASAAdGroup] = relationship(back_populates="keywords", lazy=LAZY_RAISE)
 
     __table_args__ = (
         UniqueConstraint(
@@ -257,10 +263,12 @@ class ASANegativeKeyword(TimestampMixin, Base):
     campaign: Mapped[ASACampaign | None] = relationship(
         back_populates="negative_keywords",
         foreign_keys=[campaign_id],
+        lazy=LAZY_RAISE,
     )
     ad_group: Mapped[ASAAdGroup | None] = relationship(
         back_populates="negative_keywords",
         foreign_keys=[ad_group_id],
+        lazy=LAZY_RAISE,
     )
 
     @property
@@ -297,7 +305,7 @@ class ASASearchTerm(TimestampMixin, Base):
         nullable=True,
     )
 
-    ad_group: Mapped[ASAAdGroup] = relationship(back_populates="search_terms")
+    ad_group: Mapped[ASAAdGroup] = relationship(back_populates="search_terms", lazy=LAZY_RAISE)
 
     __table_args__ = (
         UniqueConstraint(
@@ -385,4 +393,4 @@ class ASASyncOperation(TimestampMixin, Base):
         nullable=True,
     )
 
-    credential: Mapped[ASACredential] = relationship()
+    credential: Mapped[ASACredential] = relationship(lazy=LAZY_RAISE)

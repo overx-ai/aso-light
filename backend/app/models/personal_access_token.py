@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin, UTCDateTime
+from app.db.base import Base, LAZY_RAISE, TimestampMixin, UTCDateTime
 
 if TYPE_CHECKING:
     from app.models.user import User
@@ -37,7 +37,7 @@ class PersonalAccessToken(TimestampMixin, Base):
         nullable=True,
     )
 
-    user: Mapped[User] = relationship(lazy="joined")
+    user: Mapped[User] = relationship(lazy=LAZY_RAISE)
 
     def __repr__(self) -> str:
         return f"<PersonalAccessToken id={self.id} user_id={self.user_id} name={self.name!r}>"

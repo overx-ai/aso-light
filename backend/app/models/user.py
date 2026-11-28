@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin
+from app.db.base import Base, LAZY_RAISE, TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.credential import ASCCredential
@@ -24,12 +24,12 @@ class User(TimestampMixin, Base):
     credentials: Mapped[list[ASCCredential]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy=LAZY_RAISE,
     )
     price_presets: Mapped[list[PricePreset]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy=LAZY_RAISE,
     )
 
     def __repr__(self) -> str:

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import JSON, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin
+from app.db.base import Base, LAZY_RAISE, TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.user import User
@@ -26,7 +26,7 @@ class PricePreset(TimestampMixin, Base):
         JSON, nullable=True, default=None,
     )
 
-    user: Mapped[User] = relationship(back_populates="price_presets")
+    user: Mapped[User] = relationship(back_populates="price_presets", lazy=LAZY_RAISE)
 
     def __repr__(self) -> str:
         return f"<PricePreset id={self.id} name={self.name!r}>"

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import JSON, Boolean, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin, UTCDateTime
+from app.db.base import Base, LAZY_RAISE, TimestampMixin, UTCDateTime
 
 if TYPE_CHECKING:
     from app.models.app import App
@@ -50,7 +50,7 @@ class CloneOperation(TimestampMixin, Base):
         UTCDateTime, nullable=True,
     )
 
-    app: Mapped[App] = relationship()
+    app: Mapped[App] = relationship(lazy=LAZY_RAISE)
 
     @classmethod
     def pending(

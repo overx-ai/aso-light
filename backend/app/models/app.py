@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin
+from app.db.base import Base, LAZY_RAISE, TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.competitor import CompetitorApp
@@ -32,29 +32,30 @@ class App(TimestampMixin, Base):
     platform: Mapped[str] = mapped_column(String(10))
     icon_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
 
-    credential: Mapped[ASCCredential] = relationship(back_populates="apps")
+    credential: Mapped[ASCCredential] = relationship(back_populates="apps", lazy=LAZY_RAISE)
     revenuecat_credential: Mapped[RevenueCatCredential | None] = relationship(
         foreign_keys=[revenuecat_credential_id],
+        lazy=LAZY_RAISE,
     )
     subscription_groups: Mapped[list[SubscriptionGroup]] = relationship(
         back_populates="app",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy=LAZY_RAISE,
     )
     iaps: Mapped[list[InAppPurchase]] = relationship(
         back_populates="app",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy=LAZY_RAISE,
     )
     keyword_trackings: Mapped[list[KeywordTracking]] = relationship(
         back_populates="app",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy=LAZY_RAISE,
     )
     competitors: Mapped[list[CompetitorApp]] = relationship(
         back_populates="app",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy=LAZY_RAISE,
     )
 
     def __repr__(self) -> str:

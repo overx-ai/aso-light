@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ForeignKey, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin, UTCDateTime
+from app.db.base import Base, LAZY_RAISE, TimestampMixin, UTCDateTime
 
 if TYPE_CHECKING:
     from app.models.app import App
@@ -29,7 +29,7 @@ class Keyword(TimestampMixin, Base):
     trackings: Mapped[list[KeywordTracking]] = relationship(
         back_populates="keyword",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy=LAZY_RAISE,
     )
 
     def __repr__(self) -> str:
@@ -48,12 +48,12 @@ class KeywordTracking(TimestampMixin, Base):
         ForeignKey("keywords.id"), index=True,
     )
 
-    app: Mapped[App] = relationship(back_populates="keyword_trackings")
-    keyword: Mapped[Keyword] = relationship(back_populates="trackings")
+    app: Mapped[App] = relationship(back_populates="keyword_trackings", lazy=LAZY_RAISE)
+    keyword: Mapped[Keyword] = relationship(back_populates="trackings", lazy=LAZY_RAISE)
     rankings: Mapped[list[KeywordRanking]] = relationship(
         back_populates="tracking",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy=LAZY_RAISE,
     )
 
     def __repr__(self) -> str:
@@ -73,7 +73,7 @@ class KeywordRanking(Base):
         UTCDateTime, server_default=func.now(),
     )
 
-    tracking: Mapped[KeywordTracking] = relationship(back_populates="rankings")
+    tracking: Mapped[KeywordTracking] = relationship(back_populates="rankings", lazy=LAZY_RAISE)
 
     def __repr__(self) -> str:
         return f"<KeywordRanking tracking_id={self.tracking_id} rank={self.rank}>"

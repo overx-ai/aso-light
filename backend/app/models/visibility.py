@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ForeignKey, Integer, String, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin, UTCDateTime
+from app.db.base import Base, LAZY_RAISE, TimestampMixin, UTCDateTime
 
 if TYPE_CHECKING:
     pass
@@ -40,6 +40,7 @@ class KeywordVisibilityWatch(TimestampMixin, Base):
         back_populates="watch",
         cascade="all, delete-orphan",
         order_by="KeywordVisibilitySnapshot.polled_at.desc()",
+        lazy=LAZY_RAISE,
     )
 
 
@@ -58,11 +59,12 @@ class KeywordVisibilitySnapshot(Base):
     )
     results_count: Mapped[int] = mapped_column(Integer, default=0)
 
-    watch: Mapped[KeywordVisibilityWatch] = relationship(back_populates="snapshots")
+    watch: Mapped[KeywordVisibilityWatch] = relationship(back_populates="snapshots", lazy=LAZY_RAISE)
     results: Mapped[list[KeywordVisibilityResult]] = relationship(
         back_populates="snapshot",
         cascade="all, delete-orphan",
         order_by="KeywordVisibilityResult.position",
+        lazy=LAZY_RAISE,
     )
 
 
@@ -82,4 +84,4 @@ class KeywordVisibilityResult(Base):
     bundle_id: Mapped[str] = mapped_column(String(255))
     icon_url: Mapped[str] = mapped_column(String(512))
 
-    snapshot: Mapped[KeywordVisibilitySnapshot] = relationship(back_populates="results")
+    snapshot: Mapped[KeywordVisibilitySnapshot] = relationship(back_populates="results", lazy=LAZY_RAISE)

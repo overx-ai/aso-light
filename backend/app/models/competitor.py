@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin
+from app.db.base import Base, LAZY_RAISE, TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.app import App
@@ -20,7 +20,7 @@ class CompetitorApp(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(255))
     bundle_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    app: Mapped[App] = relationship(back_populates="competitors")
+    app: Mapped[App] = relationship(back_populates="competitors", lazy=LAZY_RAISE)
 
     def __repr__(self) -> str:
         return f"<CompetitorApp id={self.id} name={self.name!r}>"

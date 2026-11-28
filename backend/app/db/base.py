@@ -4,6 +4,8 @@ from sqlalchemy import DateTime, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
 
+LAZY_RAISE = "raise"
+
 
 class UTCDateTime(TypeDecorator):
     """DateTime(timezone=True) that guarantees tz-aware values on read.

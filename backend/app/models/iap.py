@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin, UTCDateTime
+from app.db.base import Base, LAZY_RAISE, TimestampMixin, UTCDateTime
 
 if TYPE_CHECKING:
     from app.models.app import App
@@ -22,11 +22,11 @@ class InAppPurchase(TimestampMixin, Base):
     product_id: Mapped[str] = mapped_column(String(255))
     iap_type: Mapped[str] = mapped_column(String(20))
 
-    app: Mapped[App] = relationship(back_populates="iaps")
+    app: Mapped[App] = relationship(back_populates="iaps", lazy=LAZY_RAISE)
     prices: Mapped[list[IAPPrice]] = relationship(
         back_populates="iap",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy=LAZY_RAISE,
     )
 
     def __repr__(self) -> str:
@@ -55,7 +55,7 @@ class IAPPrice(TimestampMixin, Base):
         UTCDateTime, nullable=True,
     )
 
-    iap: Mapped[InAppPurchase] = relationship(back_populates="prices")
+    iap: Mapped[InAppPurchase] = relationship(back_populates="prices", lazy=LAZY_RAISE)
 
     def __repr__(self) -> str:
         return (

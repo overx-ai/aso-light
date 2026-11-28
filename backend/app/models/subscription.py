@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin, UTCDateTime
+from app.db.base import Base, LAZY_RAISE, TimestampMixin, UTCDateTime
 
 if TYPE_CHECKING:
     from app.models.app import App
@@ -20,11 +20,11 @@ class SubscriptionGroup(TimestampMixin, Base):
     asc_group_id: Mapped[str] = mapped_column(String(255))
     name: Mapped[str] = mapped_column(String(255))
 
-    app: Mapped[App] = relationship(back_populates="subscription_groups")
+    app: Mapped[App] = relationship(back_populates="subscription_groups", lazy=LAZY_RAISE)
     subscriptions: Mapped[list[Subscription]] = relationship(
         back_populates="group",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy=LAZY_RAISE,
     )
 
     def __repr__(self) -> str:
@@ -42,11 +42,11 @@ class Subscription(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(255))
     product_id: Mapped[str] = mapped_column(String(255))
 
-    group: Mapped[SubscriptionGroup] = relationship(back_populates="subscriptions")
+    group: Mapped[SubscriptionGroup] = relationship(back_populates="subscriptions", lazy=LAZY_RAISE)
     prices: Mapped[list[SubscriptionPrice]] = relationship(
         back_populates="subscription",
         cascade="all, delete-orphan",
-        lazy="selectin",
+        lazy=LAZY_RAISE,
     )
 
     def __repr__(self) -> str:
@@ -78,7 +78,7 @@ class SubscriptionPrice(TimestampMixin, Base):
         UTCDateTime, nullable=True,
     )
 
-    subscription: Mapped[Subscription] = relationship(back_populates="prices")
+    subscription: Mapped[Subscription] = relationship(back_populates="prices", lazy=LAZY_RAISE)
 
     def __repr__(self) -> str:
         return (
