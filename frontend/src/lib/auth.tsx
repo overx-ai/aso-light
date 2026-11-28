@@ -6,6 +6,7 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import api, { REFRESH_TOKEN_KEY, TOKEN_KEY } from "@/lib/api";
 import type {
   User,
@@ -39,6 +40,7 @@ function clearTokens() {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const queryClient = useQueryClient();
 
   const fetchUser = useCallback(async () => {
     const token = localStorage.getItem(TOKEN_KEY);
@@ -61,24 +63,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     fetchUser();
   }, [fetchUser]);
 
-  const login = useCallback(async (data: LoginRequest) => {
-    const response = await api.post<AuthTokens>("/auth/login", data);
-    storeTokens(response.data);
-    const userResponse = await api.get<User>("/auth/me");
-    setUser(userResponse.data);
-  }, []);
+  const startSession = useCallback(
+    async (tokens: AuthTokens) => {
+      queryClient.clear();
+      storeTokens(tokens);
+      const userResponse = await api.get<User>("/auth/me");
+      setUser(userResponse.data);
+    },
+    [queryClient],
+  );
 
-  const register = useCallback(async (data: RegisterRequest) => {
-    const response = await api.post<AuthTokens>("/auth/register", data);
-    storeTokens(response.data);
-    const userResponse = await api.get<User>("/auth/me");
-    setUser(userResponse.data);
-  }, []);
+  const login = useCallback(
+    async (data: LoginRequest) =>
+      startSession((await api.post<AuthTokens>("/auth/login", data)).data),
+    [startSession],
+  );
+
+  const register = useCallback(
+    async (data: RegisterRequest) =>
+      startSession((await api.post<AuthTokens>("/auth/register", data)).data),
+    [startSession],
+  );
 
   const logout = useCallback(() => {
     clearTokens();
+    queryClient.clear();
     setUser(null);
-  }, []);
+  }, [queryClient]);
 
   const value: AuthContextValue = {
     user,

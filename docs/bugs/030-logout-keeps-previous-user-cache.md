@@ -1,10 +1,10 @@
 ---
 id: 030
 title: "Logout keeps the previous user's cached data"
-status: open
+status: fixed
 priority: p1
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-11-29
 source: audit
 repo: aso-light
 files: frontend/src/lib/auth.tsx, frontend/src/components/Layout.tsx
@@ -22,7 +22,7 @@ Log out as user A, log in as user B: the dashboard first shows A's apps.
 auth.tsx:78 / Layout.tsx:60 do not clear the query cache.
 
 ## Fix
-To do. Suggested: clear the query cache in logout and login.
+`AuthProvider` (`frontend/src/lib/auth.tsx`) takes the QueryClient via `useQueryClient()` (it sits inside `QueryClientProvider` in `main.tsx`) and calls `queryClient.clear()` in `logout` and in the shared `startSession` used by login and register, before the new user's tokens are stored. `Layout.tsx`'s `handleLogout` goes through `logout`, so it needed no change; the interceptor's forced logout in `api.ts` hard-reloads the page, which drops the cache anyway.
 
 ## Regression test
-After logout the query cache is empty.
+`frontend/src/lib/auth.test.tsx`: seeds the cache, renders `AuthProvider` (react-dom/server, no jsdom here), calls `logout()`, asserts the query cache is empty. Failed first with the seeded query still in the cache (length 1).
