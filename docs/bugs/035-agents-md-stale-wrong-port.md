@@ -1,10 +1,10 @@
 ---
 id: 035
 title: "AGENTS.md is a stale copy of CLAUDE.md with the wrong port"
-status: open
+status: fixed
 priority: p2
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-11-29
 source: audit
 repo: aso-light
 files: AGENTS.md
@@ -22,7 +22,7 @@ An agent following AGENTS.md starts the backend on 8000; the frontend proxy fail
 AGENTS.md:42/44 was copied from an old CLAUDE.md and never updated.
 
 ## Fix
-To do. Suggested: make AGENTS.md a pointer to (or symlink of) CLAUDE.md.
+AGENTS.md is now a short pointer saying CLAUDE.md is authoritative, plus the backend port (8002) in the same form CLAUDE.md gives it. It no longer carries a copy of the rules, so it has nothing left to go stale. A file rather than a symlink, so it reads the same on every checkout and tool.
 
 ## Regression test
-AGENTS.md contains no port or rule that contradicts CLAUDE.md.
+No pytest test (doc-only change). The check is `grep -n 8000 AGENTS.md`: before the fix it matched lines 42 and 44; it now matches nothing. AGENTS.md states no rule of its own that could contradict CLAUDE.md.
