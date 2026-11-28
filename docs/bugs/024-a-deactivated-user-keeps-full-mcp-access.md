@@ -1,10 +1,10 @@
 ---
 id: 024
 title: "A deactivated user keeps full MCP access through an old PAT"
-status: open
+status: fixed
 priority: p1
 created: 2026-11-28
-updated: 2026-11-28
+updated: 2026-11-29
 source: audit
 repo: aso-light
 files: backend/app/mcp/auth.py
@@ -22,7 +22,7 @@ Deactivate a user who has a PAT: MCP calls with that PAT still succeed.
 backend/app/mcp/auth.py:36 omits the user's active flag (the user is already joined-loaded).
 
 ## Fix
-To do. Suggested: reject when `not pat.user.is_active`.
+`PATTokenVerifier.verify_token` (backend/app/mcp/auth.py) now joins `User` and filters on `User.is_active` in the lookup query. A PAT whose owner is deactivated never matches, so it is refused like a revoked one, which matches `load_active_user` on the JWT paths. The check lives in the SQL, so it does not depend on the relationship's eager-load setting.
 
 ## Regression test
-A PAT whose user is inactive is refused (next to test_auth_security_fixes).
+backend/tests/test_auth_security_fixes.py: `test_pat_of_a_deactivated_user_is_refused` (verify returns None) and `test_pat_of_an_active_user_is_accepted` (control). Before the fix the deactivated case got back an `AccessToken`.

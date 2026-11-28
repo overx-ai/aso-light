@@ -279,3 +279,30 @@ def test_login_unknown_email_returns_generic_401():
         assert exc_info.value.detail == "Invalid email or password"
 
     asyncio.run(go())
+
+
+# ---------------------------------------------------------------------------
+# Bug 024 — MCP PAT auth refuses a deactivated user
+# ---------------------------------------------------------------------------
+
+
+async def _verify_pat_for(*, is_active: bool):
+    from app.core.security import generate_pat
+    from app.mcp.auth import PATTokenVerifier
+    from app.models.personal_access_token import PersonalAccessToken
+
+    await _ensure_schema()
+    user_id = await _seed_user(is_active=is_active)
+    plaintext, token_hash = generate_pat()
+    async with async_session_factory() as session:
+        session.add(PersonalAccessToken(user_id=user_id, name="mcp", token_hash=token_hash))
+        await session.commit()
+    return await PATTokenVerifier().verify_token(plaintext)
+
+
+def test_pat_of_an_active_user_is_accepted():
+    assert asyncio.run(_verify_pat_for(is_active=True)) is not None
+
+
+def test_pat_of_a_deactivated_user_is_refused():
+    assert asyncio.run(_verify_pat_for(is_active=False)) is None

@@ -17,6 +17,7 @@ from sqlalchemy import select
 from app.core.security import hash_pat
 from app.db.session import async_session_factory
 from app.models.personal_access_token import PersonalAccessToken
+from app.models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +29,11 @@ class PATTokenVerifier(TokenVerifier):
         token_hash = hash_pat(token)
         async with async_session_factory() as session:
             res = await session.execute(
-                select(PersonalAccessToken).where(
+                select(PersonalAccessToken)
+                .join(User, User.id == PersonalAccessToken.user_id)
+                .where(
                     PersonalAccessToken.token_hash == token_hash,
+                    User.is_active.is_(True),
                 )
             )
             pat = res.scalar_one_or_none()
