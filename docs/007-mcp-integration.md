@@ -444,6 +444,13 @@ and review responses.
   (500 calls / rolling 30 days, persisted in `metadata_translation_cache`).
   The MCP tool returns the same quota-exceeded error that the REST endpoint
   returns.
+- **Index refresh limit**: `indices_refresh` shares the REST bucket
+  (`INDEX_REFRESH_BUCKET`, 2 per user per minute) via `allow()` in
+  `app/core/ratelimit.py`.
+- **ASC errors**: format Apple failures with `asc_error_detail(exc)` (network →
+  fixed "could not be reached", 401/403 → "re-upload your .p8"). An
+  `ASCAPIError` a tool doesn't catch is mapped by `AscErrorMiddleware`; a tool's
+  own `ToolError(...) from exc` is left as written.
 
 ---
 
