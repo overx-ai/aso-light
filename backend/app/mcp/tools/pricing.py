@@ -125,7 +125,6 @@ logger = logging.getLogger(__name__)
 
 
 def _asc_error(exc: ASCAPIError) -> ToolError:
-    """Normalize an ASCAPIError into a ToolError preserving the message."""
     return ToolError(f"ASC error ({exc.status_code}): {asc_error_detail(exc)}")
 
 

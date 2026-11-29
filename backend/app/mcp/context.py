@@ -88,10 +88,6 @@ def http_to_tool_error(exc: HTTPException) -> ToolError:
     return ToolError(str(exc.detail))
 
 
-def asc_tool_error(exc: ASCAPIError) -> ToolError:
-    return ToolError(asc_error_detail(exc))
-
-
 class AscErrorMiddleware(Middleware):
     """Map an ASC failure no tool caught to the same text REST answers with."""
 
@@ -100,9 +96,11 @@ class AscErrorMiddleware(Middleware):
             return await call_next(context)
         except ToolError as exc:
             # fastmcp wraps an uncaught tool exception as ToolError("Error calling tool 'x': <str(e)>")
-            # before middleware sees it; the original survives only as __cause__.
-            if isinstance(exc.__cause__, ASCAPIError):
-                raise asc_tool_error(exc.__cause__) from exc.__cause__
+            # before middleware sees it; the original survives only as __cause__. The prefix check
+            # leaves alone a tool's own `raise ToolError(...) from asc_exc`, whose text is deliberate.
+            wrapped_prefix = f"Error calling tool {context.message.name!r}"
+            if isinstance(exc.__cause__, ASCAPIError) and str(exc).startswith(wrapped_prefix):
+                raise ToolError(asc_error_detail(exc.__cause__)) from exc.__cause__
             raise
 
 

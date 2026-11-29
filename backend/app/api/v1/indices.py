@@ -17,6 +17,7 @@ router = APIRouter()
 VALID_INDEX_TYPES = {"ppp", "bigmac", "netflix", "spotify", "gdp_per_capita_ppp"}
 GDP_INDEX_TYPE = "gdp_per_capita_ppp"
 INDEX_REFRESHES_PER_MIN = 2
+INDEX_REFRESH_BUCKET = "indices.refresh"
 
 
 @router.get("/status")
@@ -65,7 +66,7 @@ async def refresh_indices(
         description="Specific index type to refresh. If omitted, all types are refreshed.",
     ),
     _current_user: dict[str, Any] = Depends(
-        rate_limit("indices.refresh", per_min=INDEX_REFRESHES_PER_MIN),
+        rate_limit(INDEX_REFRESH_BUCKET, per_min=INDEX_REFRESHES_PER_MIN),
     ),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:

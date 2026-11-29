@@ -62,6 +62,19 @@ async def test_uncaught_asc_error_is_mapped_by_middleware():
     assert PRIVATE_HOST not in str(caught.value)
 
 
+async def test_middleware_keeps_a_tools_own_asc_message():
+    server = FastMCP("t")
+    server.add_middleware(AscErrorMiddleware())
+
+    @server.tool(name="admin_only")
+    async def admin_only() -> str:
+        raise ToolError("needs the Admin role") from _apple_error(403, "FORBIDDEN")
+
+    async with Client(server) as client:
+        with pytest.raises(ToolError, match="needs the Admin role"):
+            await client.call_tool("admin_only")
+
+
 async def test_indices_refresh_is_rate_limited(monkeypatch):
     reset_rate_limit_state()
     calls: list[str] = []

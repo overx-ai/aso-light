@@ -7,7 +7,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 from sqlalchemy import func, select
 
-from app.api.v1.indices import INDEX_REFRESHES_PER_MIN
+from app.api.v1.indices import INDEX_REFRESH_BUCKET, INDEX_REFRESHES_PER_MIN
 from app.core.ratelimit import RATE_LIMIT_DETAIL, allow
 from app.mcp.context import get_user_id, session_scope
 from app.mcp.server import mcp
@@ -61,7 +61,7 @@ async def refresh_indices_tool(index_type: str | None = None) -> dict[str, Any]:
     Pass ``index_type`` to refresh just one of: ``ppp``, ``bigmac``,
     ``netflix``, ``spotify``, ``gdp_per_capita_ppp``. Omit it to refresh all.
     """
-    if not allow("indices.refresh", str(get_user_id()), INDEX_REFRESHES_PER_MIN):
+    if not allow(INDEX_REFRESH_BUCKET, str(get_user_id()), INDEX_REFRESHES_PER_MIN):
         raise ToolError(RATE_LIMIT_DETAIL)
     async with session_scope() as session:
         service = IndexRefreshService(session)
