@@ -19,6 +19,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
+from app.api.v1._deps import asc_error_detail
 from app.mcp.context import (
     get_user_id,
     resolve_app,
@@ -38,7 +39,7 @@ def _tool_error(exc: ASCAPIError) -> ToolError:
             "App Store Connect rejected the request. Enrolling an app for "
             "analytics reports requires a key with the Admin role."
         )
-    return ToolError(f"App Store Connect error: {exc.message}")
+    return ToolError(f"App Store Connect error: {asc_error_detail(exc)}")
 
 
 @mcp.tool(name="analytics_enroll")

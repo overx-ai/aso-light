@@ -6,6 +6,7 @@ from fastmcp.exceptions import ToolError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1._deps import asc_error_detail
 from app.data.territories import ALPHA2_TO_ALPHA3
 from app.mcp.context import resolve_app, resolve_asc_client, session_scope
 from app.mcp.server import mcp
@@ -57,7 +58,7 @@ async def get_availability_tool(app_id: int) -> AppAvailabilityResponse:
             try:
                 raw = await service.get_app_availability(app.asc_app_id)
             except ASCAPIError as exc:
-                raise ToolError(f"Apple rejected availability fetch: {exc}")
+                raise ToolError(f"Apple rejected availability fetch: {asc_error_detail(exc)}")
         return _build_response(raw, territory_names)
 
 
@@ -96,7 +97,7 @@ async def update_availability_tool(
                 )
                 raw = await service.get_app_availability(app.asc_app_id)
             except ASCAPIError as exc:
-                raise ToolError(f"Apple rejected availability update: {exc}")
+                raise ToolError(f"Apple rejected availability update: {asc_error_detail(exc)}")
             except ValueError as exc:
                 raise ToolError(str(exc))
 

@@ -25,7 +25,7 @@ from fastmcp import Context
 from fastmcp.exceptions import ToolError
 from fastmcp.utilities.types import Image
 
-from app.api.v1._deps import _get_asc_client_for_app
+from app.api.v1._deps import _get_asc_client_for_app, asc_error_detail
 from app.mcp.context import resolve_app, resolve_current_user, session_scope
 from app.mcp.progress import ProgressReporter
 from app.mcp.server import mcp
@@ -91,7 +91,7 @@ async def asc_tool_error() -> AsyncIterator[None]:
     except ChildResourceNotFoundError as exc:
         raise ToolError(str(exc))
     except ASCAPIError as exc:
-        raise ToolError(f"ASC API error: {exc.message}")
+        raise ToolError(f"ASC API error: {asc_error_detail(exc)}")
 
 
 # ==================================================================
@@ -918,7 +918,7 @@ async def compare_screenshots(
                     display_type,
                 )
             except ASCAPIError as exc:
-                raise ToolError(f"ASC API error: {exc.message}")
+                raise ToolError(f"ASC API error: {asc_error_detail(exc)}")
             except Exception:
                 logger.exception(
                     "compare montage build failed for app=%s cpp=%s",

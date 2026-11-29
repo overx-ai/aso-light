@@ -15,7 +15,7 @@ from fastmcp.exceptions import ToolError
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.api.v1._deps import _get_asc_client_for_app
+from app.api.v1._deps import _get_asc_client_for_app, asc_error_detail
 from app.api.v1.metadata import (
     _FIELDS_BY_KIND,
     _TRANSLATABLE_FIELDS,
@@ -119,7 +119,7 @@ async def sync_metadata(app_id: int) -> AppMetadataSnapshotOut:
             try:
                 await snapshot_service.sync_app(app)
             except ASCAPIError as exc:
-                raise ToolError(f"ASC API error: {exc.message}")
+                raise ToolError(f"ASC API error: {asc_error_detail(exc)}")
 
         snapshot = await _build_snapshot_out(session, app_id)
         if snapshot is None:
@@ -196,13 +196,13 @@ async def create_locale(
             except MetadataNotEditableError as exc:
                 raise ToolError(str(exc))
             except ASCAPIError as exc:
-                raise ToolError(f"ASC API error: {exc.message}")
+                raise ToolError(f"ASC API error: {asc_error_detail(exc)}")
 
             snapshot_service = MetadataSnapshotService(asc_meta, session)
             try:
                 await snapshot_service.sync_app(app)
             except ASCAPIError as exc:
-                raise ToolError(f"ASC API error during snapshot resync: {exc.message}")
+                raise ToolError(f"ASC API error during snapshot resync: {asc_error_detail(exc)}")
 
         row = await _load_localization(session, app_id, kind, locale)
         if row is None:
@@ -269,7 +269,7 @@ async def update_locale(
             except MetadataNotEditableError as exc:
                 raise ToolError(str(exc))
             except ASCAPIError as exc:
-                raise ToolError(f"ASC API error: {exc.message}")
+                raise ToolError(f"ASC API error: {asc_error_detail(exc)}")
 
         set_fields = body.model_dump(exclude_unset=True)
         allowed = set(_FIELDS_BY_KIND[kind])
@@ -308,7 +308,7 @@ async def delete_locale(
             except MetadataNotEditableError as exc:
                 raise ToolError(str(exc))
             except ASCAPIError as exc:
-                raise ToolError(f"ASC API error: {exc.message}")
+                raise ToolError(f"ASC API error: {asc_error_detail(exc)}")
 
         await session.delete(row)
         return {"deleted": True}

@@ -30,6 +30,7 @@ from app.core.security import get_current_user
 _buckets: dict[tuple[str, str], tuple[float, int]] = {}
 
 _WINDOW_SECONDS = 60.0
+RATE_LIMIT_DETAIL = "Rate limit exceeded. Please slow down and retry shortly."
 
 
 def reset_rate_limit_state() -> None:
@@ -37,7 +38,7 @@ def reset_rate_limit_state() -> None:
     _buckets.clear()
 
 
-def _check_and_increment(name: str, identity: str, per_min: int) -> bool:
+def allow(name: str, identity: str, per_min: int) -> bool:
     """Return True if the call is allowed; record it. Fixed 60s window.
 
     ``identity`` is a user_id for authenticated limits and a client IP for the
@@ -78,10 +79,10 @@ def rate_limit(
         current_user: dict[str, Any] = Depends(get_current_user),
     ) -> dict[str, Any]:
         user_id = str(current_user["user_id"])
-        if not _check_and_increment(name, user_id, per_min):
+        if not allow(name, user_id, per_min):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Rate limit exceeded. Please slow down and retry shortly.",
+                detail=RATE_LIMIT_DETAIL,
             )
         return current_user
 
@@ -123,7 +124,7 @@ def ip_rate_limit(
 
     async def _dependency(request: Request) -> None:
         ip = _client_ip(request)
-        if not _check_and_increment(name, ip, per_min):
+        if not allow(name, ip, per_min):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Too many requests. Please slow down and retry shortly.",

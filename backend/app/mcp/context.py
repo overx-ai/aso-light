@@ -13,10 +13,11 @@ from contextlib import asynccontextmanager
 from fastapi import HTTPException
 from fastmcp.exceptions import ToolError
 from fastmcp.server.dependencies import get_access_token
+from fastmcp.server.middleware import Middleware, MiddlewareContext
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1._deps import _get_asc_client_for_app, _get_verified_app
+from app.api.v1._deps import _get_asc_client_for_app, _get_verified_app, asc_error_detail
 from app.db.session import async_session_factory
 from app.models.app import App
 from app.models.credential import ASCCredential
@@ -24,7 +25,7 @@ from app.models.iap import InAppPurchase
 from app.models.revenuecat_credential import RevenueCatCredential
 from app.models.subscription import Subscription, SubscriptionGroup
 from app.models.user import User
-from app.services.asc.errors import CredentialDecryptError
+from app.services.asc.errors import ASCAPIError, CredentialDecryptError
 
 
 def _get_token_claim_as_int(claim_name: str) -> int:
@@ -85,6 +86,24 @@ def http_to_tool_error(exc: HTTPException) -> ToolError:
     an opaque transport failure to the client, not the handler's message.
     """
     return ToolError(str(exc.detail))
+
+
+def asc_tool_error(exc: ASCAPIError) -> ToolError:
+    return ToolError(asc_error_detail(exc))
+
+
+class AscErrorMiddleware(Middleware):
+    """Map an ASC failure no tool caught to the same text REST answers with."""
+
+    async def on_call_tool(self, context: MiddlewareContext, call_next):  # type: ignore[override]
+        try:
+            return await call_next(context)
+        except ToolError as exc:
+            # fastmcp wraps an uncaught tool exception as ToolError("Error calling tool 'x': <str(e)>")
+            # before middleware sees it; the original survives only as __cause__.
+            if isinstance(exc.__cause__, ASCAPIError):
+                raise asc_tool_error(exc.__cause__) from exc.__cause__
+            raise
 
 
 async def resolve_app(app_id: int, session: AsyncSession) -> App:

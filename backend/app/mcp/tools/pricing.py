@@ -20,7 +20,7 @@ from fastmcp.exceptions import ToolError
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.api.v1._deps import _get_asc_client_for_app
+from app.api.v1._deps import _get_asc_client_for_app, asc_error_detail
 from app.api.v1.pricing import (
     ALPHA3_TO_ALPHA2,
     _assert_family_sharing_supported,
@@ -126,7 +126,7 @@ logger = logging.getLogger(__name__)
 
 def _asc_error(exc: ASCAPIError) -> ToolError:
     """Normalize an ASCAPIError into a ToolError preserving the message."""
-    return ToolError(f"ASC error ({exc.status_code}): {exc.message}")
+    return ToolError(f"ASC error ({exc.status_code}): {asc_error_detail(exc)}")
 
 
 # Wrappers around the REST router helpers that raise HTTPException; the MCP
@@ -1150,7 +1150,7 @@ async def apply_subscription_prices(
                         kept_price_alpha2.append(tc)
                 except ASCAPIError as exc:
                     failed += 1
-                    errors.append(f"Territory {tc}: {exc.message}")
+                    errors.append(f"Territory {tc}: {asc_error_detail(exc)}")
 
             intro_offer_synced = False
             intro_offer_error: str | None = None
@@ -1166,7 +1166,7 @@ async def apply_subscription_prices(
                         )
                     )
                 except ASCAPIError as exc:
-                    intro_offer_error = exc.message
+                    intro_offer_error = asc_error_detail(exc)
                     existing_offers = []
 
                 if intro_offer_error is None:
@@ -1458,7 +1458,7 @@ async def upload_subscription_review_screenshot(
                     file_bytes,
                 )
             except ASCAPIError as exc:
-                raise ToolError(f"Screenshot upload failed: {exc.message}")
+                raise ToolError(f"Screenshot upload failed: {asc_error_detail(exc)}")
         parsed = _parse_screenshot(result.get("data"))
         if parsed is None:
             raise ToolError("Screenshot upload succeeded but ASC returned no data")
@@ -2112,7 +2112,7 @@ async def apply_iap_prices(
                     applied = submitted_count
                 except ASCAPIError as exc:
                     failed += submitted_count
-                    errors.append(f"Batch apply failed: {exc.message}")
+                    errors.append(f"Batch apply failed: {asc_error_detail(exc)}")
 
         response = PriceApplyResponse(
             applied=applied,
@@ -2183,7 +2183,7 @@ async def upload_iap_review_screenshot(
                     file_bytes,
                 )
             except ASCAPIError as exc:
-                raise ToolError(f"Screenshot upload failed: {exc.message}")
+                raise ToolError(f"Screenshot upload failed: {asc_error_detail(exc)}")
         parsed = _parse_screenshot(result.get("data"))
         if parsed is None:
             raise ToolError("Screenshot upload succeeded but ASC returned no data")

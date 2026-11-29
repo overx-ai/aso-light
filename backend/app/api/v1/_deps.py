@@ -108,12 +108,16 @@ def asc_http_exception(exc: ASCAPIError) -> HTTPException:
     as an expired session and logs the user out, when the real fault is a
     revoked or expired .p8 key.
     """
+    detail = asc_error_detail(exc)
+    if isinstance(exc, ASCNetworkError) or exc.status_code in _ASC_PASSTHROUGH_STATUSES:
+        return HTTPException(status_code=exc.status_code, detail=detail)
+    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=detail)
+
+
+def asc_error_detail(exc: ASCAPIError) -> str:
+    """User-facing text for an Apple failure, shared by REST and MCP."""
     if isinstance(exc, ASCNetworkError):
-        return HTTPException(status_code=exc.status_code, detail=ASC_UNREACHABLE_DETAIL)
+        return ASC_UNREACHABLE_DETAIL
     if exc.status_code in _ASC_AUTH_STATUSES:
-        return HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY, detail=ASC_KEY_REJECTED_DETAIL,
-        )
-    if exc.status_code in _ASC_PASSTHROUGH_STATUSES:
-        return HTTPException(status_code=exc.status_code, detail=exc.message)
-    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=exc.message)
+        return ASC_KEY_REJECTED_DETAIL
+    return exc.message

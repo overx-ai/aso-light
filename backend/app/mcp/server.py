@@ -6,6 +6,7 @@ from fastmcp import FastMCP
 
 from app.mcp.auth import PATTokenVerifier
 from app.mcp.consent import ConsentGate
+from app.mcp.context import AscErrorMiddleware
 
 mcp: FastMCP = FastMCP(
     name="aso-light",
@@ -24,6 +25,7 @@ mcp: FastMCP = FastMCP(
 # impact statement plus a single-use token. Registered before the tool modules
 # import so no tool can be registered outside its reach.
 mcp.add_middleware(ConsentGate())
+mcp.add_middleware(AscErrorMiddleware())
 
 
 # Importing the tool modules registers tools, resources, and prompts on `mcp`.
