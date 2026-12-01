@@ -19,7 +19,7 @@ from app.schemas.availability import (
     TerritoryAvailability,
 )
 from app.services.asc.availability import ASCAvailabilityService
-from app.services.asc.errors import ASCAPIError
+from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
 from sqlalchemy import select
 
 logger = logging.getLogger(__name__)
@@ -145,7 +145,7 @@ async def update_availability(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="App Store Connect rejected the availability request.",
             )
-        except ValueError as exc:
+        except ASCRequestInvalidError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=str(exc),

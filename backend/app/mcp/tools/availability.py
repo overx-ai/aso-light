@@ -17,7 +17,7 @@ from app.schemas.availability import (
     TerritoryAvailability,
 )
 from app.services.asc.availability import ASCAvailabilityService
-from app.services.asc.errors import ASCAPIError
+from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
 
 
 async def _territory_name_map(session: AsyncSession) -> dict[str, str]:
@@ -98,7 +98,7 @@ async def update_availability_tool(
                 raw = await service.get_app_availability(app.asc_app_id)
             except ASCAPIError as exc:
                 raise ToolError(f"Apple rejected availability update: {asc_error_detail(exc)}")
-            except ValueError as exc:
+            except ASCRequestInvalidError as exc:
                 raise ToolError(str(exc))
 
         return _build_response(raw, territory_names)

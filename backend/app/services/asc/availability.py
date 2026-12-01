@@ -22,7 +22,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from app.data.territories import ALPHA2_TO_ALPHA3
-from app.services.asc.errors import ASCAPIError
+from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
 
 if TYPE_CHECKING:
     from app.services.asc.client import ASCClient
@@ -133,7 +133,7 @@ class ASCAvailabilityService:
         propagated. Surface it as a v1 limitation in the UI.
         """
         if not available_alpha2_codes:
-            raise ValueError(
+            raise ASCRequestInvalidError(
                 "available_alpha2_codes cannot be empty — refusing to "
                 "make the app globally unavailable"
             )
@@ -142,7 +142,7 @@ class ASCAvailabilityService:
             c for c in available_alpha2_codes if c not in ALPHA2_TO_ALPHA3
         ]
         if unknown:
-            raise ValueError(
+            raise ASCRequestInvalidError(
                 f"Unknown alpha-2 territory codes: {sorted(unknown)}"
             )
 
