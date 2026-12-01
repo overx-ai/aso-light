@@ -30,7 +30,7 @@ from app.schemas.screenshots import (
     SCREENSHOT_DISPLAY_TYPES,
     SyncAction,
 )
-from app.services.asc.errors import ASCAPIError
+from app.services.asc.errors import ASCAPIError, asc_error_detail
 
 if TYPE_CHECKING:
     from app.services.asc.client import ASCClient
@@ -546,7 +546,7 @@ class LocalizationAssetService:
                 step.display_type,
                 exc,
             )
-            step.failed = str(exc)
+            step.failed = asc_error_detail(exc)
 
     async def apply_sync_step(self, step: SyncStep, version_id: str) -> None:
         """Make one set exactly the step's files, in order, slot by slot.

@@ -19,16 +19,14 @@ from app.models.app import App
 from app.models.credential import ASCCredential
 from app.services.asc.client import ASCClient
 from app.services.asc.errors import (
+    ASC_KEY_REJECTED_DETAIL,  # noqa: F401 - re-exported for callers of this module
+    ASC_UNREACHABLE_DETAIL,  # noqa: F401 - re-exported for callers of this module
     ASCAPIError,
     ASCNetworkError,
     CredentialDecryptError,
+    asc_error_detail,
 )
 
-ASC_KEY_REJECTED_DETAIL = (
-    "App Store Connect rejected the API key. Re-upload your .p8 key."
-)
-ASC_UNREACHABLE_DETAIL = "App Store Connect could not be reached. Try again shortly."
-_ASC_AUTH_STATUSES = frozenset({status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN})
 _ASC_PASSTHROUGH_STATUSES = frozenset({
     status.HTTP_400_BAD_REQUEST,
     status.HTTP_404_NOT_FOUND,
@@ -113,11 +111,3 @@ def asc_http_exception(exc: ASCAPIError) -> HTTPException:
         return HTTPException(status_code=exc.status_code, detail=detail)
     return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=detail)
 
-
-def asc_error_detail(exc: ASCAPIError) -> str:
-    """User-facing text for an Apple failure, shared by REST and MCP."""
-    if isinstance(exc, ASCNetworkError):
-        return ASC_UNREACHABLE_DETAIL
-    if exc.status_code in _ASC_AUTH_STATUSES:
-        return ASC_KEY_REJECTED_DETAIL
-    return exc.message

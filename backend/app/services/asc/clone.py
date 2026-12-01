@@ -32,7 +32,7 @@ from app.models.subscription import (
     SubscriptionPrice,
 )
 from app.models.territory import Territory
-from app.services.asc.errors import ASCAPIError, ASCNetworkError
+from app.services.asc.errors import ASCAPIError, ASCNetworkError, asc_error_detail
 
 if TYPE_CHECKING:
     from app.services.asc.pricing import ASCPricingService
@@ -203,8 +203,8 @@ class SubscriptionCloner:
                 ),
             )
         except ASCAPIError as exc:
-            steps[-1] = _step("read_source", "failed", detail=str(exc))
-            errors.append(f"read_source: {exc}")
+            steps[-1] = _step("read_source", "failed", detail=asc_error_detail(exc))
+            errors.append(f"read_source: {asc_error_detail(exc)}")
             return {
                 "steps": steps, "errors": errors, "target_asc_id": None,
             }
@@ -253,9 +253,9 @@ class SubscriptionCloner:
                 )
             except ASCAPIError as exc:
                 steps[-1] = _step(
-                    "create_subscription", "failed", detail=str(exc),
+                    "create_subscription", "failed", detail=asc_error_detail(exc),
                 )
-                errors.append(f"create_subscription: {exc}")
+                errors.append(f"create_subscription: {asc_error_detail(exc)}")
                 return {
                     "steps": steps, "errors": errors, "target_asc_id": None,
                 }
@@ -309,9 +309,9 @@ class SubscriptionCloner:
                     )
                 else:
                     steps[-1] = _step(
-                        "availability", "failed", detail=str(exc),
+                        "availability", "failed", detail=asc_error_detail(exc),
                     )
-                    errors.append(f"availability: {exc}")
+                    errors.append(f"availability: {asc_error_detail(exc)}")
 
         # Step 4: localizations
         if scope.get("localizations", True):
@@ -349,7 +349,7 @@ class SubscriptionCloner:
                         )
                         steps[-1]["completed"] += 1
                     except ASCAPIError as exc:
-                        errors.append(f"localizations[{locale}]: {exc}")
+                        errors.append(f"localizations[{locale}]: {asc_error_detail(exc)}")
                 steps[-1]["status"] = (
                     "done"
                     if steps[-1]["completed"] == steps[-1]["total"]
@@ -357,9 +357,9 @@ class SubscriptionCloner:
                 )
             except ASCAPIError as exc:
                 steps.append(_step(
-                    "localizations", "failed", detail=str(exc),
+                    "localizations", "failed", detail=asc_error_detail(exc),
                 ))
-                errors.append(f"localizations: {exc}")
+                errors.append(f"localizations: {asc_error_detail(exc)}")
 
         # Step 5: prices (territory -> price_point)
         # Apple price-point IDs encode the source sub, so we re-resolve
@@ -438,7 +438,7 @@ class SubscriptionCloner:
                         continue
                     steps[-1]["completed"] += 1
                 except ASCAPIError as exc:
-                    errors.append(f"prices[{territory.code}]: {exc}")
+                    errors.append(f"prices[{territory.code}]: {asc_error_detail(exc)}")
             steps[-1]["status"] = (
                 "done"
                 if steps[-1]["completed"] == steps[-1]["total"]
@@ -529,7 +529,7 @@ class SubscriptionCloner:
                             )
                         except ASCAPIError as exc:
                             errors.append(
-                                f"intro_offers[{territory_alpha3}]: {exc}"
+                                f"intro_offers[{territory_alpha3}]: {asc_error_detail(exc)}"
                             )
                             continue
                         if target_pp_id is None:
@@ -562,7 +562,7 @@ class SubscriptionCloner:
                         steps[-1]["completed"] += 1
                     except ASCAPIError as exc:
                         errors.append(
-                            f"intro_offers[{territory_alpha3 or '?'}]: {exc}"
+                            f"intro_offers[{territory_alpha3 or '?'}]: {asc_error_detail(exc)}"
                         )
                 steps[-1]["status"] = (
                     "done"
@@ -571,9 +571,9 @@ class SubscriptionCloner:
                 )
             except ASCAPIError as exc:
                 steps.append(_step(
-                    "intro_offers", "failed", detail=str(exc),
+                    "intro_offers", "failed", detail=asc_error_detail(exc),
                 ))
-                errors.append(f"intro_offers: {exc}")
+                errors.append(f"intro_offers: {asc_error_detail(exc)}")
 
         # Step 7: review screenshot
         # Apple's screenshot upload occasionally returns a generic 5xx;
@@ -630,8 +630,8 @@ class SubscriptionCloner:
                             detail=f"{len(file_bytes)} bytes",
                         )
             except ASCAPIError as exc:
-                steps[-1] = _step("screenshot", "failed", detail=str(exc))
-                errors.append(f"screenshot: {exc}")
+                steps[-1] = _step("screenshot", "failed", detail=asc_error_detail(exc))
+                errors.append(f"screenshot: {asc_error_detail(exc)}")
 
         # Step 8: archive source by removing all territories
         # ``subscriptionAvailabilities`` does not allow PATCH — Apple only
@@ -658,9 +658,9 @@ class SubscriptionCloner:
             except ASCAPIError as exc:
                 archive_status = "failed"
                 steps[-1] = _step(
-                    "archive_source", "failed", detail=str(exc),
+                    "archive_source", "failed", detail=asc_error_detail(exc),
                 )
-                errors.append(f"archive_source: {exc}")
+                errors.append(f"archive_source: {asc_error_detail(exc)}")
 
         return {
             "steps": steps,
@@ -717,8 +717,8 @@ class IAPCloner:
                 detail=f"type={iap_type} familySharable={family_sharable}",
             )
         except ASCAPIError as exc:
-            steps[-1] = _step("read_source", "failed", detail=str(exc))
-            errors.append(f"read_source: {exc}")
+            steps[-1] = _step("read_source", "failed", detail=asc_error_detail(exc))
+            errors.append(f"read_source: {asc_error_detail(exc)}")
             return {
                 "steps": steps, "errors": errors, "target_asc_id": None,
             }
@@ -754,8 +754,8 @@ class IAPCloner:
                     "create_iap", "done", detail=f"asc_id={new_asc_id}",
                 )
             except ASCAPIError as exc:
-                steps[-1] = _step("create_iap", "failed", detail=str(exc))
-                errors.append(f"create_iap: {exc}")
+                steps[-1] = _step("create_iap", "failed", detail=asc_error_detail(exc))
+                errors.append(f"create_iap: {asc_error_detail(exc)}")
                 return {
                     "steps": steps, "errors": errors, "target_asc_id": None,
                 }
@@ -810,7 +810,7 @@ class IAPCloner:
                         )
                         steps[-1]["completed"] += 1
                     except ASCAPIError as exc:
-                        errors.append(f"localizations[{locale}]: {exc}")
+                        errors.append(f"localizations[{locale}]: {asc_error_detail(exc)}")
                 steps[-1]["status"] = (
                     "done"
                     if steps[-1]["completed"] == steps[-1]["total"]
@@ -818,9 +818,9 @@ class IAPCloner:
                 )
             except ASCAPIError as exc:
                 steps.append(_step(
-                    "localizations", "failed", detail=str(exc),
+                    "localizations", "failed", detail=asc_error_detail(exc),
                 ))
-                errors.append(f"localizations: {exc}")
+                errors.append(f"localizations: {asc_error_detail(exc)}")
 
         # Step 4: price schedule (single bulk call replaces all manual prices)
         if scope.get("price_schedule", True):
@@ -865,9 +865,9 @@ class IAPCloner:
                     )
                 except ASCAPIError as exc:
                     steps[-1] = _step(
-                        "price_schedule", "failed", detail=str(exc),
+                        "price_schedule", "failed", detail=asc_error_detail(exc),
                     )
-                    errors.append(f"price_schedule: {exc}")
+                    errors.append(f"price_schedule: {asc_error_detail(exc)}")
 
         # Step 5: review screenshot
         if scope.get("screenshot", True):
@@ -907,8 +907,8 @@ class IAPCloner:
                             detail=f"{len(file_bytes)} bytes",
                         )
             except ASCAPIError as exc:
-                steps[-1] = _step("screenshot", "failed", detail=str(exc))
-                errors.append(f"screenshot: {exc}")
+                steps[-1] = _step("screenshot", "failed", detail=asc_error_detail(exc))
+                errors.append(f"screenshot: {asc_error_detail(exc)}")
 
         # Step 6: archive source.
         # Apple exposes no IAP-archive API, so the old IAP stays live in

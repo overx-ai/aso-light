@@ -1,5 +1,9 @@
 """Custom exceptions for App Store Connect API interactions."""
 
+ASC_KEY_REJECTED_DETAIL = "App Store Connect rejected the API key. Re-upload your .p8 key."
+ASC_UNREACHABLE_DETAIL = "App Store Connect could not be reached. Try again shortly."
+_ASC_AUTH_STATUSES = frozenset({401, 403})
+
 
 class CredentialDecryptError(Exception):
     """The stored .p8 cannot be decrypted or is not a valid PEM private key.
@@ -80,14 +84,21 @@ class ASCRateLimitError(ASCAPIError):
 class ASCNetworkError(ASCAPIError):
     """No HTTP answer from App Store Connect: a connect failure or timeout.
 
-    The message says "network error" so it is not read as Apple's own
-    gateway timeout.
+    The message is fixed text, never the cause: many callers forward
+    ``exc.message`` to users, and the cause names hosts and Python types.
     """
 
     STATUS = 504
 
     def __init__(self, cause: Exception):
-        super().__init__(
-            self.STATUS,
-            {"errors": [{"detail": f"network error: {type(cause).__name__}: {cause}"}]},
-        )
+        super().__init__(self.STATUS, {"errors": [{"detail": ASC_UNREACHABLE_DETAIL}]})
+        self.cause = cause
+
+
+def asc_error_detail(exc: ASCAPIError) -> str:
+    """User-facing text for an Apple failure, shared by REST, MCP and services."""
+    if isinstance(exc, ASCNetworkError):
+        return ASC_UNREACHABLE_DETAIL
+    if exc.status_code in _ASC_AUTH_STATUSES:
+        return ASC_KEY_REJECTED_DETAIL
+    return exc.message

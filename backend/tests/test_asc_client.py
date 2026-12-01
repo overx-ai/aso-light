@@ -3,7 +3,12 @@ import pytest
 
 from app.services.asc import client as client_module
 from app.services.asc.client import _MAX_RETRIES, ASCClient
-from app.services.asc.errors import ASCAPIError, ASCNetworkError, ASCRateLimitError
+from app.services.asc.errors import (
+    ASC_UNREACHABLE_DETAIL,
+    ASCAPIError,
+    ASCNetworkError,
+    ASCRateLimitError,
+)
 
 
 def _replay(
@@ -180,8 +185,9 @@ async def test_post_read_timeout_is_not_retried_and_raises_a_network_error(asc):
     calls: list[httpx.Request] = []
     client = asc(_failing([httpx.ReadTimeout("slow")], calls))
 
-    with pytest.raises(ASCNetworkError, match="ReadTimeout"):
+    with pytest.raises(ASCNetworkError) as raised:
         await client._post("/appScreenshots", json={"data": {}})
+    assert isinstance(raised.value.cause, httpx.ReadTimeout)
     assert len(calls) == 1
 
 
@@ -221,7 +227,7 @@ async def test_a_network_error_carries_a_valid_http_status(asc):
     with pytest.raises(ASCNetworkError) as raised:
         await client._post("/appScreenshots", json={"data": {}})
     assert raised.value.status_code == 504
-    assert "network error" in raised.value.message
+    assert raised.value.message == ASC_UNREACHABLE_DETAIL
 
 
 @pytest.mark.parametrize("call", ["put", "get"])
