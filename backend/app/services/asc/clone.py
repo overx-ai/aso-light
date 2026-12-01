@@ -433,7 +433,7 @@ class SubscriptionCloner:
                             await asyncio.sleep(1.0)
                     if last_exc is not None:
                         errors.append(
-                            f"prices[{territory.code}]: {last_exc}"
+                            f"prices[{territory.code}]: {asc_error_detail(last_exc)}"
                         )
                         continue
                     steps[-1]["completed"] += 1

@@ -19,8 +19,6 @@ from app.models.app import App
 from app.models.credential import ASCCredential
 from app.services.asc.client import ASCClient
 from app.services.asc.errors import (
-    ASC_KEY_REJECTED_DETAIL,  # noqa: F401 - re-exported for callers of this module
-    ASC_UNREACHABLE_DETAIL,  # noqa: F401 - re-exported for callers of this module
     ASCAPIError,
     ASCNetworkError,
     CredentialDecryptError,

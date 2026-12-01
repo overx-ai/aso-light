@@ -16,8 +16,9 @@ sys.path.insert(0, str(TESTS_DIR))
 from _async_harness import run_async  # noqa: E402
 
 from app.api.v1 import pricing  # noqa: E402
-from app.api.v1._deps import ASC_UNREACHABLE_DETAIL, asc_http_exception  # noqa: E402
+from app.api.v1._deps import asc_http_exception  # noqa: E402
 from app.services.asc.errors import (  # noqa: E402
+    ASC_UNREACHABLE_DETAIL,
     ASCAPIError,
     ASCNetworkError,
     ASCRateLimitError,

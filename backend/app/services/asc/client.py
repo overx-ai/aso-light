@@ -217,6 +217,8 @@ class ASCClient:
                 response = await send()
             except httpx.TransportError as exc:
                 if last or not (isinstance(exc, _NOT_SENT) or method in _IDEMPOTENT):
+                    # The raised error carries fixed user-facing text; the cause is only logged.
+                    logger.warning("ASC API %s unreachable: %s: %s", method, type(exc).__name__, exc)
                     raise ASCNetworkError(exc) from exc
                 await _backoff(method, type(exc).__name__, attempt)
                 continue

@@ -8,14 +8,18 @@ import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 
-from app.api.v1._deps import ASC_KEY_REJECTED_DETAIL, ASC_UNREACHABLE_DETAIL
 from app.core.ratelimit import reset_rate_limit_state
 from app.mcp.context import AscErrorMiddleware
 from app.mcp.server import mcp
 from app.mcp.tools import analytics as analytics_tools
 from app.mcp.tools import indices as indices_tools
 from app.mcp.tools import pricing as pricing_tools
-from app.services.asc.errors import ASCAPIError, ASCNetworkError
+from app.services.asc.errors import (
+    ASC_KEY_REJECTED_DETAIL,
+    ASC_UNREACHABLE_DETAIL,
+    ASCAPIError,
+    ASCNetworkError,
+)
 
 PRIVATE_HOST = "10.0.0.5"
 
