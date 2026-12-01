@@ -28,7 +28,7 @@ MCP tools call services directly; the 023 limit is a FastAPI dependency and the 
 
 ## Fix
 
-- `asc_error_detail(exc)` in `app/api/v1/_deps.py` is the one source of user-facing ASC text; REST
+- `asc_error_detail(exc)` (now in `app/services/asc/errors.py`, moved by bug 038) is the one source of user-facing ASC text; REST
   `asc_http_exception` and the MCP catch sites (pricing, analytics, metadata, screenshots, availability) use it.
 - `AscErrorMiddleware` (`app/mcp/context.py`) remaps fastmcp's wrapper `ToolError("Error calling tool 'x': …")`
   whose `__cause__` is an `ASCAPIError`; a tool's own `ToolError(...) from exc` passes through unchanged.
