@@ -1,7 +1,7 @@
 ---
 id: 040
 title: "Experiment, CPP and bulk-metadata callers catch bare ValueError around ASC JSON"
-status: open
+status: fixed
 priority: p3
 created: 2026-12-01
 updated: 2026-12-01
@@ -12,7 +12,8 @@ files: backend/app/services/asc/experiment.py, backend/app/services/asc/cpp.py, 
 
 > **TL;DR** — Same pattern as bug 039: services raise bare `ValueError` for local guards and REST/MCP
 > callers catch `ValueError` around calls that parse Apple's JSON, so a `JSONDecodeError` becomes a 400 or
-> ToolError with raw Python text. Fix: guards raise `ASCRequestInvalidError`, callers catch that.
+> ToolError with raw Python text. Fixed: guards raise `ASCRequestInvalidError` (keyword intel:
+> `UnknownProviderError`) and callers catch only those. Nothing to do.
 
 ## Symptom
 
@@ -29,4 +30,16 @@ Services raise `ValueError`: `app/services/asc/experiment.py:244,442`, `app/serv
 
 ## Fix
 
+- ASC guards in `experiment.py`, `cpp.py` and `metadata/bulk.py` raise `ASCRequestInvalidError`; the keyword-intel
+  unknown-provider guard raises a new `UnknownProviderError` (`services/keyword_intel/service.py`).
+- REST experiment/metadata and MCP metadata/keywords catch those types; MCP cpp/experiment map
+  `ASCRequestInvalidError` once, in the shared `asc_tool_error()` (`mcp/tools/screenshots.py`), replacing three
+  per-site try/excepts. Status codes and messages unchanged.
+- Remaining `except ValueError` in `app/api` and `app/mcp` wrap only local base64/PEM decoding.
+
 ## Regression test
+
+`backend/tests/test_guard_error_types.py`: an empty treatment update becomes a `ToolError` via `asc_tool_error`;
+a `JSONDecodeError` from the service passes through MCP `cpp_update` instead of becoming a `ToolError`.
+Existing guard tests in `test_cpp.py`, `test_experiment.py`, `services/metadata/test_bulk.py` now expect
+`ASCRequestInvalidError`.
