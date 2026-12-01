@@ -29,7 +29,7 @@ from app.schemas.metadata import (
     BulkApplyResult,
     BulkPreviewItem,
 )
-from app.services.asc.errors import ASCAPIError
+from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
 from app.services.metadata.client import (
     ASCMetadataService,
     MetadataNotEditableError,
@@ -156,28 +156,28 @@ class BulkMetadataService:
         In same-value mode the single ``value`` is validated once.
         """
         if field not in (APP_INFO_FIELDS | VERSION_FIELDS):
-            raise ValueError(
+            raise ASCRequestInvalidError(
                 f"Unknown metadata field: {field!r}. "
                 f"Must be one of {sorted(APP_INFO_FIELDS | VERSION_FIELDS)}"
             )
         if len(target_locales) > MAX_BULK_TARGET_LOCALES:
-            raise ValueError(
+            raise ASCRequestInvalidError(
                 f"target_locales capped at {MAX_BULK_TARGET_LOCALES}, "
                 f"got {len(target_locales)}"
             )
         if values_by_locale is not None:
             for locale in target_locales:
                 if locale not in values_by_locale:
-                    raise ValueError(
+                    raise ASCRequestInvalidError(
                         f"Missing proposed value for target locale {locale}"
                     )
                 ok, err = validate_field(field, values_by_locale[locale])
                 if not ok:
-                    raise ValueError(err)
+                    raise ASCRequestInvalidError(err)
         else:
             ok, err = validate_field(field, value)
             if not ok:
-                raise ValueError(err)
+                raise ASCRequestInvalidError(err)
         return "app_info" if field in APP_INFO_FIELDS else "version"
 
     @staticmethod

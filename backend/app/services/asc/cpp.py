@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 
 from app.schemas.cpp import CPPKeywordRow
 from app.services.asc import screenshots as shots
-from app.services.asc.errors import ASCAPIError
+from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
 
 if TYPE_CHECKING:
     from app.services.asc.client import ASCClient
@@ -356,7 +356,7 @@ class ASCCustomProductPageService:
         if visible is not None:
             attributes["visible"] = visible
         if not attributes:
-            raise ValueError(
+            raise ASCRequestInvalidError(
                 "update_cpp called with no fields to update"
             )
         body = {

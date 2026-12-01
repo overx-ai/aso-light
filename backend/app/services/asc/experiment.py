@@ -36,7 +36,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from app.services.asc import screenshots as shots
-from app.services.asc.errors import ChildResourceNotFoundError
+from app.services.asc.errors import ChildResourceNotFoundError, ASCRequestInvalidError
 
 if TYPE_CHECKING:
     from app.services.asc.client import ASCClient
@@ -241,7 +241,7 @@ class ASCExperimentService:
         if started is not None:
             attributes["started"] = started
         if not attributes:
-            raise ValueError("update_experiment called with no fields to update")
+            raise ASCRequestInvalidError("update_experiment called with no fields to update")
         body = {
             "data": {
                 "type": _EXPERIMENT_TYPE,
@@ -439,7 +439,7 @@ class ASCExperimentService:
         if app_icon_name is not None:
             attributes["appIconName"] = app_icon_name
         if not attributes:
-            raise ValueError("update_treatment called with no fields to update")
+            raise ASCRequestInvalidError("update_treatment called with no fields to update")
         body = {
             "data": {
                 "type": _TREATMENT_TYPE,

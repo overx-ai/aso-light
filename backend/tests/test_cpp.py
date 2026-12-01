@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.services.asc.errors import ASCRequestInvalidError
 from app.services.asc.cpp import (
     ASCCustomProductPageService,
     CPPVersionNotEditableError,
@@ -158,7 +159,7 @@ def test_update_cpp_sends_only_provided_attributes():
 
 def test_update_cpp_with_no_fields_raises():
     svc, _client = _service()
-    with pytest.raises(ValueError):
+    with pytest.raises(ASCRequestInvalidError):
         run_async(svc.update_cpp("cpp-1"))
 
 

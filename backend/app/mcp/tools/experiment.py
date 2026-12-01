@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager
 from fastmcp import Context
 from fastmcp.exceptions import ToolError
 
+from app.services.asc.errors import ASCRequestInvalidError
 from app.api.v1._deps import _get_asc_client_for_app
 from app.mcp.context import resolve_app, session_scope
 from app.mcp.server import mcp
@@ -147,7 +148,7 @@ async def update_experiment(
                 name=name,
                 traffic_proportion=traffic_proportion,
             )
-        except ValueError as exc:
+        except ASCRequestInvalidError as exc:
             raise ToolError(str(exc))
     return shape_experiment(resource)
 
@@ -254,7 +255,7 @@ async def update_treatment(
             resource = await service.update_treatment(
                 treatment_id, name=name, app_icon_name=app_icon_name,
             )
-        except ValueError as exc:
+        except ASCRequestInvalidError as exc:
             raise ToolError(str(exc))
     return shape_treatment(resource)
 

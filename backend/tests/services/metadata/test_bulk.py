@@ -6,6 +6,7 @@ import uuid
 import pytest
 from sqlalchemy import select
 
+from app.services.asc.errors import ASCRequestInvalidError
 from app.db.base import Base
 from app.db.session import async_session_factory, engine
 from app.models.app import App
@@ -204,7 +205,7 @@ def test_values_by_locale_preview_uses_each_locale_value() -> None:
 def test_values_by_locale_requires_every_target_locale() -> None:
     service = _service()
 
-    with pytest.raises(ValueError, match="Missing proposed value for target locale ru"):
+    with pytest.raises(ASCRequestInvalidError, match="Missing proposed value for target locale ru"):
         service._validate_inputs(  # noqa: SLF001
             field="promotional_text",
             value=None,
@@ -453,7 +454,7 @@ def test_create_missing_does_not_bypass_char_limits_even_with_force() -> None:
             assert app is not None
             service = BulkMetadataService(asc=asc, session=session)  # type: ignore[arg-type]
 
-            with pytest.raises(ValueError, match="over the 170-char limit"):
+            with pytest.raises(ASCRequestInvalidError, match="over the 170-char limit"):
                 await service.preview(
                     app,
                     field="promotional_text",
@@ -461,7 +462,7 @@ def test_create_missing_does_not_bypass_char_limits_even_with_force() -> None:
                     target_locales=["de-DE"],
                     create_missing=True,
                 )
-            with pytest.raises(ValueError, match="over the 170-char limit"):
+            with pytest.raises(ASCRequestInvalidError, match="over the 170-char limit"):
                 await service.apply(
                     app,
                     field="promotional_text",

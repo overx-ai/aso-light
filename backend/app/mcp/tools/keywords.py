@@ -57,6 +57,7 @@ from app.services.keyword_intel.free import (
 )
 from app.services.keyword_intel.niche import NicheFinder
 from app.services.keyword_intel.service import (
+    UnknownProviderError,
     DEFAULT_DAYS,
     DEFAULT_LIMIT,
     MAX_DAYS,
@@ -363,7 +364,7 @@ async def refresh_keyword_intel_providers(
                 days=days,
                 provider=provider,
             )
-        except ValueError as exc:
+        except UnknownProviderError as exc:
             raise ToolError(str(exc)) from exc
 
 

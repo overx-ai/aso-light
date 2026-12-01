@@ -44,7 +44,7 @@ from app.schemas.metadata import (
     TranslateOut,
     TranslateSuggestionItem,
 )
-from app.services.asc.errors import ASCAPIError
+from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
 from app.services.metadata.bulk import BulkMetadataService
 from app.services.metadata.client import (
     ASCMetadataService,
@@ -355,7 +355,7 @@ async def bulk_preview(
                     values_by_locale=body.values_by_locale,
                     create_missing=body.create_missing,
                 )
-            except ValueError as exc:
+            except ASCRequestInvalidError as exc:
                 raise ToolError(str(exc))
         return BulkPreviewOut(items=items)
 
@@ -401,7 +401,7 @@ async def bulk_apply(
                     values_by_locale=body.values_by_locale,
                     create_missing=body.create_missing,
                 )
-            except ValueError as exc:
+            except ASCRequestInvalidError as exc:
                 raise ToolError(str(exc))
             except MetadataNotEditableError as exc:
                 raise ToolError(str(exc))

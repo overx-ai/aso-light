@@ -52,7 +52,7 @@ from app.schemas.experiment import (
     shape_treatment,
 )
 from app.schemas.screenshots import Screenshot, ScreenshotSet
-from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError
+from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError, ASCRequestInvalidError
 from app.services.asc.experiment import ASCExperimentService, ExperimentLimitError
 from app.services.asc.screenshots import NotEditableError
 
@@ -307,7 +307,7 @@ async def update_treatment(
             resource = await service.update_treatment(
                 treatment_id, name=body.name, app_icon_name=body.app_icon_name,
             )
-        except ValueError as exc:
+        except ASCRequestInvalidError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc),
             ) from exc

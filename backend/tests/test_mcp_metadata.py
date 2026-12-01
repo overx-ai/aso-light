@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import pytest
 from fastmcp.exceptions import ToolError
 
+from app.services.asc.errors import ASCRequestInvalidError
 from app.mcp.server import mcp
 from app.mcp.tools import metadata as metadata_tools
 from app.models.app import App
@@ -227,7 +228,7 @@ def test_metadata_bulk_preview_tool_surfaces_missing_localized_value(monkeypatch
             values_by_locale: dict[str, str | None] | None = None,
             create_missing: bool = False,
         ) -> list[BulkPreviewItem]:
-            raise ValueError("Missing proposed value for target locale ru")
+            raise ASCRequestInvalidError("Missing proposed value for target locale ru")
 
     async def go() -> None:
         _patch_mcp_dependencies(monkeypatch, FakeBulkService)

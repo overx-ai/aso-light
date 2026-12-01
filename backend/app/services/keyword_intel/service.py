@@ -48,6 +48,10 @@ def provider_names() -> list[str]:
     return [factory.name for factory in PROVIDER_FACTORIES]
 
 
+class UnknownProviderError(Exception):
+    pass
+
+
 async def run_providers(
     session: AsyncSession,
     app_id: int,
@@ -59,13 +63,13 @@ async def run_providers(
 
     A failing provider is logged into ``skipped_sources`` and the rest still
     run — one broken upstream must not abort the whole refresh. Raises
-    ``ValueError`` for an unknown ``provider`` name.
+    :class:`UnknownProviderError` for an unknown ``provider`` name.
     """
     factories = PROVIDER_FACTORIES
     if provider is not None:
         factories = tuple(f for f in PROVIDER_FACTORIES if f.name == provider)
         if not factories:
-            raise ValueError(
+            raise UnknownProviderError(
                 f"Unknown provider {provider!r}; expected one of {provider_names()}"
             )
 

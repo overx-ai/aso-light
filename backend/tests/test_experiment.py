@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError
+from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError, ASCRequestInvalidError
 from app.services.asc.experiment import (
     MAX_TREATMENTS,
     ASCExperimentService,
@@ -133,7 +133,7 @@ def test_update_experiment_sends_only_provided_attributes_to_v2():
 
 def test_update_experiment_with_no_fields_raises():
     svc, _client = _service()
-    with pytest.raises(ValueError):
+    with pytest.raises(ASCRequestInvalidError):
         run_async(svc.update_experiment("exp-1"))
 
 

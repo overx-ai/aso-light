@@ -13,6 +13,7 @@ import logging
 from fastmcp import Context
 from fastmcp.exceptions import ToolError
 
+from app.services.asc.errors import ASCRequestInvalidError
 from app.api.v1._deps import _get_asc_client_for_app
 from app.mcp.context import resolve_app, session_scope
 from app.mcp.server import mcp
@@ -140,7 +141,7 @@ async def update_cpp(
                     resource = await service.update_cpp(
                         cpp_id, name=name, visible=visible,
                     )
-                except ValueError as exc:
+                except ASCRequestInvalidError as exc:
                     raise ToolError(str(exc))
         return _to_cpp_response(resource)
 

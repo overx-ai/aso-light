@@ -50,7 +50,7 @@ from app.schemas.metadata import (
     TranslateOut,
     TranslateSuggestionItem,
 )
-from app.services.asc.errors import ASCAPIError
+from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
 from app.services.keywords.cross_localization import CROSS_LOCALIZATION_DATA
 from app.services.listing.errors import NoProposalDraftError
 from app.services.listing.service import ListingOptimizerService
@@ -310,7 +310,7 @@ async def bulk_preview(
                 values_by_locale=body.values_by_locale,
                 create_missing=body.create_missing,
             )
-        except ValueError as exc:
+        except ASCRequestInvalidError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc),
             ) from exc
@@ -345,7 +345,7 @@ async def bulk_apply(
                 values_by_locale=body.values_by_locale,
                 create_missing=body.create_missing,
             )
-        except ValueError as exc:
+        except ASCRequestInvalidError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc),
             ) from exc
