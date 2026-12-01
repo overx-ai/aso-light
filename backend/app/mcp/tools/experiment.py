@@ -20,7 +20,6 @@ from contextlib import asynccontextmanager
 from fastmcp import Context
 from fastmcp.exceptions import ToolError
 
-from app.services.asc.errors import ASCRequestInvalidError
 from app.api.v1._deps import _get_asc_client_for_app
 from app.mcp.context import resolve_app, session_scope
 from app.mcp.server import mcp
@@ -142,14 +141,11 @@ async def update_experiment(
         raise ToolError("traffic_proportion must be between 1 and 100.")
     async with _experiment_service(app_id) as (service, asc_app_id):
         await service.assert_experiment_in_app(asc_app_id, experiment_id)
-        try:
-            resource = await service.update_experiment(
-                experiment_id,
-                name=name,
-                traffic_proportion=traffic_proportion,
-            )
-        except ASCRequestInvalidError as exc:
-            raise ToolError(str(exc))
+        resource = await service.update_experiment(
+            experiment_id,
+            name=name,
+            traffic_proportion=traffic_proportion,
+        )
     return shape_experiment(resource)
 
 
@@ -251,12 +247,9 @@ async def update_treatment(
     async with _experiment_service(app_id) as (service, asc_app_id):
         await service.assert_experiment_in_app(asc_app_id, experiment_id)
         await service.assert_treatment_in_experiment(experiment_id, treatment_id)
-        try:
-            resource = await service.update_treatment(
-                treatment_id, name=name, app_icon_name=app_icon_name,
-            )
-        except ASCRequestInvalidError as exc:
-            raise ToolError(str(exc))
+        resource = await service.update_treatment(
+            treatment_id, name=name, app_icon_name=app_icon_name,
+        )
     return shape_treatment(resource)
 
 

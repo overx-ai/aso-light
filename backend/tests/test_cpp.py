@@ -14,11 +14,11 @@ from __future__ import annotations
 
 import pytest
 
-from app.services.asc.errors import ASCRequestInvalidError
 from app.services.asc.cpp import (
     ASCCustomProductPageService,
     CPPVersionNotEditableError,
 )
+from app.services.asc.errors import ASCRequestInvalidError
 from tests._async_harness import run_async
 
 

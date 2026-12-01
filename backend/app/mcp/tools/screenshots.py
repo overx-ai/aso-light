@@ -44,7 +44,11 @@ from app.schemas.screenshots import (
     decode_screenshot_payload,
 )
 from app.services.asc.asset_sync import SCREENSHOT, AssetKind, LocalizationAssetService
-from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError
+from app.services.asc.errors import (
+    ASCAPIError,
+    ASCRequestInvalidError,
+    ChildResourceNotFoundError,
+)
 from app.services.asc.screenshots import (
     ASSET_STATE_COMPLETE,
     ASSET_STATE_FAILED,
@@ -88,7 +92,7 @@ async def asc_tool_error() -> AsyncIterator[None]:
         yield
     except NotEditableError as exc:
         raise ToolError(exc.message)
-    except ChildResourceNotFoundError as exc:
+    except (ChildResourceNotFoundError, ASCRequestInvalidError) as exc:
         raise ToolError(str(exc))
     except ASCAPIError as exc:
         raise ToolError(f"ASC API error: {asc_error_detail(exc)}")

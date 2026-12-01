@@ -14,7 +14,11 @@ from __future__ import annotations
 
 import pytest
 
-from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError, ASCRequestInvalidError
+from app.services.asc.errors import (
+    ASCAPIError,
+    ASCRequestInvalidError,
+    ChildResourceNotFoundError,
+)
 from app.services.asc.experiment import (
     MAX_TREATMENTS,
     ASCExperimentService,

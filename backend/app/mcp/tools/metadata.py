@@ -401,9 +401,7 @@ async def bulk_apply(
                     values_by_locale=body.values_by_locale,
                     create_missing=body.create_missing,
                 )
-            except ASCRequestInvalidError as exc:
-                raise ToolError(str(exc))
-            except MetadataNotEditableError as exc:
+            except (ASCRequestInvalidError, MetadataNotEditableError) as exc:
                 raise ToolError(str(exc))
 
         applied = sum(1 for r in results if r.status == "applied")

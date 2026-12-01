@@ -6,13 +6,13 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from app.services.asc.errors import ASCRequestInvalidError
 from app.db.base import Base
 from app.db.session import async_session_factory, engine
 from app.models.app import App
 from app.models.credential import ASCCredential
 from app.models.metadata import AppMetadataLocalization, AppMetadataState
 from app.models.user import User
+from app.services.asc.errors import ASCRequestInvalidError
 from app.services.metadata.bulk import BulkMetadataService
 from tests._async_harness import run_async
 
