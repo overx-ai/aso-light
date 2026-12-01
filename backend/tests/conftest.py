@@ -17,17 +17,21 @@ rows with ``encrypt_value("k")`` as the .p8 placeholder. Without isolation,
 those rows accumulate in the dev DB and crash any ASC-touching code path
 (REST or MCP) that later tries to decrypt them as a private key.
 """
+
 from __future__ import annotations
 
+import atexit
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
 from cryptography.fernet import Fernet
 
-_TEST_DB_PATH = Path(tempfile.gettempdir()) / "aso_light_pytest.db"
-if _TEST_DB_PATH.exists():
-    _TEST_DB_PATH.unlink()
+# Per-process directory: a fixed name let two concurrent runs delete each other's DB (bug 036).
+_TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="aso_light_pytest_"))
+atexit.register(shutil.rmtree, _TEST_DB_DIR, ignore_errors=True)
+_TEST_DB_PATH = _TEST_DB_DIR / "test.db"
 
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_TEST_DB_PATH}"
 # Throwaway secrets for the test process. These must satisfy the production
