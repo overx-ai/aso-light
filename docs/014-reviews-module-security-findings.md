@@ -8,12 +8,11 @@ updated: 2026-12-02
 
 > **TL;DR** — A `/code` review of the Reviews module that found four defects; C1, the
 > cross-app IDOR, is fixed (bug 001) and so are C2, the uncapped AI draft (bug 002), and C3, the lost quota
-> signal (bug 003). C4 remains open as bug 004. Report
+> signal (bug 003), and C4, the cache bleed (bug 004). Report
 > only — read it before touching reviews code, then work the bug docs.
 
-> **Status:** Findings only — **no code changed.** Produced by a `/code` review pass
-> on 2026-06-16. The Reviews module fixes were intentionally paused pending a
-> decision on **C1** (see *Open question* below).
+> **Status:** Produced by a `/code` review pass on 2026-06-16. **C1–C4 are fixed** (bugs 001–004,
+> 2026-12-02); the Important (I1–I6) and Minor (M1–M5) findings below are still open.
 >
 > **Scope reviewed:** `app/api/v1/reviews.py`, `app/mcp/tools/reviews.py`,
 > `app/services/asc/reviews.py`, `app/services/reviews/serialize.py`,
@@ -109,8 +108,9 @@ a previously-translated metadata description returns the cached metadata
 translation (and vice-versa) — content bleed across features within an app.
 Combined with C1, app-B review text could be persisted under app-A's cache
 namespace.
-**Fix:** add a dedicated `"review_body"` to `FieldKind` / `FIELD_CHAR_LIMITS` and
-use it for review translations (drop the `description` reuse + `type: ignore`).
+**Fixed 2026-12-02 (bug 004):** review translations cache under `REVIEW_BODY_FIELD_KIND = "review_body"`, a
+`FieldKind` member in `app/services/metadata/translate.py`. It is deliberately **not** in `FIELD_CHAR_LIMITS`
+(that dict feeds `ALL_FIELDS`, the valid metadata fields); it takes `FALLBACK_CHAR_LIMIT` (4000).
 The `app_id` cache key is your own unique PK, so there is **no direct
 cross-tenant** read — the leak axis is the *content source*, not the app id.
 
@@ -180,10 +180,8 @@ cross-tenant** read — the leak axis is the *content source*, not the app id.
 5. **Response lifecycle (I3):** mock ASC 404 on update/delete → assert clean 404.
 6. **Cache namespace (C4):** translate a review body, then a metadata `description` with identical text → assert no collision once `field_kind="review_body"` lands.
 
-## Suggested fix order (when un-paused)
+## Suggested fix order
 
-1. **C1** once the ASC review→app linkage is confirmed (or the fallback chosen) — highest risk.
-2. **C2 + C3** (AI spend control + correct cap signal) — clear-cut, ship together.
-3. **C4** (`review_body` field_kind) — clear-cut, additive.
-4. **I1–I6**, then **M1–M5**, with the DRY `serialize.py` consolidation (I4) folded in.
-5. Add the six tests above alongside the fixes.
+1. **C1–C4** — done (bugs 001–004).
+2. **I1–I6**, then **M1–M5**, with the DRY `serialize.py` consolidation (I4) folded in.
+3. Add the remaining tests above alongside the fixes.

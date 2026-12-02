@@ -1,7 +1,7 @@
 ---
 id: 004
 title: "Reviews module: translation-cache cross-feature bleed via reused field_kind"
-status: open
+status: fixed
 severity: critical
 priority: p0
 created: 2026-08-26
@@ -13,10 +13,9 @@ files: backend/app/api/v1/reviews.py, backend/app/mcp/tools/reviews.py, backend/
 
 # BUG 004 - Reviews module: translation-cache cross-feature bleed via reused field_kind
 
-> **TL;DR** — Review translation reuses the metadata `"description"` field kind, so
-> identical text cached from an app description is returned for a review body and vice
-> versa — content bleed across features within one app. Needs its own field kind. Still
-> open.
+> **TL;DR** — Review translation reused the metadata `"description"` field kind as its cache key, so a review
+> body identical to a translated app description was served the cached description (and vice versa).
+> Review translations now cache under their own `review_body` kind. Nothing to do.
 
 ## Symptom
 

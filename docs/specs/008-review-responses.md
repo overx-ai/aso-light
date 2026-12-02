@@ -3,7 +3,7 @@ id: 008
 title: "Review responses — read, AI-suggest, translate, post"
 status: done
 created: 2026-05-06
-updated: 2026-08-26
+updated: 2026-12-02
 tasks: []
 ---
 
@@ -149,7 +149,7 @@ T1–T7 were already implemented prior to this spec being closed out (found duri
 - [x] ASC Customer Reviews list with territory/rating filters, paginated via cursor — `test_reviews.py::test_list_reviews_*` (params + clamping); `has_response` is filtered in-memory in the route (ASC has no such filter) — verified by code inspection of `list_reviews()` in `api/v1/reviews.py`
 - [x] View a single review's full text + existing response — `test_reviews.py::test_serialize_review_resolves_included_response`, `test_get_review_hits_expected_path_with_include`
 - [x] AI-drafted reply via Claude Haiku 4.5, review-locale-aware, tone hint, never auto-posts — verified by code inspection of `draft_reply()` (no ASC write call in its body) + `/draft` route (only returns `DraftOut`, no `create_response` call); tone/theme prompt construction covered by `tests/services/test_review_reply_templates.py::test_prompt_includes_selected_theme_template`. Anthropic-SDK call itself is untested — no convention anywhere in this repo mocks `AsyncAnthropic` (same boundary as `AnthropicTranslator._complete`)
-- [x] Translate review body to operator's locale via `translate_with_cache` — verified by code inspection of `/translate` route (calls `translate_with_cache` with `field_kind="description"`); same-locale short-circuit (no API call, `cached=True`) verified by code inspection
+- [x] Translate review body to operator's locale via `translate_with_cache` — verified by code inspection of `/translate` route (calls `translate_with_cache` with `field_kind=REVIEW_BODY_FIELD_KIND`, its own cache kind since bug 004); same-locale short-circuit (no API call, `cached=True`) verified by code inspection
 - [x] Create / update / delete a `customerReviewResponse` against ASC — `test_reviews.py::test_create_response_posts_expected_json_api_body`, `test_update_response_patches_expected_json_api_body`, `test_delete_response_issues_expected_delete`
 - [x] Reply char-limit 5970 enforced — `test_reviews.py::test_reply_in_accepts_max_length`, `test_reply_in_rejects_over_max_length`, `test_response_body_max_len_matches_apple_documented_cap`
 - [x] No `ANTHROPIC_API_KEY` → `/draft` returns 503 — verified by code inspection of `draft_review_reply()` (`if not settings.ANTHROPIC_API_KEY: raise HTTPException(503, ...)`); no HTTP-level test exists anywhere in this repo (no `TestClient` convention), consistent with the rest of the ASC-backed routers

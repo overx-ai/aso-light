@@ -83,7 +83,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["metadata"])
 keywords_extra_router = APIRouter(tags=["keywords"])
 
-# Translator-supported field kinds (matches FieldKind Literal in translate.py).
 _TRANSLATABLE_FIELDS: frozenset[str] = frozenset(TRANSLATE_FIELD_LIMITS.keys())
 
 # Fields that live on each ``kind`` of localization row — used both to look up
