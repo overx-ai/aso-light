@@ -1,7 +1,7 @@
 ---
 id: 048
 title: "CPP routes and tools accept a cpp_id or localization_id that belongs to another app"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-02
 updated: 2026-12-02
