@@ -76,6 +76,9 @@ def next_versioned_product_id(product_id: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+ARCHIVE_SKIPPED_DETAIL = "earlier steps failed"
+
+
 def _step(name: str, status: str = "pending", **extra: Any) -> dict:
     out = {"name": name, "status": status}
     out.update(extra)
@@ -639,7 +642,12 @@ class SubscriptionCloner:
         # empty territory list replaces the existing availability,
         # taking the source off sale (existing subscribers keep access).
         archive_status = "skipped"
-        if scope.get("auto_archive", True):
+        if scope.get("auto_archive", True) and errors:
+            # The new product is incomplete, so the old one must stay on sale.
+            steps.append(_step(
+                "archive_source", "skipped", detail=ARCHIVE_SKIPPED_DETAIL,
+            ))
+        elif scope.get("auto_archive", True):
             steps.append(_step("archive_source", "running"))
             try:
                 await self.pricing.create_subscription_availability(

@@ -16,16 +16,18 @@ files: backend/app/services/asc/clone.py, backend/tests/test_clone_archive_gatin
 
 ## Symptom
 
-`SubscriptionCloner.clone` step 8 (`clone.py:641-663`) runs whenever `scope.auto_archive` is true. The price step can end `partial` (`:397-446`). Reproduce with a fake pricing service whose price creation fails for one territory: `create_subscription_availability(..., available_alpha3_codes=[])` is still called.
+`SubscriptionCloner.clone` step 8 ran whenever `scope.auto_archive` was true. An earlier step could fail (availability, localizations, prices, intro offers, screenshot) and `create_subscription_availability(..., available_alpha3_codes=[])` was still posted for the source, taking the old product off sale while the new one was incomplete.
 
 ## Root cause
 
-The archive step is gated only on the flag, never on the accumulated `errors` list. The IAP cloner has the same shape.
+The archive step was gated only on the flag, never on the accumulated `errors` list.
 
 ## Fix
 
-In both cloners: when `errors` is non-empty, do not archive; record the step as `skipped` with detail `earlier steps failed` and return `archive_status="skipped"`. No default changes here (the REST/UI default of `auto_archive=True` versus MCP `False` is an owner decision).
+`backend/app/services/asc/clone.py`: with `auto_archive` on and `errors` non-empty, step 8 records `archive_source` as `skipped` with detail `earlier steps failed` (`ARCHIVE_SKIPPED_DETAIL`) and makes no Apple call; `archive_status` stays `skipped`, which `_swap_warnings` already reports as an incomplete archive. A retry that completes cleanly archives as before.
+
+`IAPCloner` is unchanged: Apple has no IAP-archive API, so its step makes no call and always reports `skipped`. Defaults are unchanged (`auto_archive` REST/UI `True` vs MCP `False` is an owner decision).
 
 ## Regression test
 
-`backend/tests/test_clone_archive_gating.py`: a clone with one failed price territory does not call the availability create and reports `archive_status == "skipped"`; a clean clone still archives.
+`backend/tests/test_clone_archive_gating.py`: a clone whose availability step fails posts no empty-territory availability for the source and reports `archive_status == "skipped"`; a clean clone still archives.
