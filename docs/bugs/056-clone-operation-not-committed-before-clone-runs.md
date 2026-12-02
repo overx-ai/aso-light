@@ -1,13 +1,13 @@
 ---
 id: 056
 title: "A clone that crashes mid-run leaves no CloneOperation row"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-02
 updated: 2026-12-02
 source: review 2026-12-02
 repo: aso-light
-files: backend/app/api/v1/clone.py, backend/app/mcp/tools/swap.py, backend/tests/test_clone_operation_committed_first.py
+files: backend/app/api/v1/clone.py, backend/app/mcp/tools/swap.py, backend/tests/test_clone_operation_committed_first.py, frontend/src/types/index.ts
 ---
 
 # BUG 056 - A clone that crashes mid-run leaves no CloneOperation row
