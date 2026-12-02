@@ -54,6 +54,7 @@ FieldKind = Literal[
     "whats_new",
     "keyword_variants",
     "listing_proposals",
+    "review_body",
 ]
 
 # Not an ASC field: one search term in, TRANSLATION_VARIANTS native candidates out,
@@ -68,10 +69,12 @@ VARIANT_SEPARATOR: Final[str] = "\n"
 # array of LISTING_PROPOSALS {name, subtitle, keywords} sets out. Same cache and cap.
 PROPOSALS_FIELD_KIND: Final = "listing_proposals"
 LISTING_PROPOSALS: Final[int] = 3
+# Not an ASC field: its own kind keeps a review's cache entries apart from the
+# app description's, which share the app, locales and (for identical text) hash.
+REVIEW_BODY_FIELD_KIND: Final = "review_body"
 _LIST_MARKER = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s*")
 
-# Applied to a field kind with no documented Apple limit (defensive; every
-# member of ``FieldKind`` is in FIELD_CHAR_LIMITS today).
+# Applied to a field kind with no documented Apple limit (the non-ASC kinds).
 FALLBACK_CHAR_LIMIT: Final[int] = 4000
 
 DEFAULT_MODEL = "claude-haiku-4-5-20251001"
@@ -407,11 +410,9 @@ def _build_system_prompt(
     """
     if field_kind == PROPOSALS_FIELD_KIND:
         return _proposals_prompt(target_locale)
+    subject = "a customer review" if field_kind == REVIEW_BODY_FIELD_KIND else "App Store metadata"
     lines = [
-        (
-            f"You are a localization expert translating App Store metadata "
-            f"to {target_locale}."
-        ),
+        f"You are a localization expert translating {subject} to {target_locale}.",
         f"Field type: {field_kind}. Hard character limit: {char_limit}.",
         ("Output ONLY the translated text — no quotes, explanations, or commentary."),
     ]

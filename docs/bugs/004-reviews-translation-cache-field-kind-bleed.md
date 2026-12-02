@@ -8,7 +8,7 @@ created: 2026-08-26
 updated: 2026-12-02
 source: audit
 repo: aso-light
-files: backend/app/api/v1/reviews.py, backend/app/mcp/tools/reviews.py, backend/app/models/metadata.py, backend/app/services/metadata/translate.py
+files: backend/app/api/v1/reviews.py, backend/app/mcp/tools/reviews.py, backend/app/services/metadata/translate.py, backend/tests/test_reviews_translate_field_kind.py
 ---
 
 # BUG 004 - Reviews module: translation-cache cross-feature bleed via reused field_kind
@@ -44,11 +44,19 @@ one (`"description"`) with a `# type: ignore` rather than extending the `FieldKi
 
 ## Fix
 
-Add a dedicated `"review_body"` entry to `FieldKind` / `FIELD_CHAR_LIMITS` in `app/models/metadata.py`
-(and wherever `FIELD_CHAR_LIMITS` is otherwise declared), and use it for review translations in both
-`app/api/v1/reviews.py` and `app/mcp/tools/reviews.py` — drop the `field_kind="description"` reuse and the
-`# type: ignore`. {filled in during implementation}
+Review translation has its own kind, `REVIEW_BODY_FIELD_KIND = "review_body"` (a `FieldKind` member in
+`app/services/metadata/translate.py`), used by `app/api/v1/reviews.py` and `app/mcp/tools/reviews.py`; the
+`# type: ignore` is gone. The system prompt says "a customer review" instead of "App Store metadata" for it.
+
+Not as first suggested: `review_body` is **not** in `FIELD_CHAR_LIMITS` — that dict feeds `ALL_FIELDS`, so it
+would have become a valid metadata field for validation and bulk edits. It takes `FALLBACK_CHAR_LIMIT` (4000)
+like the other non-ASC kinds. `app/models/metadata.py` is untouched: `field_kind` is a free `String(32)`.
+
+Review translations cached before the fix sit under `description` and are not reused — one re-translation
+(one billed call) per review. No migration.
 
 ## Regression test
 
-{the test that fails before the fix and passes after — this IS the TDD step, filled in during implementation}
+`backend/tests/test_reviews_translate_field_kind.py` — REST and MCP: with a cached `description` translation
+of the exact review body for the same app and locales, translating the review calls the provider and returns
+its text. Before the fix both returned the cached description.

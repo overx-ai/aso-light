@@ -28,6 +28,7 @@ from app.schemas.review import (
 from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError
 from app.services.asc.reviews import RESPONSE_BODY_MAX_LEN, ASCReviewService
 from app.services.metadata.translate import (
+    REVIEW_BODY_FIELD_KIND,
     TranslationQuotaExceededError,
     build_translator,
     translate_with_cache,
@@ -359,8 +360,7 @@ async def translate_review(
                 text=review.body,
                 source_locale=source_locale,
                 target_locale=target_locale,
-                # Long-form free text — share the 4000-char description bucket.
-                field_kind="description",  # type: ignore[arg-type]
+                field_kind=REVIEW_BODY_FIELD_KIND,
             )
         except TranslationQuotaExceededError as exc:
             raise ToolError(str(exc)) from exc
