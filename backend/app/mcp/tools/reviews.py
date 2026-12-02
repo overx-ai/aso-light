@@ -362,6 +362,8 @@ async def translate_review(
                 # Long-form free text — share the 4000-char description bucket.
                 field_kind="description",  # type: ignore[arg-type]
             )
+        except TranslationQuotaExceededError as exc:
+            raise ToolError(str(exc)) from exc
         except Exception as exc:  # noqa: BLE001
             logger.warning(
                 "Anthropic translate failed for app %s review %s: %s",

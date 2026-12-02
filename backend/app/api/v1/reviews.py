@@ -374,6 +374,11 @@ async def translate_review(
             # Treat as long-form free text. Reuses the 4000-char limit bucket.
             field_kind="description",  # type: ignore[arg-type]
         )
+    except TranslationQuotaExceededError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from exc
     except Exception as exc:  # noqa: BLE001 — anthropic SDK raises diverse types
         await session.rollback()
         logger.warning(

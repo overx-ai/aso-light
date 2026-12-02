@@ -33,15 +33,36 @@ Full analysis: `docs/014-reviews-module-security-findings.md` (finding C3).
 
 ## Root cause
 
-The reviews translate handler's exception handling was never updated to match the specific-exception-first
-pattern already established in `metadata.py` — it falls straight to the broad `except Exception` fallback.
+`translate_with_cache` (`app/services/metadata/translate.py`) raises `TranslationQuotaExceededError` from
+its cap pre-check, before any provider is called. Both reviews callers —
+`app/api/v1/reviews.py::translate_review` and `app/mcp/tools/reviews.py::translate_review`
+(`reviews_translate`) — wrapped that call in a single `except Exception` written for provider failures,
+so the quota error took the same branch: logged as "Anthropic translate failed" and answered with
+502 / `ToolError` "AI translation service unavailable". The cap message never left the log. The metadata
+path catches the quota error by type first; the reviews path never got that clause.
 
 ## Fix
 
-In both `app/api/v1/reviews.py` and `app/mcp/tools/reviews.py`, catch `TranslationQuotaExceededError → 429`
-and `TranslatorUnavailableError → 502` (imported from `app.services.metadata.translate`) **before** the
-broad fallback — same order as `metadata.py:652-661`. {filled in during implementation}
+Both handlers catch `TranslationQuotaExceededError` ahead of the broad fallback, mapped the same way as
+the draft path (bug 002) and the metadata path:
+
+- `app/api/v1/reviews.py`: HTTP 429, `detail` = the quota message
+  ("App N has used 500 AI calls in the last 30 days (cap: 500)").
+- `app/mcp/tools/reviews.py`: `ToolError` carrying the same message.
+
+The broad fallback is unchanged and still required: a single-provider translator raises raw SDK errors,
+and the fallback is what keeps their text out of the response. It also still answers
+`TranslatorUnavailableError` with 502 / "AI translation service unavailable", so no separate clause was
+added for it — its body would have been a copy of the fallback's. That mapping is pinned by a test.
 
 ## Regression test
 
-{the test that fails before the fix and passes after — this IS the TDD step, filled in during implementation}
+`backend/tests/test_reviews_translate_quota.py`:
+
+- `test_rest_translate_at_cap_is_429_with_the_cap_message` — 500 usage rows in the window, then a
+  translate. Before the fix it failed with `assert 502 == 429`.
+- `test_mcp_translate_at_cap_is_tool_error_with_the_cap_message` — same through `reviews_translate`.
+  Before the fix it failed with `assert 'cap: 500' in 'AI translation service unavailable'`.
+- `test_rest_translate_provider_failure_is_502_with_a_fixed_detail` and the MCP twin, each run with a
+  `TranslatorUnavailableError` and with an unexpected `RuntimeError` — guards, green before and after:
+  a provider failure is still 502 / `ToolError` with the fixed text and no exception text.
