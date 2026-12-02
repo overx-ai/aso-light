@@ -1,10 +1,9 @@
 """Swap an old ASC productId for a new one across RevenueCat.
 
-Strategy chosen by the user (see plan doc): keep entitlements/offerings
-intact, swap the underlying product attachments. Existing subscribers
-keep their entitlement, the mobile app's offering identifiers don't
-change, and the only thing that flips is which store_identifier the
-package/entitlement points at.
+Entitlements gain the new product and keep the old one: subscribers go on
+billing on the old productId for months and must keep their access. Packages
+are re-pointed, so new purchases get the new product while the mobile app's
+offering and package identifiers stay the same.
 """
 
 from __future__ import annotations
@@ -55,7 +54,6 @@ class RevenueCatProductSwap:
             "create_new_product": {"status": "pending"},
             "attach_to_entitlements": {"status": "pending", "completed": 0, "total": 0},
             "attach_to_packages": {"status": "pending", "completed": 0, "total": 0},
-            "detach_old_from_entitlements": {"status": "pending", "completed": 0, "total": 0},
             "detach_old_from_packages": {"status": "pending", "completed": 0, "total": 0},
             "archive_old_product": {"status": "pending"},
         }
@@ -143,7 +141,8 @@ class RevenueCatProductSwap:
         for off in offerings:
             try:
                 packages = await self.client.list_packages(off["id"])
-            except RevenueCatAPIError:
+            except RevenueCatAPIError as exc:
+                errors.append(f"list_packages[{off['id']}]: {exc}")
                 continue
             for pkg in packages:
                 for prod in (pkg.get("products") or []):
@@ -178,12 +177,14 @@ class RevenueCatProductSwap:
         steps["attach_to_packages"].update(
             total=len(attached_packages), status="running",
         )
+        repointed_packages: list[tuple[str, str]] = []
         for off_id, pkg_id in attached_packages:
             try:
                 await self.client.attach_products_to_package(
                     off_id, pkg_id, [new_product_id],
                 )
                 steps["attach_to_packages"]["completed"] += 1
+                repointed_packages.append((off_id, pkg_id))
             except RevenueCatAPIError as exc:
                 errors.append(
                     f"attach_to_packages[{off_id}/{pkg_id}]: {exc}"
@@ -195,31 +196,11 @@ class RevenueCatProductSwap:
             else "partial"
         )
 
-        # 6. Detach old product
-        steps["detach_old_from_entitlements"].update(
-            total=len(attached_entitlement_ids), status="running",
-        )
-        for ent_id in attached_entitlement_ids:
-            try:
-                await self.client.detach_products_from_entitlement(
-                    ent_id, [old_product_id],
-                )
-                steps["detach_old_from_entitlements"]["completed"] += 1
-            except RevenueCatAPIError as exc:
-                errors.append(
-                    f"detach_old_from_entitlements[{ent_id}]: {exc}"
-                )
-        steps["detach_old_from_entitlements"]["status"] = (
-            "done"
-            if steps["detach_old_from_entitlements"]["completed"]
-            == steps["detach_old_from_entitlements"]["total"]
-            else "partial"
-        )
-
+        # 6. Detach the old product, only from packages that now carry the new one
         steps["detach_old_from_packages"].update(
-            total=len(attached_packages), status="running",
+            total=len(repointed_packages), status="running",
         )
-        for off_id, pkg_id in attached_packages:
+        for off_id, pkg_id in repointed_packages:
             try:
                 await self.client.detach_products_from_package(
                     off_id, pkg_id, [old_product_id],
@@ -237,15 +218,20 @@ class RevenueCatProductSwap:
         )
 
         # 7. Archive old product
-        steps["archive_old_product"]["status"] = "running"
-        try:
-            await self.client.archive_product(old_product_id)
+        if errors:
             steps["archive_old_product"].update(
-                status="done", detail=f"archived product_id={old_product_id}",
+                status="skipped", detail="earlier steps failed",
             )
-        except RevenueCatAPIError as exc:
-            errors.append(f"archive_old_product: {exc}")
-            steps["archive_old_product"].update(status="failed", detail=str(exc))
+        else:
+            steps["archive_old_product"]["status"] = "running"
+            try:
+                await self.client.archive_product(old_product_id)
+                steps["archive_old_product"].update(
+                    status="done", detail=f"archived product_id={old_product_id}",
+                )
+            except RevenueCatAPIError as exc:
+                errors.append(f"archive_old_product: {exc}")
+                steps["archive_old_product"].update(status="failed", detail=str(exc))
 
         return {
             "steps": steps,

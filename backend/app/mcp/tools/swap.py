@@ -199,8 +199,9 @@ async def swap_subscription_product(
     Creates a new subscription in the same SubscriptionGroup with
     ``new_product_id``, copies localizations + price schedule + intro offers
     + review screenshot, archives the old subscription (if ``auto_archive``),
-    then re-points RevenueCat entitlements + offering packages to the new
-    productId (if ``swap_revenuecat`` and RC is configured).
+    then adds the new productId to RevenueCat entitlements (the old one stays
+    attached) and re-points offering packages to it (if ``swap_revenuecat`` and
+    RC is configured).
 
     Returns a SwapResponse including an iOS-side checklist tailored to the
     actual outcome.

@@ -63,10 +63,13 @@ After a successful swap (`status == "done"`):
 - If RevenueCat was configured (`swap_revenuecat=true` and an RC credential
   exists on the app):
   - Every entitlement that referenced the old `productId` now references the
-    new one.
+    new one **as well** — the old product is never detached from an entitlement,
+    because subscribers keep billing on it.
   - Every offering package that referenced the old `productId` now references
-    the new one. **Offering identifiers and package identifiers are unchanged.**
-  - The old RC product is archived.
+    the new one instead. **Offering identifiers and package identifiers are unchanged.**
+    A package whose attach failed keeps the old product.
+  - The old RC product is archived, but only when every earlier RC step succeeded;
+    otherwise `archive_old_product` reports `skipped`.
 
 There is no manual ASC step required — except the existing convention that
 **submission for review is not automated** and remains a manual step in the
@@ -214,7 +217,7 @@ group-level invariants continue to work without any iOS or backend change:
      the source. (The MCP `swap.*` tool's response `asc_steps` field shows
      each step's status.)
 2. **RevenueCat dashboard** (if RC is wired)
-   - Every entitlement that referenced the old product references the new one.
+   - Every entitlement that referenced the old product references both products.
    - Every offering package points at the new product.
    - The old product is archived in RC.
    - The MCP tool's `revenuecat_steps` field confirms each of these.
