@@ -1,7 +1,7 @@
 ---
 id: 060
-title: "Seven REST/MCP modules still answer an ASC failure with Apple's raw message"
-status: open
+title: "CPP, experiment and credential-test routes answer an ASC failure with Apple's raw message"
+status: fixed
 priority: p2
 created: 2026-12-02
 updated: 2026-12-02
@@ -10,9 +10,9 @@ repo: aso-light
 files: backend/app/api/v1/cpp.py, backend/app/api/v1/credentials.py, backend/app/api/v1/experiment.py, backend/tests/test_asc_error_detail_everywhere.py
 ---
 
-# BUG 060 - Seven modules still answer an ASC failure with Apple's raw message
+# BUG 060 - Three routes answered an ASC failure with Apple's raw message
 
-> **TL;DR** — Eleven catch sites build `f"ASC API error: {exc.message}"` instead of `asc_http_exception(exc)` / `asc_error_detail(exc)`: a revoked key shows Apple's auth text with no "re-upload your .p8" hint, and a network failure is a 502, not a 504. No logout risk — none forwards Apple's 401.
+> **TL;DR** — The CPP, experiment and credential-test REST routes built `f"ASC API error: {exc.message}"` by hand (three sites, not the eleven first reported). They now use `asc_http_exception` / `asc_error_detail`, so a revoked key gets the "re-upload your .p8" hint and a network failure is a 504; a guard test fails on any new hand-built site. Nothing to do.
 
 ## Symptom
 
