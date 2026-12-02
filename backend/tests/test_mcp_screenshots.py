@@ -205,6 +205,14 @@ class FakeASC:
                 ]
             }
 
+        if parts[0] == "apps" and parts[-1] == "appCustomProductPages":
+            return {
+                "data": [
+                    {"type": "appCustomProductPages", "id": cpp_id}
+                    for cpp_id in self.cpp_versions
+                ]
+            }
+
         if parts[0] == "appCustomProductPages" and parts[-1] == (
             "appCustomProductPageVersions"
         ):
@@ -1279,6 +1287,7 @@ def test_cpp_upload_is_bounded_and_validates_the_display_type(monkeypatch):
         tool = await _tool("cpp_upload_screenshot")
         await tool.fn(
             app_id=7,
+            cpp_id="cpp-1",
             localization_id="cpp-loc",
             display_type="APP_IPHONE_67",
             file_base64=base64.b64encode(b"x" * (MAX_SCREENSHOT_BYTES + 1)).decode(),
@@ -1289,6 +1298,7 @@ def test_cpp_upload_is_bounded_and_validates_the_display_type(monkeypatch):
         tool = await _tool("cpp_upload_screenshot")
         await tool.fn(
             app_id=7,
+            cpp_id="cpp-1",
             localization_id="cpp-loc",
             display_type="APP_IPHONE_99",
             file_base64="cG5n",
@@ -2412,6 +2422,7 @@ def test_every_cpp_write_tool_refuses_a_version_in_review(export, monkeypatch):
         },
         "cpp_ensure_localization": {"cpp_id": CPP_ID, "locale": "fr-FR"},
         "cpp_upload_screenshot": {
+            "cpp_id": CPP_ID,
             "localization_id": "cloc-en",
             "display_type": "APP_IPHONE_67",
             "file_base64": "cG5n",

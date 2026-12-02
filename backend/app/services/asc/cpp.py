@@ -25,7 +25,11 @@ from typing import TYPE_CHECKING
 
 from app.schemas.cpp import CPPKeywordRow
 from app.services.asc import screenshots as shots
-from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
+from app.services.asc.errors import (
+    ASCAPIError,
+    ASCRequestInvalidError,
+    ChildResourceNotFoundError,
+)
 
 if TYPE_CHECKING:
     from app.services.asc.client import ASCClient
@@ -205,6 +209,22 @@ class ASCCustomProductPageService:
             params={"fields[appCustomProductPages]": "name,visible"},
         )
         return response.get("data", {})
+
+    # One ASC key reaches every app of its Apple team, so owning the app
+    # proves nothing about a page or localization id passed next to it.
+
+    async def assert_cpp_in_app(self, asc_app_id: str, cpp_id: str) -> None:
+        if cpp_id not in {page["id"] for page in await self.list_cpps(asc_app_id)}:
+            raise ChildResourceNotFoundError("Custom Product Page not found for this app")
+
+    async def assert_localization_in_cpp(self, cpp_id: str, localization_id: str) -> None:
+        for version in await self.list_versions(cpp_id):
+            localizations = await self.list_localizations(version["id"])
+            if any(item["id"] == localization_id for item in localizations):
+                return
+        raise ChildResourceNotFoundError(
+            "Localization not found for this Custom Product Page"
+        )
 
     # ------------------------------------------------------------------
     # Custom Product Pages — write

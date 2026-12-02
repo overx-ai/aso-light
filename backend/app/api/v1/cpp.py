@@ -44,7 +44,7 @@ from app.services.asc.cpp import (
     ASCCustomProductPageService,
     CPPVersionNotEditableError,
 )
-from app.services.asc.errors import ASCAPIError
+from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["cpp"])
@@ -56,10 +56,15 @@ async def _asc_502() -> AsyncIterator[None]:
 
     Keeps raw Apple/Python errors out of API responses: every CPP route
     funnels its ASC call through this so the failure surfaces as a single
-    ``502 Bad Gateway`` with Apple's message, never a traceback.
+    ``502 Bad Gateway`` with Apple's message, never a traceback. A page id
+    that is not the app's (``ChildResourceNotFoundError``) is a 404.
     """
     try:
         yield
+    except ChildResourceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc),
+        ) from exc
     except ASCAPIError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -106,6 +111,7 @@ async def get_cpp(
     async with await _get_asc_client_for_app(app, session) as client:
         service = ASCCustomProductPageService(client)
         async with _asc_502():
+            await service.assert_cpp_in_app(app.asc_app_id, cpp_id)
             resource = await service.get_cpp(cpp_id)
     return _to_cpp_response(resource)
 

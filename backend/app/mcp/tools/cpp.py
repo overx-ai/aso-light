@@ -98,6 +98,7 @@ async def get_cpp(app_id: int, cpp_id: str) -> CPPResponse:
         async with await _get_asc_client_for_app(app, session) as client:
             service = ASCCustomProductPageService(client)
             async with asc_tool_error():
+                await service.assert_cpp_in_app(app.asc_app_id, cpp_id)
                 resource = await service.get_cpp(cpp_id)
         return _to_cpp_response(resource)
 
@@ -136,6 +137,7 @@ async def update_cpp(
         async with await _get_asc_client_for_app(app, session) as client:
             service = ASCCustomProductPageService(client)
             async with asc_tool_error():
+                await service.assert_cpp_in_app(app.asc_app_id, cpp_id)
                 resource = await service.update_cpp(
                     cpp_id, name=name, visible=visible,
                 )
@@ -150,6 +152,7 @@ async def delete_cpp(app_id: int, cpp_id: str) -> dict[str, bool]:
         async with await _get_asc_client_for_app(app, session) as client:
             service = ASCCustomProductPageService(client)
             async with asc_tool_error():
+                await service.assert_cpp_in_app(app.asc_app_id, cpp_id)
                 await service.delete_cpp(cpp_id)
         return {"deleted": True}
 
@@ -186,6 +189,7 @@ async def ensure_cpp_localization(
         async with await _get_asc_client_for_app(app, session) as client:
             service = ASCCustomProductPageService(client)
             async with asc_tool_error():
+                await service.assert_cpp_in_app(app.asc_app_id, cpp_id)
                 version_id = await service.get_editable_version_id(cpp_id)
                 localization_id = await service.find_or_create_localization_id(
                     version_id, locale,
@@ -242,6 +246,7 @@ async def get_cpp_keywords(app_id: int, cpp_id: str, locale: str) -> CPPKeywords
         async with await _get_asc_client_for_app(app, session) as client:
             service = ASCCustomProductPageService(client)
             async with asc_tool_error():
+                await service.assert_cpp_in_app(app.asc_app_id, cpp_id)
                 try:
                     localization_id = await _editable_localization_id(
                         service, cpp_id, locale
@@ -288,6 +293,7 @@ async def set_cpp_keywords(
         async with await _get_asc_client_for_app(app, session) as client:
             service = ASCCustomProductPageService(client)
             async with asc_tool_error():
+                await service.assert_cpp_in_app(app.asc_app_id, cpp_id)
                 localization_id = await _editable_localization_id(service, cpp_id, locale)
                 current = await service.list_search_keyword_ids(localization_id)
                 offered = await service.list_app_keyword_ids(app.asc_app_id, locale)
@@ -319,20 +325,29 @@ async def set_cpp_keywords(
 # ==================================================================
 
 
+async def _assert_cpp_localization(
+    service: ASCCustomProductPageService, app: App, cpp_id: str, localization_id: str
+) -> None:
+    await service.assert_cpp_in_app(app.asc_app_id, cpp_id)
+    await service.assert_localization_in_cpp(cpp_id, localization_id)
+
+
 @mcp.tool(name="cpp_list_screenshots")
 async def list_cpp_screenshots(
-    app_id: int, localization_id: str,
+    app_id: int, cpp_id: str, localization_id: str,
 ) -> ScreenshotSetListResponse:
     """List the screenshot sets (+ assets) for a CPP localization.
 
-    ``localization_id`` is an ``appCustomProductPageLocalizations`` id —
-    obtained by walking a CPP's versions then localizations.
+    ``localization_id`` is an ``appCustomProductPageLocalizations`` id of the
+    page ``cpp_id`` (``cpp_ensure_localization`` returns it); one that belongs
+    to another page is refused.
     """
     async with session_scope() as session:
         app = await resolve_app(app_id, session)
         async with await _get_asc_client_for_app(app, session) as client:
             service = ASCCustomProductPageService(client)
             async with asc_tool_error():
+                await _assert_cpp_localization(service, app, cpp_id, localization_id)
                 sets = await service.get_cpp_screenshots(localization_id)
         return ScreenshotSetListResponse(
             items=[
@@ -351,6 +366,7 @@ async def list_cpp_screenshots(
 @mcp.tool(name="cpp_upload_screenshot")
 async def upload_cpp_screenshot(
     app_id: int,
+    cpp_id: str,
     localization_id: str,
     display_type: str,
     file_base64: str,
@@ -365,8 +381,10 @@ async def upload_cpp_screenshot(
 
     Args:
         app_id: The local app id.
-        localization_id: An ``appCustomProductPageLocalizations`` id (walk
-            a CPP's versions then localizations to obtain it).
+        cpp_id: The Custom Product Page the localization belongs to.
+        localization_id: An ``appCustomProductPageLocalizations`` id of that
+            page (``cpp_ensure_localization`` returns it); one that belongs
+            to another page is refused.
         display_type: Apple's ``screenshotDisplayType`` (e.g.
             ``APP_IPHONE_67``) identifying the device family.
         file_base64: The screenshot bytes, base64-encoded.
@@ -387,6 +405,7 @@ async def upload_cpp_screenshot(
         async with await _get_asc_client_for_app(app, session) as client:
             service = ASCCustomProductPageService(client)
             async with asc_tool_error():
+                await _assert_cpp_localization(service, app, cpp_id, localization_id)
                 await service.assert_localization_editable(localization_id)
                 resource = await service.upload_screenshot_to_cpp(
                     localization_id,
@@ -416,6 +435,7 @@ def cpp_target(
     async def bind(client: ASCClient, app: App) -> SyncTarget:
         service = service_type(client)
         main = ASCVersionScreenshotService(client)
+        await service.cpp.assert_cpp_in_app(app.asc_app_id, cpp_id)
         version = await service.cpp.get_editable_version(cpp_id)
         return SyncTarget(
             service=service,
@@ -510,6 +530,7 @@ async def delete_cpp_screenshots(
         async with await _get_asc_client_for_app(app, session) as client:
             service = CPPScreenshotService(client)
             async with asc_tool_error():
+                await service.cpp.assert_cpp_in_app(app.asc_app_id, cpp_id)
                 localization_id = await _editable_localization_id(
                     service.cpp, cpp_id, locale
                 )

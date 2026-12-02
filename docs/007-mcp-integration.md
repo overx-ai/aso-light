@@ -336,9 +336,16 @@ code. It is consent-gated.
 `WAITING_FOR_REVIEW` and `IN_REVIEW` are refused, and nothing falls back to another
 version. The error names every state found. This holds for `cpp_ensure_localization`,
 `cpp_upload_screenshot`, `cpp_screenshots_sync` and `cpp_screenshots_delete`.
-`cpp_upload_screenshot` has only a localization id, so it reads that localization's
-version with `?include=appCustomProductPageVersion`. A version that is not returned
-counts as not editable.
+`cpp_upload_screenshot` reads its localization's version with
+`?include=appCustomProductPageVersion`. A version that is not returned counts as not
+editable.
+
+**A CPP id is checked against the app.** Every `cpp_*` tool that takes a `cpp_id` first
+lists the app's pages and refuses an id that is not among them ("Custom Product Page not
+found for this app"), before any call names the page: one ASC key reaches every app of
+its Apple team. `cpp_list_screenshots` and `cpp_upload_screenshot` take
+`(app_id, cpp_id, localization_id, …)` and also refuse a localization that is not on one
+of that page's versions ([bug 048](bugs/048-cpp-ids-not-checked-against-the-app.md)).
 
 **Ship a studio variant export as a PPO treatment's screenshots**
 

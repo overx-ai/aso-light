@@ -26,6 +26,9 @@ async def test_malformed_apple_body_is_not_reported_as_a_bad_request(monkeypatch
         def __init__(self, client) -> None:
             pass
 
+        async def assert_cpp_in_app(self, *args) -> None:
+            return None
+
         async def update_cpp(self, *args, **kwargs):
             raise json.JSONDecodeError("Expecting value", "", 0)
 

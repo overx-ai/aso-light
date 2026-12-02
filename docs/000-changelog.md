@@ -12,6 +12,10 @@ updated: 2026-09-30
 
 ## [Unreleased]
 
+### Fixed — a CPP id is checked against the app (2026-12-02)
+- `GET /apps/{id}/cpps/{cpp_id}` and every `cpp_*` MCP tool passed `cpp_id` to Apple unchecked, so app A's id plus a page of app B (same Apple team) read, edited or deleted B's page ([bug 048](bugs/048-cpp-ids-not-checked-against-the-app.md), [docs/007](007-mcp-integration.md)). The page must now be in the app's own list: REST 404, MCP `ToolError`, before any call names it.
+- **Breaking for MCP callers:** `cpp_list_screenshots` and `cpp_upload_screenshot` now require `cpp_id` next to `localization_id`, and refuse a localization of another page.
+
 ### Fixed — directory sync folders are configured per user (2026-11-29)
 - Every directory-sync tool (screenshots and previews, main listing, CPP and PPO treatment) read one server-wide `SCREENSHOT_SYNC_ROOTS`, so any registered user could upload the host's files ([bug 028](bugs/028-dir-sync-reads-server-filesystem.md), [docs/007](007-mcp-integration.md)).
 - `SCREENSHOT_SYNC_ROOTS` is now a JSON object mapping a user's email to their folders, default `{}`. An unlisted user cannot sync, and a refusal never names any folder.

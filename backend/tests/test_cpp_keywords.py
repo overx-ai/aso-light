@@ -36,6 +36,7 @@ def _client(
     current: list[str], offered: list[str], state: str = "PREPARE_FOR_SUBMISSION"
 ) -> _KeywordASC:
     client = _KeywordASC({
+        ("GET", "/apps/asc-777/appCustomProductPages"): {"data": [{"id": CPP_ID}]},
         ("GET", f"/appCustomProductPages/{CPP_ID}/appCustomProductPageVersions"): {
             "data": [{"id": "cver-1", "attributes": {"state": state}}],
         },
