@@ -12,8 +12,8 @@ from sqlalchemy import func, select
 from app.api.v1 import pricing as pricing_routes
 from app.db.session import async_session_factory
 from app.models.iap import IAPPrice
-from app.services.asc.errors import ASCAPIError
-from app.services.asc.pricing import ASCPricingService
+from app.services.asc.errors import ASCAPIError, asc_error_detail
+from app.services.asc.pricing import IAP_PRICE_POINT_MISSING_DETAIL, ASCPricingService
 from app.services.pricing.safety import UNKNOWN_CURRENT_PRICE_REASON, safety_skip_item
 from tests._async_harness import run_async
 from tests.test_iap_lifecycle import _RecordingClient
@@ -64,8 +64,10 @@ async def test_price_point_missing_from_the_ladder_raises():
     other = {"data": [{"id": "another-price-point", "attributes": {"customerPrice": "9.99"}}]}
     svc = ASCPricingService(_ScheduleClient((200, other)))  # type: ignore[arg-type]
 
-    with pytest.raises(ASCAPIError):
+    with pytest.raises(ASCAPIError) as err:
         await svc.get_iap_price_schedule("IAP_1")
+    assert err.value.status_code == 502
+    assert asc_error_detail(err.value) == IAP_PRICE_POINT_MISSING_DETAIL.format(territory="USA")
 
 
 def test_failed_sync_stores_no_price(monkeypatch):

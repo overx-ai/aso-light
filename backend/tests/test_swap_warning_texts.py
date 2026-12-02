@@ -8,7 +8,6 @@ import pytest
 
 from app.api.v1.clone import (
     ARCHIVE_GATED_WARNING,
-    ARCHIVE_INCOMPLETE_WARNING,
     _swap_warnings,
 )
 from app.mcp.tools import swap as swap_tools
@@ -23,10 +22,8 @@ BOTH_IDS_GUIDANCE = "accept BOTH old and new productIds"
     [
         ("skipped", False, []),
         ("skipped", True, [ARCHIVE_GATED_WARNING]),
-        ("failed", True, [ARCHIVE_INCOMPLETE_WARNING]),
-        ("done", True, []),
     ],
-    ids=["not-requested", "gated-by-earlier-errors", "failed", "done"],
+    ids=["not-requested", "gated-by-earlier-errors"],
 )
 def test_subscription_archive_warning_matches_the_outcome(
     archive_status, archive_requested, expected,

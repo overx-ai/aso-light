@@ -1,7 +1,7 @@
 ---
 id: 043
 title: "A failed Apple call during an IAP price read is stored as a 0.00 price and switches the safety band off"
-status: open
+status: fixed
 priority: p0
 created: 2026-12-02
 updated: 2026-12-02
@@ -12,7 +12,7 @@ files: backend/app/services/asc/pricing.py, backend/app/services/pricing/safety.
 
 # BUG 043 - A failed Apple call during an IAP price read is stored as a 0.00 price and switches the safety band off
 
-> **TL;DR** — `get_iap_price_schedule` breaks out of its price-point loop on any 4xx/5xx and still appends the row with `customer_price = 0.0`; `safety_skip_item` treats `current_price <= 0` as "no check". One 429 during a sync lets the next apply move those territories by any amount.
+> **TL;DR** — A failed or missing price-point read during an IAP price sync was stored as 0.00, and a 0.00 current price switched the ±50% safety band off. The sync now fails loudly and stores nothing, and apply skips a non-positive current price with `current price unknown — sync first`. Nothing to do.
 
 ## Symptom
 

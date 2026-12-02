@@ -1,7 +1,7 @@
 ---
 id: 065
 title: "Swap warnings say the old product is archived when it was left on sale"
-status: open
+status: fixed
 priority: p3
 created: 2026-12-02
 updated: 2026-12-02
@@ -12,7 +12,7 @@ files: backend/app/api/v1/clone.py, backend/app/mcp/tools/swap.py, backend/tests
 
 # BUG 065 - Swap warnings say the old product is archived when it was left on sale
 
-> **TL;DR** — `TRANSITION_NOTE` always says "The old productId is archived", and `ARCHIVE_INCOMPLETE_WARNING` says "verify the old product is off sale" even on a clean run with `auto_archive=False` or after the archive was deliberately skipped. Make both texts depend on `archive_status` and on whether the archive was requested.
+> **TL;DR** — Swap warnings claimed the old product was archived, or told the user to verify it was off sale, when no archive was requested or it was gated by failed steps. Warnings and the MCP transition note now follow the real archive outcome. Nothing to do.
 
 ## Symptom
 
