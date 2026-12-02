@@ -1,10 +1,10 @@
 ---
 id: 010
 title: "experiment_submit_for_review and experiment_stop PATCH `state`, which Apple refuses"
-status: open
+status: fixed
 severity: high
 created: 2026-10-02
-updated: 2026-10-02
+updated: 2026-12-02
 source: manual
 repo: aso-light
 release: 1.6.0

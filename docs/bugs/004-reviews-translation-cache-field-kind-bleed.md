@@ -3,8 +3,9 @@ id: 004
 title: "Reviews module: translation-cache cross-feature bleed via reused field_kind"
 status: open
 severity: critical
+priority: p0
 created: 2026-08-26
-updated: 2026-08-26
+updated: 2026-12-02
 source: audit
 repo: aso-light
 files: backend/app/api/v1/reviews.py, backend/app/mcp/tools/reviews.py, backend/app/models/metadata.py, backend/app/services/metadata/translate.py

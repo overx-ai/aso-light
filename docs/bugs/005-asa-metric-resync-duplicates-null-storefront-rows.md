@@ -3,8 +3,9 @@ id: 005
 title: "ASA sync: every re-sync duplicates metric rows, because a NULL storefront never conflicts"
 status: open
 severity: high
+priority: p1
 created: 2026-09-29
-updated: 2026-09-29
+updated: 2026-12-02
 source: tick
 repo: aso-light
 files: backend/app/services/asa/sync.py, backend/app/models/asa.py, backend/alembic/versions/

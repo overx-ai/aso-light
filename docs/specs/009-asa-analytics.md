@@ -1,18 +1,18 @@
 ---
 id: 009
 title: "Keyword visibility tracker (Search Ads-style competitor intel)"
-status: draft
+status: done
 created: 2026-05-06
 tasks: []
-updated: 2026-05-06
+updated: 2026-12-02
 ---
 
 
 # 009 - Keyword Visibility Tracker
 
-> **TL;DR** — Draft. A keyword-visibility tracker shaped like aso.dev's ASA intel but
-> powered by organic SERP data, because the public iTunes API exposes no paid
-> placements. Not built. Doc 011 covers the real ASA pipeline that was built instead.
+> **TL;DR** — Done. The keyword-visibility tracker shipped: watches, poller, anomalies and
+> share of voice from organic SERP data (`app/services/visibility/`, 8 REST routes, 8
+> `visibility_*` MCP tools, `VisibilityPage.tsx`). Nothing to do.
 
 ## Problem
 

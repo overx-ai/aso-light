@@ -3,8 +3,9 @@ id: 002
 title: "Reviews module: AI draft path bypasses the 500-call/month cap"
 status: open
 severity: critical
+priority: p0
 created: 2026-08-26
-updated: 2026-08-26
+updated: 2026-12-02
 source: audit
 repo: aso-light
 files: backend/app/api/v1/reviews.py, backend/app/mcp/tools/reviews.py, backend/app/services/reviews/draft.py, backend/app/services/metadata/translate.py

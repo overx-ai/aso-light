@@ -1,10 +1,10 @@
 ---
 id: 021
 title: "App idea digest: daily niche scan, Telegram, Studio cards, MCP"
-status: in-progress
+status: done
 priority: p1
 created: 2026-11-24
-updated: 2026-11-24
+updated: 2026-12-02
 repo: aso-light
 release:
 story:
