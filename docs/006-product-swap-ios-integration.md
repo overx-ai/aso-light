@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-05-09
-updated: 2026-11-29
+updated: 2026-12-02
 ---
 
 # 006 — Product Swap & iOS Integration
@@ -43,6 +43,14 @@ The clone subsystem (`POST /apps/{app_id}/subscriptions/{sub_id}/clone` with
 MCP tool) does all four steps in a single operation. `swap_revenuecat` defaults
 to `false` on the REST body and the MCP tools alike: RevenueCat is rewired only
 when the caller asks for it.
+
+The archive runs only after a complete clone. If any earlier step failed
+(availability, localizations, prices, intro offers, review screenshot), the
+`archive_source` step is `skipped` with detail `earlier steps failed`, the
+operation is `partial`, and the old product stays on sale. Fix the cause and
+call `clone_retry_operation`; a retry that completes archives the source. A
+source whose prices were never synced locally fails the price step with a
+"sync its prices and retry" detail rather than cloning unpriced.
 
 The **subscription group is preserved** by the swap — that's the key invariant
 the iOS-side guidance below depends on. Group identity is what RevenueCat's

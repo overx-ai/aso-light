@@ -77,6 +77,11 @@ def next_versioned_product_id(product_id: str) -> str:
 
 
 ARCHIVE_SKIPPED_DETAIL = "earlier steps failed"
+PRICES_UNSYNCED_DETAIL = (
+    "the source has prices at Apple but none are cached locally - "
+    "sync its prices and retry"
+)
+SCREENSHOT_NOT_COPIED_DETAIL = "source screenshot could not be downloaded"
 
 
 def _step(name: str, status: str = "pending", **extra: Any) -> dict:
@@ -165,6 +170,27 @@ class SubscriptionCloner:
         self.session = session
         self.app_id = app_id
         self.app_asc_id = app_asc_id
+
+    async def _has_territories(self, asc_subscription_id: str) -> bool:
+        try:
+            return bool(
+                await self.pricing.list_subscription_availability(
+                    asc_subscription_id,
+                )
+            )
+        except ASCAPIError:
+            return False
+
+    async def _unsynced_prices_detail(self, source: Subscription) -> str | None:
+        # Prices are copied from the local cache, which is filled only by an
+        # explicit sync: an empty cache proves nothing until Apple agrees.
+        try:
+            apple_prices = await self.pricing.get_subscription_prices(
+                source.asc_subscription_id,
+            )
+        except ASCAPIError as exc:
+            return asc_error_detail(exc)
+        return PRICES_UNSYNCED_DETAIL if apple_prices else None
 
     async def clone(
         self,
@@ -304,8 +330,12 @@ class SubscriptionCloner:
                         detail="source had no territories",
                     )
             except ASCAPIError as exc:
-                # availability already exists is OK on re-run
-                if exc.status_code == 409:
+                # A 409 is "already exists" on a re-run only if the target
+                # really holds territories; Apple also answers 409 to a
+                # rejected territory list, which leaves it on sale nowhere.
+                if exc.status_code == 409 and await self._has_territories(
+                    new_asc_id,
+                ):
                     steps[-1] = _step(
                         "availability", "skipped",
                         detail="already exists (idempotent)",
@@ -447,6 +477,13 @@ class SubscriptionCloner:
                 if steps[-1]["completed"] == steps[-1]["total"]
                 else "partial"
             )
+            if not source_rows:
+                unsynced_detail = await self._unsynced_prices_detail(source)
+                if unsynced_detail:
+                    steps[-1] = _step(
+                        "prices", "failed", detail=unsynced_detail,
+                    )
+                    errors.append(f"prices: {unsynced_detail}")
 
         # Step 6: intro offers
         # Same price-point remap as Step 5. Source startDate is often
@@ -596,8 +633,11 @@ class SubscriptionCloner:
                     file_bytes = await _download_screenshot_asset(src_shot)
                     if file_bytes is None:
                         steps[-1] = _step(
-                            "screenshot", "skipped",
-                            detail="no downloadable URL on source",
+                            "screenshot", "failed",
+                            detail=SCREENSHOT_NOT_COPIED_DETAIL,
+                        )
+                        errors.append(
+                            f"screenshot: {SCREENSHOT_NOT_COPIED_DETAIL}"
                         )
                     else:
                         # Always derive a clean filename from the new

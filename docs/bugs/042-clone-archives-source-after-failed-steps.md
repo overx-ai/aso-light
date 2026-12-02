@@ -1,7 +1,7 @@
 ---
 id: 042
 title: "Subscription/IAP clone takes the source off sale even when earlier steps failed"
-status: open
+status: fixed
 priority: p0
 created: 2026-12-02
 updated: 2026-12-02
@@ -12,7 +12,7 @@ files: backend/app/services/asc/clone.py, backend/tests/test_clone_archive_gatin
 
 # BUG 042 - Subscription/IAP clone takes the source off sale even when earlier steps failed
 
-> **TL;DR** — With `auto_archive` on, the cloner posts an empty-territory availability for the source without looking at `errors`, so a clone that failed to price territories still removes the old product from sale while the new one is unapproved. Skip the archive whenever an earlier step failed.
+> **TL;DR** — With `auto_archive` on, the subscription cloner took the source off sale even after an earlier step had failed. It now skips the archive whenever `errors` is non-empty, and three silent incompletes (availability 409 on a target with no territories, unsynced price cache, undownloadable screenshot) count as failures. Nothing to do.
 
 ## Symptom
 
@@ -20,14 +20,21 @@ files: backend/app/services/asc/clone.py, backend/tests/test_clone_archive_gatin
 
 ## Root cause
 
-The archive step was gated only on the flag, never on the accumulated `errors` list.
+The archive step was gated only on the flag, never on the accumulated `errors` list. Three paths also left a step incomplete without recording an error at all.
 
 ## Fix
 
-`backend/app/services/asc/clone.py`: with `auto_archive` on and `errors` non-empty, step 8 records `archive_source` as `skipped` with detail `earlier steps failed` (`ARCHIVE_SKIPPED_DETAIL`) and makes no Apple call; `archive_status` stays `skipped`, which `_swap_warnings` already reports as an incomplete archive. A retry that completes cleanly archives as before.
+`backend/app/services/asc/clone.py`:
 
-`IAPCloner` is unchanged: Apple has no IAP-archive API, so its step makes no call and always reports `skipped`. Defaults are unchanged (`auto_archive` REST/UI `True` vs MCP `False` is an owner decision).
+- With `auto_archive` on and `errors` non-empty, step 8 records `archive_source` as `skipped` with detail `earlier steps failed` (`ARCHIVE_SKIPPED_DETAIL`) and makes no Apple call. `archive_status` stays `skipped`, which `_swap_warnings` already reports. A retry that completes cleanly archives as before.
+- Availability: a 409 on the target counts as "already exists" only if the target really holds territories (`_has_territories`); otherwise the step fails.
+- Prices: an empty local price cache is checked against Apple (`_unsynced_prices_detail`). If Apple holds prices, or the check fails, the step fails with `PRICES_UNSYNCED_DETAIL` (sync and retry). A never-priced source clones as before.
+- Screenshot: a source screenshot that cannot be downloaded is `failed` (`SCREENSHOT_NOT_COPIED_DETAIL`), not `skipped`.
+
+`IAPCloner` is unchanged: Apple has no IAP-archive API, so its step makes no call and always reports `skipped`. Defaults are unchanged.
+
+Left open: a partly synced or stale price cache still clones as `done` (bug 066); the RevenueCat swap still runs after ASC errors (bug 064); warning texts (bug 065).
 
 ## Regression test
 
-`backend/tests/test_clone_archive_gating.py`: a clone whose availability step fails posts no empty-territory availability for the source and reports `archive_status == "skipped"`; a clean clone still archives.
+`backend/tests/test_clone_archive_gating.py`: a failed availability step, a 409 on a target without territories, an unsynced price cache and an undownloadable screenshot each leave the source on sale with `archive_status == "skipped"`; a clean clone still archives.
