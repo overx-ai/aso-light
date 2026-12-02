@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-06-16
-updated: 2026-10-17
+updated: 2026-12-02
 ---
 
 # 013 — Custom Product Pages + Visual Old-vs-New Screenshot Compare
@@ -125,7 +125,8 @@ and `placements`.
 ## Phase C — Visual compositor + compare tool
 - Add **Pillow** to `backend/pyproject.toml`.
 - `backend/app/services/visual/compare.py` — fetch default-page screenshots (old) + a CPP's screenshots (new) for a locale/device, download the image assets, and composite a 2-row BEFORE/AFTER montage (per-image labels + titles). Return PNG bytes.
-- MCP tool `screenshots.compare(app_id, cpp_id, locale, device)` → returns a FastMCP `Image` (composited PNG) so agents can view it.
+- MCP tool `screenshots_compare(app_id, cpp_id, locale, device)` → returns a FastMCP `Image` (composited PNG) so agents can view it.
+- Both refuse a `cpp_id` that is not in the app's own page list (REST 404, MCP `ToolError`; one extra ASC GET per montage) — [bug 057](bugs/057-compare-montage-reads-a-cpp-id-unchecked.md).
 - REST `GET /api/v1/apps/{app_id}/screenshots/compare?cpp_id=&locale=&device=` → PNG, for the web UI.
 
 ## Phase D — React Compare page + CPP management UI
