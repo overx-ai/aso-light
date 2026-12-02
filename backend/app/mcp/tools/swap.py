@@ -88,9 +88,11 @@ def _ios_checklist(
         ]
     elif rc_connected and not rc_swap_ok:
         items += [
-            "RevenueCat swap reported errors — fix RC linkage manually before "
-            "any iOS work. Re-attach the new productId to the entitlements + "
-            "offering packages that previously held the old productId.",
+            "RevenueCat swap reported errors — fix RC linkage before any iOS "
+            "work: retry the operation (clone_retry_operation), or attach the "
+            "new productId to the entitlements + offering packages that hold "
+            "the old productId. Do NOT detach the old productId from an "
+            "entitlement — existing subscribers still bill on it.",
             f"Once RC is reconciled, follow Path 1 / Path 2 guidance in {IOS_DOC_PATH}.",
         ]
     else:
@@ -280,8 +282,9 @@ async def swap_iap(
 ) -> SwapResponse:
     """Swap an IAP's productId end-to-end (ASC + RevenueCat).
 
-    Same shape as ``swap.subscription_product`` but for non-renewing /
-    consumable / non-consumable IAPs.
+    Same shape as ``swap_subscription_product`` but for non-renewing /
+    consumable / non-consumable IAPs. Apple has no IAP-archive API, so the old
+    IAP stays live whatever ``auto_archive`` says.
     """
     async with session_scope() as session:
         user_id = get_user_id()

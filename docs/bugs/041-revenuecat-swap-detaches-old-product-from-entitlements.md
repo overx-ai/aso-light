@@ -1,7 +1,7 @@
 ---
 id: 041
 title: "RevenueCat swap detaches the old product from every entitlement"
-status: open
+status: fixed
 priority: p0
 created: 2026-12-02
 updated: 2026-12-02
@@ -12,7 +12,7 @@ files: backend/app/services/revenuecat/swap.py, backend/app/mcp/consent.py, back
 
 # BUG 041 - RevenueCat swap detaches the old product from every entitlement
 
-> **TL;DR** — `RevenueCatProductSwap.swap` detaches the old product from all entitlements and archives it, even when attaching the new one failed. Subscribers still billing on the old productId lose the entitlement. Keep the old product attached to entitlements; detach it only from packages whose attach succeeded.
+> **TL;DR** — `RevenueCatProductSwap.swap` detached the old product from every entitlement and archived it, even when attaching the new one failed, so subscribers billing on the old productId lost access. The swap now keeps the old product on entitlements, detaches it only from packages that carry the new one, and never archives it in RevenueCat. Nothing to do.
 
 ## Symptom
 
@@ -29,18 +29,23 @@ Step 6 loops over `attached_entitlement_ids` unconditionally; nothing ties a det
 - The detach-from-entitlements step is gone (and so is `detach_old_from_entitlements` in `revenuecat_steps`):
   the new product is added to each entitlement, the old one stays.
 - The old product is detached only from packages whose attach succeeded (`repointed_packages`).
-- `archive_old_product` runs only when no earlier step recorded an error; otherwise it reports
-  `skipped` / `earlier steps failed`.
-- A failed `list_packages` for an offering is now recorded as an error instead of being swallowed, so an
-  offering that could not be inspected also blocks the archive.
+- `archive_old_product` no longer calls RevenueCat; it always reports `skipped` with
+  "left active: existing subscribers still bill on it; archive it by hand once none remain".
+  Whether RevenueCat keeps granting an entitlement for an archived product could not be verified,
+  and the old product is what maps renewals to the entitlement.
+- A holder that already carries the new product is not attached again, so a retry after a partial run
+  does not depend on RevenueCat accepting a repeated attach (step totals count only what is still missing).
+- A failed `list_packages` for an offering is now recorded as an error instead of being swallowed.
 
-Module docstring, the `swap_subscription_product` consent text and tool description, and docs/006 say the same.
+Module docstring, both swap consent texts (`swap_iap` no longer claims an Apple-side archive), the tool
+descriptions, the failed-RC checklist line and docs/006 + 007 say the same.
 
-Not verified against RevenueCat: whether it accepts archiving a product that is still attached to an
-entitlement. If it refuses, the step reports `failed` and the operation ends `partial`.
+Out of scope, filed as bug 062: the RevenueCat client's package-attach request body and its
+expanded-`products` response shape do not match RevenueCat's v2 API.
 
 ## Regression test
 
 `backend/tests/test_revenuecat_swap.py`, fake client: (1) the happy path never calls
-`detach_products_from_entitlement`, re-points both packages and archives; (2) a failed package attach
-leaves the old product on that package and skips the archive.
+`detach_products_from_entitlement` or `archive_product` and re-points both packages; (2) a failed package
+attach leaves the old product on that package; (3) a retry after a failed package detach finishes with
+that one detach, against a fake that rejects a repeated attach.

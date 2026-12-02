@@ -35,8 +35,8 @@ a product is created. The only path to change either is:
    from the old to the new product.
 3. Archive the old product so new acquisitions stop while existing
    subscribers keep billing.
-4. Re-point any RevenueCat entitlements + offering packages from the old
-   `productId` to the new one.
+4. Add the new `productId` to the RevenueCat entitlements that hold the old
+   one, and re-point offering packages from the old `productId` to the new one.
 
 The clone subsystem (`POST /apps/{app_id}/subscriptions/{sub_id}/clone` with
 `auto_archive=true`, `swap_revenuecat=true`, or the `swap_subscription_product`
@@ -68,8 +68,11 @@ After a successful swap (`status == "done"`):
   - Every offering package that referenced the old `productId` now references
     the new one instead. **Offering identifiers and package identifiers are unchanged.**
     A package whose attach failed keeps the old product.
-  - The old RC product is archived, but only when every earlier RC step succeeded;
-    otherwise `archive_old_product` reports `skipped`.
+  - The old RC product is left active: it is what maps existing subscribers'
+    renewals to their entitlement. `archive_old_product` always reports `skipped`;
+    archive it by hand (`revenuecat_archive_product`) once nobody bills on it.
+  - A retry skips holders that already carry the new product, so
+    `attach_to_entitlements` / `attach_to_packages` can report `0/0 done`.
 
 There is no manual ASC step required — except the existing convention that
 **submission for review is not automated** and remains a manual step in the
@@ -214,12 +217,12 @@ group-level invariants continue to work without any iOS or backend change:
    - New product is `READY_FOR_REVIEW` (or `APPROVED` once submitted).
    - Old product is `DEVELOPER_REMOVED_FROM_SALE` / archived.
    - Localizations, price schedule, and intro offers on the new product match
-     the source. (The MCP `swap.*` tool's response `asc_steps` field shows
+     the source. (The MCP `swap_*` tool's response `asc_steps` field shows
      each step's status.)
 2. **RevenueCat dashboard** (if RC is wired)
    - Every entitlement that referenced the old product references both products.
    - Every offering package points at the new product.
-   - The old product is archived in RC.
+   - The old product is still active in RC and attached to no package.
    - The MCP tool's `revenuecat_steps` field confirms each of these.
 3. **Sandbox**
    - A fresh sandbox tester can buy through the offering / new productId.
@@ -276,15 +279,15 @@ across the swap.
 Once `auto_archive=true` has run, the old product is archived. ASC supports
 un-archiving but it's disruptive (and the new product is now live). Prefer
 **rolling forward**: swap again to a third `productId` if the second one was
-wrong. The MCP tool `swap.suggest_new_product_id` produces the next versioned
+wrong. The MCP tool `swap_suggest_new_product_id` produces the next versioned
 id (`x.v2 → x.v3`).
 
 If RC step failed (`revenuecat_steps` shows errors) but ASC step succeeded:
-fix RC manually in the dashboard (re-attach the new productId to the
-entitlements + packages that previously held the old one, archive the old
-RC product). The clone operation row supports retry via
-`POST /apps/{app_id}/clone-operations/{op_id}/retry` — both ASC and RC
-steps are idempotent.
+retry the operation (`POST /apps/{app_id}/clone-operations/{op_id}/retry` or
+the `clone_retry_operation` tool) — it only finishes what is missing. To fix it
+by hand instead, attach the new productId to the entitlements + packages that
+hold the old one, then detach the old one **from the packages only**. Never
+detach the old productId from an entitlement: existing subscribers bill on it.
 
 ---
 

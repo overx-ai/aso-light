@@ -45,6 +45,11 @@ _TTL_SECONDS = 300.0
 _MAX_PENDING = 512
 
 
+_SWAP_REVENUECAT_IMPACT = (
+    "can add the new product to RevenueCat entitlements (the old one stays "
+    "attached) and re-point offering packages to it"
+)
+
 # Tool -> what it destroys, in the caller's words. Membership in this mapping IS
 # the gate: a destructive tool absent from here is ungated, which is what
 # ``test_consent.py::test_destructive_tools_are_registered`` exists to catch.
@@ -89,13 +94,13 @@ DESTRUCTIVE: dict[str, str] = {
     ),
     "swap_subscription_product": (
         "Swaps a live subscription product; archives the old one at Apple "
-        "(not reversible) and can add the new product to RevenueCat "
-        "entitlements and re-point offering packages. Directly "
+        f"(not reversible) and {_SWAP_REVENUECAT_IMPACT}. Directly "
         "revenue-affecting."
     ),
     "swap_iap": (
-        "Swaps a live in-app purchase; archives the old one at Apple (not "
-        "reversible) and can re-point RevenueCat. Directly revenue-affecting."
+        "Swaps a live in-app purchase; creates the new one at Apple (its "
+        "productId can never be reused; the old IAP stays live) and "
+        f"{_SWAP_REVENUECAT_IMPACT}. Directly revenue-affecting."
     ),
     "pricing_apply_subscription_prices": (
         "Writes new subscription prices to live products across every "

@@ -513,8 +513,8 @@ which user, PAT, credentials, and app rows the current MCP session can see.
 Wait or raise the cap by editing the `MetadataTranslationCache` row.
 
 **Swap tool succeeded but RC steps failed.** The ASC side is done; only RC
-re-pointing is missing. Fix RC manually (or re-run via
-`pricing` tools / RC dashboard), then iOS can proceed per the response's
+linkage is missing. Retry with `clone_retry_operation` (or fix RC by hand —
+never detach the old productId from an entitlement), then iOS can proceed per the response's
 `ios_checklist`. See [006](006-product-swap-ios-integration.md) §8.
 
 
