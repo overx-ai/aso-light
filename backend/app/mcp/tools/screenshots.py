@@ -921,6 +921,8 @@ async def compare_screenshots(
                     locale,
                     display_type,
                 )
+            except ChildResourceNotFoundError as exc:
+                raise ToolError(str(exc))
             except ASCAPIError as exc:
                 raise ToolError(f"ASC API error: {asc_error_detail(exc)}")
             except Exception:

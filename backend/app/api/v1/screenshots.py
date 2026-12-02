@@ -18,12 +18,16 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1._deps import _get_asc_client_for_app, _get_verified_app
+from app.api.v1._deps import (
+    _get_asc_client_for_app,
+    _get_verified_app,
+    asc_http_exception,
+)
 from app.core.security import get_current_user
 from app.db.session import get_session
 from app.schemas.cpp import is_valid_display_type
 from app.services.asc.cpp import ASCCustomProductPageService
-from app.services.asc.errors import ASCAPIError
+from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError
 from app.services.visual.compare import build_comparison
 
 logger = logging.getLogger(__name__)
@@ -69,11 +73,12 @@ async def compare_screenshots(
                 locale,
                 display_type,
             )
-        except ASCAPIError as exc:
+        except ChildResourceNotFoundError as exc:
             raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"ASC API error: {exc.message}",
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc),
             ) from exc
+        except ASCAPIError as exc:
+            raise asc_http_exception(exc)
         except Exception:
             logger.exception(
                 "compare montage build failed for app=%s cpp=%s", app_id, cpp_id

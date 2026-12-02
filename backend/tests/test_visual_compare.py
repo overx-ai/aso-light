@@ -62,6 +62,9 @@ def _patch_service(monkeypatch, *, default_shots, cpp_shots):
     """
     Service = compare_mod.ASCCustomProductPageService
 
+    async def fake_assert_cpp_in_app(self, asc_app_id, cpp_id):
+        return None
+
     async def fake_default_loc(self, asc_app_id, locale):
         return "vloc-1"
 
@@ -77,6 +80,7 @@ def _patch_service(monkeypatch, *, default_shots, cpp_shots):
     async def fake_get_cpp(self, cpp_id):
         return {"id": cpp_id, "attributes": {"name": "Variant A"}}
 
+    monkeypatch.setattr(Service, "assert_cpp_in_app", fake_assert_cpp_in_app)
     monkeypatch.setattr(
         Service, "get_default_version_localization_id", fake_default_loc
     )

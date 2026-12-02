@@ -148,6 +148,7 @@ async def build_comparison(
         aligned by index; missing cells render as grey placeholders.
     """
     service = ASCCustomProductPageService(asc_client)
+    await service.assert_cpp_in_app(asc_app_id, cpp_id)
 
     # Resolve the DEFAULT (live) page screenshots for the locale.
     default_shots: list[dict] = []
