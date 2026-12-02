@@ -184,7 +184,11 @@ async def test_credential(
 
     from app.services.asc.client import ASCClient
     from app.services.asc.apps import ASCAppsService
-    from app.services.asc.errors import ASCAPIError, CredentialDecryptError
+    from app.services.asc.errors import (
+        ASCAPIError,
+        CredentialDecryptError,
+        asc_error_detail,
+    )
 
     try:
         async with ASCClient.from_credential(credential) as client:
@@ -207,7 +211,7 @@ async def test_credential(
         logger.warning("ASC API error testing credential id=%s: %s", credential_id, exc.message)
         return CredentialTestResponse(
             success=False,
-            message=f"ASC API error: {exc.message}",
+            message=asc_error_detail(exc),
         )
     except Exception:
         logger.exception("Failed to test credential id=%s", credential_id)

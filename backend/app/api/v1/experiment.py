@@ -29,7 +29,11 @@ from fastapi import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1._deps import _get_asc_client_for_app, _get_verified_app
+from app.api.v1._deps import (
+    _get_asc_client_for_app,
+    _get_verified_app,
+    asc_http_exception,
+)
 from app.api.v1.cpp import _read_upload_payload
 from app.core.security import get_current_user
 from app.db.session import get_session
@@ -78,8 +82,8 @@ async def _experiment_service(
     The ``asc_app_id`` is handed back alongside the service because every route
     needs it (to scope the ASC call or its IDOR membership assert).
 
-    An ``ASCAPIError`` raised in the ``async with`` body surfaces as a
-    ``502 Bad Gateway`` with Apple's message, a ``NotEditableError`` (such as
+    An ``ASCAPIError`` raised in the ``async with`` body surfaces through
+    ``asc_http_exception``, a ``NotEditableError`` (such as
     an open review submission holding other items) as a ``409 Conflict``, and
     a child-membership violation (``ChildResourceNotFoundError`` from the IDOR
     guards) as a ``404 Not Found`` — never a traceback. The client is closed on exit either way.
@@ -98,10 +102,7 @@ async def _experiment_service(
                 status_code=status.HTTP_409_CONFLICT, detail=exc.message,
             ) from exc
         except ASCAPIError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"ASC API error: {exc.message}",
-            ) from exc
+            raise asc_http_exception(exc) from exc
 
 
 # ==================================================================

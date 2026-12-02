@@ -28,7 +28,11 @@ from fastapi import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1._deps import _get_asc_client_for_app, _get_verified_app
+from app.api.v1._deps import (
+    _get_asc_client_for_app,
+    _get_verified_app,
+    asc_http_exception,
+)
 from app.core.security import get_current_user
 from app.db.session import get_session
 from app.schemas.cpp import (
@@ -52,11 +56,11 @@ router = APIRouter(tags=["cpp"])
 
 @asynccontextmanager
 async def _asc_502() -> AsyncIterator[None]:
-    """Translate an ``ASCAPIError`` raised within the block into a 502.
+    """Translate an ``ASCAPIError`` raised within the block via ``asc_http_exception``.
 
     Keeps raw Apple/Python errors out of API responses: every CPP route
-    funnels its ASC call through this so the failure surfaces as a single
-    ``502 Bad Gateway`` with Apple's message, never a traceback. A page id
+    funnels its ASC call through this so the failure surfaces with the shared
+    status and text, never a traceback. A page id
     that is not the app's (``ChildResourceNotFoundError``) is a 404.
     """
     try:
@@ -66,10 +70,7 @@ async def _asc_502() -> AsyncIterator[None]:
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc),
         ) from exc
     except ASCAPIError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"ASC API error: {exc.message}",
-        ) from exc
+        raise asc_http_exception(exc) from exc
 
 
 def _to_cpp_response(resource: dict) -> CPPResponse:
