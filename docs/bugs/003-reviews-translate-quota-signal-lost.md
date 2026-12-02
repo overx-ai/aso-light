@@ -1,7 +1,7 @@
 ---
 id: 003
 title: "Reviews module: translate swallows the quota signal into a generic 502"
-status: open
+status: fixed
 severity: critical
 priority: p0
 created: 2026-08-26
@@ -13,9 +13,9 @@ files: backend/app/api/v1/reviews.py, backend/app/mcp/tools/reviews.py
 
 # BUG 003 - Reviews module: translate swallows the quota signal into a generic 502
 
-> **TL;DR** — The reviews translate handler wraps everything in a blanket `except
-> Exception` to 502, so hitting the AI cap reports "service unavailable" instead of 429.
-> The metadata path maps it correctly; reviews should match. Still open.
+> **TL;DR** — The reviews translate handler wrapped everything in a blanket `except
+> Exception` to 502, so hitting the AI cap reported "service unavailable". Fixed: the quota
+> error is caught first — REST 429, MCP `ToolError`, both with the cap message. Nothing to do.
 
 ## Symptom
 
@@ -50,8 +50,8 @@ the draft path (bug 002) and the metadata path:
   ("App N has used 500 AI calls in the last 30 days (cap: 500)").
 - `app/mcp/tools/reviews.py`: `ToolError` carrying the same message.
 
-The broad fallback is unchanged and still required: a single-provider translator raises raw SDK errors,
-and the fallback is what keeps their text out of the response. It also still answers
+The broad fallback is unchanged and still required: it answers anything else `translate_with_cache`
+raises (e.g. a DB error) with the fixed text. It also still answers
 `TranslatorUnavailableError` with 502 / "AI translation service unavailable", so no separate clause was
 added for it — its body would have been a copy of the fallback's. That mapping is pinned by a test.
 

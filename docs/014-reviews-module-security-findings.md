@@ -7,8 +7,8 @@ updated: 2026-12-02
 # 014 — Review Responses Module: Security & Quality Findings
 
 > **TL;DR** — A `/code` review of the Reviews module that found four defects; C1, the
-> cross-app IDOR, is fixed (bug 001) and so is C2, the uncapped AI draft (bug 002). C3 and C4 remain
-> open as bugs 003-004. Report
+> cross-app IDOR, is fixed (bug 001) and so are C2, the uncapped AI draft (bug 002), and C3, the lost quota
+> signal (bug 003). C4 remains open as bug 004. Report
 > only — read it before touching reviews code, then work the bug docs.
 
 > **Status:** Findings only — **no code changed.** Produced by a `/code` review pass
@@ -96,6 +96,9 @@ is lost — the graceful-at-cap behavior is broken.
 **Fix:** catch `TranslationQuotaExceededError → 429` and `TranslatorUnavailableError
 → 502` *before* the broad fallback, in both REST and MCP (import both from
 `app.services.metadata.translate`).
+
+**Fixed 2026-12-02 (bug 003):** both translate handlers catch `TranslationQuotaExceededError` ahead of the
+fallback — REST 429, MCP `ToolError`, with the cap message.
 
 ### C4 — Translation-cache cross-feature bleed via reused `field_kind`
 **Where:** `app/api/v1/reviews.py:305` (`field_kind="description"  # type: ignore`),

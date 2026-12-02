@@ -58,6 +58,13 @@ def _asc_to_502(action: str) -> Iterator[None]:
         ) from exc
 
 
+def _quota_http_exception(exc: TranslationQuotaExceededError) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=str(exc),
+    )
+
+
 async def _assert_review_owned(
     session: AsyncSession, review_id: str, app_id: int,
 ) -> None:
@@ -291,10 +298,7 @@ async def draft_review_reply(
     try:
         await reserve_draft_call(session, app.id)
     except TranslationQuotaExceededError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=str(exc),
-        ) from exc
+        raise _quota_http_exception(exc) from exc
 
     locale = _territory_to_locale(review.territory)
     theme = body.theme or review.theme
@@ -375,10 +379,7 @@ async def translate_review(
             field_kind="description",  # type: ignore[arg-type]
         )
     except TranslationQuotaExceededError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=str(exc),
-        ) from exc
+        raise _quota_http_exception(exc) from exc
     except Exception as exc:  # noqa: BLE001 — anthropic SDK raises diverse types
         await session.rollback()
         logger.warning(
