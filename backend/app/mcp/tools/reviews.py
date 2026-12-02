@@ -28,10 +28,11 @@ from app.schemas.review import (
 from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError
 from app.services.asc.reviews import RESPONSE_BODY_MAX_LEN, ASCReviewService
 from app.services.metadata.translate import (
+    TranslationQuotaExceededError,
     build_translator,
     translate_with_cache,
 )
-from app.services.reviews.draft import draft_reply
+from app.services.reviews.draft import draft_reply, reserve_draft_call
 from app.services.reviews.ownership import (
     assert_response_belongs_to_app,
     assert_review_belongs_to_app,
@@ -277,9 +278,14 @@ async def draft_review_reply(
         raw = payload.get("data") or {}
         await record_review_app_mapping(session, app.id, raw)
 
-    review = _serialize_review(raw)
-    if not review.body:
-        raise ToolError("Review has no body to reply to.")
+        review = _serialize_review(raw)
+        if not review.body:
+            raise ToolError("Review has no body to reply to.")
+
+        try:
+            await reserve_draft_call(session, app.id)
+        except TranslationQuotaExceededError as exc:
+            raise ToolError(str(exc)) from exc
 
     locale = _territory_to_locale(review.territory)
     selected_theme = theme or review.theme

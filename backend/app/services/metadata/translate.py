@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import uuid
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
 from typing import Final, Literal
@@ -74,6 +75,8 @@ _LIST_MARKER = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s*")
 FALLBACK_CHAR_LIMIT: Final[int] = 4000
 
 DEFAULT_MODEL = "claude-haiku-4-5-20251001"
+
+MONTHLY_AI_CALL_CAP: Final[int] = 500
 
 
 class TranslationQuotaExceededError(Exception):
@@ -510,7 +513,7 @@ async def translate_with_cache(
     target_locale: str,
     field_kind: FieldKind,
     brand_allowlist: list[str] | None = None,
-    monthly_cap: int = 500,
+    monthly_cap: int = MONTHLY_AI_CALL_CAP,
 ) -> tuple[str, bool]:
     """Translate ``text`` with DB-backed cache + per-app monthly cap.
 
@@ -554,35 +557,76 @@ async def translate_with_cache(
     )
 
     # 3. Atomically re-check the cap and persist the billed row.
-    #
-    #    Concurrent translates on separate sessions could both read count==499
-    #    and both insert, overrunning the cap. We serialize the count+insert
-    #    per app:
-    #      * PostgreSQL: a transaction-scoped advisory lock keyed on app_id.
-    #        It is released when this row's transaction commits below, so the
-    #        critical section is exactly count -> insert -> commit.
-    #      * SQLite: the single-writer transaction already serializes writers;
-    #        re-checking the count immediately before insert suffices.
-    await _acquire_app_cap_lock(session, app_id)
-
-    await _assert_under_cap(session, app_id, monthly_cap)
-
-    new_row = MetadataTranslationCache(
-        app_id=app_id,
-        source_locale=source_locale,
-        target_locale=target_locale,
-        source_hash=sh,
-        field_kind=field_kind,
-        translated_text=translated,
-        model=translator.model_name[:64],
+    await _record_billed_call(
+        session,
+        MetadataTranslationCache(
+            app_id=app_id,
+            source_locale=source_locale,
+            target_locale=target_locale,
+            source_hash=sh,
+            field_kind=field_kind,
+            translated_text=translated,
+            model=translator.model_name[:64],
+        ),
+        monthly_cap,
     )
-    session.add(new_row)
-    # Commit each successful, billed translation durably as it is produced so a
-    # LATER batch item's failure cannot roll back already-billed rows (which
-    # would both under-count the cap and re-bill the same translation). The
-    # commit also releases the Postgres advisory lock acquired above.
-    await session.commit()
     return translated, False
+
+
+async def enforce_and_record_ai_call(
+    session: AsyncSession,
+    app_id: int,
+    *,
+    kind: str,
+    model: str,
+    monthly_cap: int = MONTHLY_AI_CALL_CAP,
+) -> None:
+    """Count one AI call that has no cacheable output against the app's cap.
+
+    The cap is the number of ``MetadataTranslationCache`` rows in the window, so
+    the call is recorded as a row there. A random ``source_hash`` keeps it clear
+    of the lookup's unique key, and ``kind`` must not be a ``FieldKind`` so the
+    row is never served as a translation.
+
+    Raises ``TranslationQuotaExceededError`` at the cap, recording nothing.
+    """
+    await _record_billed_call(
+        session,
+        MetadataTranslationCache(
+            app_id=app_id,
+            source_locale="",
+            target_locale="",
+            source_hash=uuid.uuid4().hex,
+            field_kind=kind,
+            translated_text="",
+            model=model[:64],
+        ),
+        monthly_cap,
+    )
+
+
+async def _record_billed_call(
+    session: AsyncSession,
+    row: MetadataTranslationCache,
+    monthly_cap: int,
+) -> None:
+    """Re-check the cap and persist ``row`` as one critical section per app.
+
+    Concurrent calls on separate sessions could both read count==499 and both
+    insert, overrunning the cap. The count+insert is serialized per app:
+      * PostgreSQL: a transaction-scoped advisory lock keyed on app_id. It is
+        released when the commit below ends the transaction, so the critical
+        section is exactly count -> insert -> commit.
+      * SQLite: the single-writer transaction already serializes writers;
+        re-checking the count immediately before insert suffices.
+    """
+    await _acquire_app_cap_lock(session, row.app_id)
+    await _assert_under_cap(session, row.app_id, monthly_cap)
+    session.add(row)
+    # Commit each billed call durably as it is produced so a LATER batch item's
+    # failure cannot roll back already-billed rows (which would both under-count
+    # the cap and re-bill the same translation).
+    await session.commit()
 
 
 async def keyword_variants(
@@ -620,7 +664,7 @@ async def _assert_under_cap(
     used = await _count_recent_translations(session, app_id)
     if used >= monthly_cap:
         raise TranslationQuotaExceededError(
-            f"App {app_id} has used {used} translations in the last "
+            f"App {app_id} has used {used} AI calls in the last "
             f"30 days (cap: {monthly_cap})",
         )
 

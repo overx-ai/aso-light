@@ -26,10 +26,11 @@ from app.schemas.review import (
 from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError
 from app.services.asc.reviews import ASCReviewService
 from app.services.metadata.translate import (
+    TranslationQuotaExceededError,
     build_translator,
     translate_with_cache,
 )
-from app.services.reviews.draft import draft_reply
+from app.services.reviews.draft import draft_reply, reserve_draft_call
 from app.services.reviews.ownership import (
     assert_response_belongs_to_app,
     assert_review_belongs_to_app,
@@ -286,6 +287,14 @@ async def draft_review_reply(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Review has no body to reply to.",
         )
+
+    try:
+        await reserve_draft_call(session, app.id)
+    except TranslationQuotaExceededError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from exc
 
     locale = _territory_to_locale(review.territory)
     theme = body.theme or review.theme

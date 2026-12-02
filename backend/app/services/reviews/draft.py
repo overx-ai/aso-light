@@ -10,9 +10,13 @@ guidelines for review replies.
 """
 from __future__ import annotations
 
+from typing import Final
+
 from anthropic import AsyncAnthropic
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.asc.reviews import RESPONSE_BODY_MAX_LEN
+from app.services.metadata.translate import enforce_and_record_ai_call
 from app.services.reviews.templates import (
     ReplyTone,
     ReviewTheme,
@@ -20,6 +24,7 @@ from app.services.reviews.templates import (
 )
 
 DEFAULT_MODEL = "claude-haiku-4-5-20251001"
+DRAFT_USAGE_KIND: Final = "review_draft"
 
 
 _TONE_GUIDANCE: dict[ReplyTone, str] = {
@@ -66,6 +71,18 @@ def _user_message(review_body: str, review_rating: int) -> str:
         f"Review (rating: {review_rating}/5):\n"
         f"{review_body.strip()}\n\n"
         "Write the reply now."
+    )
+
+
+async def reserve_draft_call(session: AsyncSession, app_id: int) -> None:
+    """Count one draft against the app's AI call cap, before the provider is called.
+
+    Reserved up front rather than recorded afterwards so concurrent drafts cannot
+    overrun the cap; a draft the provider then fails still uses one call.
+    Raises ``TranslationQuotaExceededError`` at the cap.
+    """
+    await enforce_and_record_ai_call(
+        session, app_id, kind=DRAFT_USAGE_KIND, model=f"anthropic:{DEFAULT_MODEL}",
     )
 
 

@@ -440,10 +440,10 @@ and review responses.
   the REST API uses. Look for `app.mcp.*` in dev logs.
 - **Rate limiting**: the underlying ASCClient has a 150ms min interval
   between requests + 429 backoff. The MCP server inherits this transparently.
-- **Anthropic translation cap**: `metadata_translate` is rate-limited per app
-  (500 calls / rolling 30 days, persisted in `metadata_translation_cache`).
-  The MCP tool returns the same quota-exceeded error that the REST endpoint
-  returns.
+- **AI call cap**: `metadata_translate` and `reviews_draft_reply` share one
+  per-app budget (500 calls / rolling 30 days, persisted in
+  `metadata_translation_cache`; a draft is a `review_draft` usage row). The MCP
+  tool returns the same quota-exceeded error that the REST endpoint returns.
 - **Index refresh limit**: `indices_refresh` shares the REST bucket
   (`INDEX_REFRESH_BUCKET`, 2 per user per minute) via `allow()` in
   `app/core/ratelimit.py`.
@@ -502,7 +502,7 @@ account than the one that owns the app, you'll get `App access denied`. Re-issue
 the PAT under the right account. `account_whoami` is the fastest way to confirm
 which user, PAT, credentials, and app rows the current MCP session can see.
 
-**`metadata_translate` returns quota-exceeded.** 500 calls / 30 days per app.
+**`metadata_translate` or `reviews_draft_reply` returns quota-exceeded.** 500 calls / 30 days per app, shared by both.
 Wait or raise the cap by editing the `MetadataTranslationCache` row.
 
 **Swap tool succeeded but RC steps failed.** The ASC side is done; only RC
