@@ -15,10 +15,10 @@ import app.mcp.tools.reviews as mcp_reviews
 from app.db.session import async_session_factory
 from app.models.metadata import MetadataTranslationCache
 from app.schemas.review import DraftIn, DraftOut
+from app.services.metadata.translate import MONTHLY_AI_CALL_CAP
 from tests._async_harness import run_async
 from tests.test_review_app_map import _mcp_world, _request_session, _rest_world
 
-AI_CALL_CAP = 500
 REVIEW_ID = "rev-A1"
 DRAFT_TEXT = "drafted reply"
 
@@ -87,7 +87,7 @@ def test_rest_draft_at_cap_is_429_and_never_calls_the_drafter(monkeypatch: pytes
     async def go():
         world = await _rest_world(monkeypatch)
         recorded = _record_drafter_calls(monkeypatch, rest_reviews)
-        await _seed_usage(world["app_a_id"], AI_CALL_CAP)
+        await _seed_usage(world["app_a_id"], MONTHLY_AI_CALL_CAP)
         try:
             await _rest_draft(world)
         finally:
@@ -107,13 +107,13 @@ def test_mcp_draft_at_cap_is_tool_error_and_never_calls_the_drafter(
     async def go():
         world = await _mcp_world(monkeypatch)
         recorded = _record_drafter_calls(monkeypatch, mcp_reviews)
-        await _seed_usage(world["app_a_id"], AI_CALL_CAP)
+        await _seed_usage(world["app_a_id"], MONTHLY_AI_CALL_CAP)
         try:
             await _mcp_draft(world)
         finally:
             calls.extend(recorded)
 
-    with pytest.raises(ToolError, match=str(AI_CALL_CAP)):
+    with pytest.raises(ToolError, match=str(MONTHLY_AI_CALL_CAP)):
         run_async(go())
     assert calls == []
 
@@ -124,11 +124,11 @@ def test_rest_draft_below_cap_is_counted_and_the_next_one_is_refused(
     async def go():
         world = await _rest_world(monkeypatch)
         calls = _record_drafter_calls(monkeypatch, rest_reviews)
-        await _seed_usage(world["app_a_id"], AI_CALL_CAP - 1)
+        await _seed_usage(world["app_a_id"], MONTHLY_AI_CALL_CAP - 1)
 
         draft = await _rest_draft(world)
         assert draft.suggestion == DRAFT_TEXT
-        assert await _usage_count(world["app_a_id"]) == AI_CALL_CAP
+        assert await _usage_count(world["app_a_id"]) == MONTHLY_AI_CALL_CAP
 
         with pytest.raises(HTTPException) as exc_info:
             await _rest_draft(world)
@@ -144,11 +144,11 @@ def test_mcp_draft_below_cap_is_counted_and_the_next_one_is_refused(
     async def go():
         world = await _mcp_world(monkeypatch)
         calls = _record_drafter_calls(monkeypatch, mcp_reviews)
-        await _seed_usage(world["app_a_id"], AI_CALL_CAP - 1)
+        await _seed_usage(world["app_a_id"], MONTHLY_AI_CALL_CAP - 1)
 
         draft = await _mcp_draft(world)
         assert draft.suggestion == DRAFT_TEXT
-        assert await _usage_count(world["app_a_id"]) == AI_CALL_CAP
+        assert await _usage_count(world["app_a_id"]) == MONTHLY_AI_CALL_CAP
 
         with pytest.raises(ToolError):
             await _mcp_draft(world)

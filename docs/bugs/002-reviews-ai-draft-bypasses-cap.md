@@ -1,7 +1,7 @@
 ---
 id: 002
 title: "Reviews module: AI draft path bypasses the 500-call/month cap"
-status: open
+status: fixed
 severity: critical
 priority: p0
 created: 2026-08-26

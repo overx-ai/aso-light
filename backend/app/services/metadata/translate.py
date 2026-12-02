@@ -613,12 +613,14 @@ async def _record_billed_call(
     """Re-check the cap and persist ``row`` as one critical section per app.
 
     Concurrent calls on separate sessions could both read count==499 and both
-    insert, overrunning the cap. The count+insert is serialized per app:
-      * PostgreSQL: a transaction-scoped advisory lock keyed on app_id. It is
-        released when the commit below ends the transaction, so the critical
-        section is exactly count -> insert -> commit.
-      * SQLite: the single-writer transaction already serializes writers;
-        re-checking the count immediately before insert suffices.
+    insert, overrunning the cap. On PostgreSQL the count+insert is serialized
+    per app by a transaction-scoped advisory lock keyed on app_id. It is
+    released when the commit below ends the transaction, so the critical
+    section is exactly count -> insert -> commit.
+
+    SQLite (dev) takes no lock, and its write lock starts at the INSERT, not at
+    the count: sessions that interleave between the two can each insert, so the
+    cap can be overrun there by the number of concurrent calls.
     """
     await _acquire_app_cap_lock(session, row.app_id)
     await _assert_under_cap(session, row.app_id, monthly_cap)
@@ -675,7 +677,7 @@ async def _count_recent_translations(
     *,
     window_days: int = 30,
 ) -> int:
-    """Count billed translations for ``app_id`` in the rolling window.
+    """Count billed AI calls for ``app_id`` in the rolling window.
 
     Must run inside the cap critical section (after the advisory lock) so the
     count it returns is the value the cap check + insert are serialized against.
@@ -706,11 +708,11 @@ def _app_cap_lock_key(app_id: int) -> int:
 
 
 async def _acquire_app_cap_lock(session: AsyncSession, app_id: int) -> None:
-    """Serialize the translation cap critical section across sessions.
+    """Serialize the AI call cap critical section across sessions.
 
     PostgreSQL only — takes a transaction-scoped advisory lock that releases on
-    the next commit/rollback. On SQLite (and any other dialect) this is a no-op
-    because the single-writer transaction already serializes concurrent writers.
+    the next commit/rollback. On SQLite (and any other dialect) this is a no-op,
+    so the cap is not race-free there (see ``_record_billed_call``).
     """
     bind = session.bind
     dialect = bind.dialect.name if bind is not None else "sqlite"

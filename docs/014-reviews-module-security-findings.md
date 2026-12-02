@@ -1,13 +1,14 @@
 ---
 status: current
 created: 2026-06-16
-updated: 2026-06-16
+updated: 2026-12-02
 ---
 
 # 014 — Review Responses Module: Security & Quality Findings
 
 > **TL;DR** — A `/code` review of the Reviews module that found four defects; C1, the
-> cross-app IDOR, is fixed (bug 001). C2, C3 and C4 remain open as bugs 002-004. Report
+> cross-app IDOR, is fixed (bug 001) and so is C2, the uncapped AI draft (bug 002). C3 and C4 remain
+> open as bugs 003-004. Report
 > only — read it before touching reviews code, then work the bug docs.
 
 > **Status:** Findings only — **no code changed.** Produced by a `/code` review pass
@@ -70,6 +71,9 @@ isn't leaked.
 > app's reviews and check membership (more expensive, paginated).
 
 ### C2 — AI draft path bypasses the 500-call/month cap entirely
+**Fixed 2026-12-02 (bug 002):** a draft now reserves one call from the shared 500-call budget before the
+provider runs; over the cap → 429 / `ToolError`. The text below describes the code as reviewed.
+
 **Where:** `app/api/v1/reviews.py:234-242`, `app/mcp/tools/reviews.py:236-244`.
 `draft_review_reply` calls `draft_reply(...)` directly — it never goes through
 `translate_with_cache`, so there is **no cap check, no counter, nothing recorded
