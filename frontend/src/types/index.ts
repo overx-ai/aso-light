@@ -1050,7 +1050,7 @@ export interface CloneOperationOut {
   scope: CloneScope;
   asc_steps: CloneStepStatus[];
   revenuecat_steps: CloneStepStatus[];
-  status: "pending" | "partial" | "done" | "failed";
+  status: "pending" | "running" | "partial" | "done" | "failed";
   error_log: string[];
   created_at: string;
   completed_at: string | null;

@@ -20,6 +20,7 @@ from app.api.v1.clone import (
     _PERIOD_TO_ISO,
     _row_to_out,
     finalize_swap,
+    start_clone_operation,
 )
 from app.mcp.context import (
     get_user_id,
@@ -222,8 +223,6 @@ async def swap_subscription_product(
             swap_revenuecat=swap_revenuecat,
             new_name=new_name,
         )
-        session.add(op)
-        await session.flush()
 
         client = await _get_asc_client_for_app(app, session)
         pricing = ASCPricingService(client)
@@ -234,6 +233,7 @@ async def swap_subscription_product(
             app_asc_id=app.asc_app_id,
         )
         try:
+            await start_clone_operation(op, session)
             result = await cloner.clone(
                 source=sub,
                 new_product_id=new_product_id,
@@ -300,8 +300,6 @@ async def swap_iap(
             swap_revenuecat=swap_revenuecat,
             new_name=new_name,
         )
-        session.add(op)
-        await session.flush()
 
         client = await _get_asc_client_for_app(app, session)
         pricing = ASCPricingService(client)
@@ -312,6 +310,7 @@ async def swap_iap(
             app_asc_id=app.asc_app_id,
         )
         try:
+            await start_clone_operation(op, session)
             result = await cloner.clone(
                 source=iap,
                 new_product_id=new_product_id,

@@ -191,6 +191,14 @@ def _swap_warnings(source_kind: str, archive_status: str | None) -> list[str]:
     return warnings
 
 
+async def start_clone_operation(op: CloneOperation, session: AsyncSession) -> None:
+    # Committed, not flushed: the Apple sequence that follows runs for minutes, and a
+    # process death inside it must leave a row to retry rather than an orphaned product.
+    op.status = "running"
+    session.add(op)
+    await session.commit()
+
+
 async def finalize_swap(
     *,
     op: CloneOperation,
@@ -479,8 +487,6 @@ async def clone_subscription(
         swap_revenuecat=body.swap_revenuecat,
         new_name=body.new_name,
     )
-    session.add(op)
-    await session.flush()
 
     client = await _get_asc_client_for_app(app, session)
     pricing = ASCPricingService(client)
@@ -491,6 +497,7 @@ async def clone_subscription(
         app_asc_id=app.asc_app_id,
     )
     try:
+        await start_clone_operation(op, session)
         result = await cloner.clone(
             source=sub,
             new_product_id=body.new_product_id,
@@ -551,8 +558,6 @@ async def clone_iap(
         swap_revenuecat=body.swap_revenuecat,
         new_name=body.new_name,
     )
-    session.add(op)
-    await session.flush()
 
     client = await _get_asc_client_for_app(app, session)
     pricing = ASCPricingService(client)
@@ -563,6 +568,7 @@ async def clone_iap(
         app_asc_id=app.asc_app_id,
     )
     try:
+        await start_clone_operation(op, session)
         result = await cloner.clone(
             source=iap,
             new_product_id=body.new_product_id,
