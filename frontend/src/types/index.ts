@@ -191,7 +191,7 @@ export interface PriceApplySkippedItem {
   reason: string;
   current_price: number;
   new_price: number;
-  diff_percent: number;
+  diff_percent: number | null;
 }
 
 export interface PriceApplyResponse {

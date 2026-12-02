@@ -946,8 +946,8 @@ async def apply_subscription_prices(
                 skipped += 1
                 skipped_items.append(skip)
                 logger.info(
-                    "Skipped %s: %+.1f%% (%.2f → %.2f)",
-                    tc, skip.diff_percent, skip.current_price, skip.new_price,
+                    "Skipped %s: %s (%.2f → %.2f)",
+                    tc, skip.reason, skip.current_price, skip.new_price,
                 )
                 continue
 
@@ -1928,9 +1928,8 @@ async def apply_iap_prices(
             skipped += 1
             skipped_items.append(skip)
             logger.info(
-                "Skipped IAP %s territory %s: %+.1f%% (%.2f -> %.2f)",
-                iap_id, tc, skip.diff_percent, skip.current_price,
-                skip.new_price,
+                "Skipped IAP %s territory %s: %s (%.2f -> %.2f)",
+                iap_id, tc, skip.reason, skip.current_price, skip.new_price,
             )
             continue
 

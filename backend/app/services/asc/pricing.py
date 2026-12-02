@@ -17,6 +17,11 @@ if TYPE_CHECKING:
 
     from app.services.asc.client import ASCClient
 
+IAP_PRICE_POINT_MISSING_DETAIL = (
+    "App Store Connect returned no price point for the {territory} price "
+    "of this in-app purchase."
+)
+
 # Apple's price schedule runs on US Pacific days, not UTC.
 APPLE_PRICING_TZ = ZoneInfo("America/Los_Angeles")
 
@@ -1086,8 +1091,7 @@ class ASCPricingService:
 
             while pp_url and not found:
                 pp_raw = await http.get(pp_url)
-                if pp_raw.status_code >= 400:
-                    break
+                _raise_for_asc_error(pp_raw)
                 pp_data = pp_raw.json()
 
                 # Extract currency from included territories
@@ -1112,6 +1116,13 @@ class ASCPricingService:
                 pp_url = pp_data.get("links", {}).get("next")
                 if pp_url:
                     await self.client._throttle()
+
+            # No row for an unresolved price: a territory missing from the
+            # result is left out of the apply's preserve padding and reset.
+            if not found:
+                raise ASCAPIError(502, {"errors": [{
+                    "detail": IAP_PRICE_POINT_MISSING_DETAIL.format(territory=terr_a3),
+                }]})
 
             result.append({
                 "territory_code": terr_a3,

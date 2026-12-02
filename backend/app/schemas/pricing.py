@@ -274,7 +274,7 @@ class PriceApplySkippedItem(BaseModel):
     reason: str
     current_price: float
     new_price: float
-    diff_percent: float
+    diff_percent: float | None = None
 
 
 class PriceApplyResponse(BaseModel):

@@ -20,6 +20,7 @@ SAFETY_BAND_PCT = Decimal("0.50")
 SAFETY_MAX_UP = Decimal("1") + SAFETY_BAND_PCT
 SAFETY_MAX_DOWN = Decimal("1") - SAFETY_BAND_PCT
 SAFETY_LABEL = f"±{int(SAFETY_BAND_PCT * 100)}%"
+UNKNOWN_CURRENT_PRICE_REASON = "current price unknown — sync first"
 
 
 def exceeds_safety_band(
@@ -64,11 +65,20 @@ def safety_skip_item(
 
     Returns None when the territory should be applied: ``force`` opted out,
     no current price to compare against, or the change is within the band.
+    A stored non-positive price is a failed read, not a price: the band
+    cannot be computed from it, so the territory is skipped.
     Shared by the subscription/IAP apply paths (REST router and MCP tools)
     so the skip reason text and diff math stay identical everywhere.
     """
-    if force or current_price is None or current_price <= 0:
+    if force or current_price is None:
         return None
+    if current_price <= 0:
+        return PriceApplySkippedItem(
+            territory_code=territory_code,
+            reason=UNKNOWN_CURRENT_PRICE_REASON,
+            current_price=current_price,
+            new_price=new_price,
+        )
     if not exceeds_safety_band(current_price, new_price):
         return None
     diff_pct = round(((new_price - current_price) / current_price) * 100, 2)
