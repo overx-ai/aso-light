@@ -397,18 +397,18 @@ def test_swap_warnings_archive_failed_subscription():
         _swap_warnings,
     )
 
-    warnings = _swap_warnings("subscription", "failed")
+    warnings = _swap_warnings("subscription", "failed", archive_requested=True)
     assert ARCHIVE_INCOMPLETE_WARNING in warnings
 
     # A clean archive produces no warning.
-    assert _swap_warnings("subscription", "done") == []
+    assert _swap_warnings("subscription", "done", archive_requested=True) == []
 
 
 def test_swap_warnings_iap_always_warns():
     from app.api.v1.clone import IAP_STILL_LIVE_WARNING, _swap_warnings
 
     # Apple can't archive an IAP; the old IAP always stays live.
-    assert IAP_STILL_LIVE_WARNING in _swap_warnings("iap", "skipped")
+    assert IAP_STILL_LIVE_WARNING in _swap_warnings("iap", "skipped", archive_requested=True)
 
 
 def test_ios_checklist_archive_failure_does_not_claim_no_change():

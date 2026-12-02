@@ -167,27 +167,39 @@ ARCHIVE_INCOMPLETE_WARNING = (
     "ASC archive incomplete — verify the old product is off sale before "
     "relying on the swap."
 )
+ARCHIVE_GATED_WARNING = (
+    "Old product left on sale — the archive was skipped because earlier "
+    "steps failed. Fix them and retry the operation."
+)
 IAP_STILL_LIVE_WARNING = (
     "Old IAP is still live in the App Store — remove it from your next App "
     "Version submission manually; keep honoring it server-side until then."
 )
 
 
-def _swap_warnings(source_kind: str, archive_status: str | None) -> list[str]:
+def _swap_warnings(
+    source_kind: str, archive_status: str | None, *, archive_requested: bool,
+) -> list[str]:
     """Operator-facing warnings derived from the ASC archive outcome.
 
     Distinguishes a true archive failure (subscription) and the
     Apple-can't-archive-an-IAP case from a cosmetic partial, so the
     operator is never told "all good" while the old product is still on
     sale (A-I2 / A-I3).
+
+    A subscription's ``skipped`` means both "archive never requested" and
+    "requested, but gated by earlier errors"; only the second warns, which
+    is what ``archive_requested`` tells apart.
     """
     warnings: list[str] = []
     if source_kind == "iap":
         # Apple has no IAP-archive API: the old IAP always stays live.
         if archive_status in {"skipped", "failed", None}:
             warnings.append(IAP_STILL_LIVE_WARNING)
-    elif archive_status in {"failed", "skipped"}:
+    elif archive_status == "failed":
         warnings.append(ARCHIVE_INCOMPLETE_WARNING)
+    elif archive_status == "skipped" and archive_requested:
+        warnings.append(ARCHIVE_GATED_WARNING)
     return warnings
 
 
@@ -253,7 +265,11 @@ async def finalize_swap(
                     {"name": "swap", "status": "failed", "detail": str(exc)},
                 ]
 
-    warnings = _swap_warnings(source_kind, archive_status)
+    warnings = _swap_warnings(
+        source_kind,
+        archive_status,
+        archive_requested=CloneScope(**(op.scope_json or {})).auto_archive,
+    )
 
     if op.target_asc_id is None:
         op.status = "failed"

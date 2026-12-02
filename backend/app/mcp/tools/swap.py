@@ -42,11 +42,18 @@ from app.services.asc.clone import (
 from app.services.asc.pricing import ASCPricingService
 
 IOS_DOC_PATH = "docs/006-product-swap-ios-integration.md"
-TRANSITION_NOTE = (
-    "The old productId is archived, not revoked. Existing subscribers keep "
-    "billing on it until they cancel or their renewal lapses — typically "
-    "weeks or months. Your entitlement-check / receipt-validation must "
-    "accept BOTH old and new productIds during this transition window."
+TRANSITION_GUIDANCE = (
+    "Existing subscribers keep billing on it until they cancel or their "
+    "renewal lapses — typically weeks or months. Your entitlement-check / "
+    "receipt-validation must accept BOTH old and new productIds during this "
+    "transition window."
+)
+TRANSITION_NOTE_ARCHIVED = (
+    f"The old productId is archived, not revoked. {TRANSITION_GUIDANCE}"
+)
+TRANSITION_NOTE_STILL_ON_SALE = (
+    "The old productId is still on sale: new customers can keep buying it. "
+    f"{TRANSITION_GUIDANCE}"
 )
 
 
@@ -123,6 +130,7 @@ def _to_swap_response(
     rc_swap_ok: bool,
     target_asc_id: str | None,
     warnings: list[str],
+    archive_status: str | None,
 ) -> SwapResponse:
     return SwapResponse(
         **op_out_dict,
@@ -130,7 +138,11 @@ def _to_swap_response(
             rc_connected, rc_swap_ok, target_asc_id, warnings,
         ),
         ios_doc_url=IOS_DOC_PATH,
-        transition_window_note=TRANSITION_NOTE,
+        transition_window_note=(
+            TRANSITION_NOTE_ARCHIVED
+            if archive_status == "done"
+            else TRANSITION_NOTE_STILL_ON_SALE
+        ),
     )
 
 
@@ -179,6 +191,7 @@ async def _finalize_swap(
         rc_swap_ok=health["rc_swap_ok"],
         target_asc_id=op.target_asc_id,
         warnings=health["warnings"],
+        archive_status=archive_status,
     )
 
 
