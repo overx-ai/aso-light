@@ -40,9 +40,10 @@ a product is created. The only path to change either is:
 
 The clone subsystem (`POST /apps/{app_id}/subscriptions/{sub_id}/clone` with
 `auto_archive=true`, `swap_revenuecat=true`, or the `swap_subscription_product`
-MCP tool) does all four steps in a single operation. `swap_revenuecat` defaults
-to `false` on the REST body and the MCP tools alike: RevenueCat is rewired only
-when the caller asks for it.
+MCP tool) does all four steps in a single operation. `auto_archive` and
+`swap_revenuecat` both default to `false` on the REST body, the web modal and the
+MCP tools alike: the old product is archived and RevenueCat is rewired only when
+the caller asks for it.
 
 The archive runs only after a complete clone. If any earlier step failed
 (availability, localizations, prices, intro offers, review screenshot), the

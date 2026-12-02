@@ -66,3 +66,7 @@ async def test_transition_note_claims_archived_only_after_a_done_archive(monkeyp
     assert ARCHIVED_CLAIM in done_note
     assert BOTH_IDS_GUIDANCE in skipped_note
     assert BOTH_IDS_GUIDANCE in done_note
+
+
+def test_archive_is_opt_in_by_default():
+    assert CloneScope().auto_archive is False

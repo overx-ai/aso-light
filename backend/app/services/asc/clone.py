@@ -682,12 +682,12 @@ class SubscriptionCloner:
         # empty territory list replaces the existing availability,
         # taking the source off sale (existing subscribers keep access).
         archive_status = "skipped"
-        if scope.get("auto_archive", True) and errors:
+        if scope.get("auto_archive", False) and errors:
             # The new product is incomplete, so the old one must stay on sale.
             steps.append(_step(
                 "archive_source", "skipped", detail=ARCHIVE_SKIPPED_DETAIL,
             ))
-        elif scope.get("auto_archive", True):
+        elif scope.get("auto_archive", False):
             steps.append(_step("archive_source", "running"))
             try:
                 await self.pricing.create_subscription_availability(
@@ -963,7 +963,7 @@ class IAPCloner:
         # the App Store. The operator must remove it from the next App
         # Version submission manually; ``archive_status="skipped"`` lets
         # the finalize surface that warning.
-        if scope.get("auto_archive", True):
+        if scope.get("auto_archive", False):
             steps.append(_step(
                 "archive_source", "skipped",
                 detail=(

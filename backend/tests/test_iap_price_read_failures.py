@@ -94,8 +94,9 @@ def test_failed_sync_stores_no_price(monkeypatch):
     assert run_async(_sync_then_count()) == 0
 
 
-def test_zero_current_price_is_skipped_as_unknown():
-    skip = safety_skip_item("US", current_price=0, new_price=4.99, force=False)
+@pytest.mark.parametrize("force", [False, True])
+def test_zero_current_price_is_skipped_as_unknown(force):
+    skip = safety_skip_item("US", current_price=0, new_price=4.99, force=force)
 
     assert skip is not None
     assert skip.reason == UNKNOWN_CURRENT_PRICE_REASON
@@ -104,3 +105,7 @@ def test_zero_current_price_is_skipped_as_unknown():
 
 def test_territory_without_a_current_price_stays_unchecked():
     assert safety_skip_item("US", current_price=None, new_price=4.99, force=False) is None
+
+
+def test_force_still_overrides_the_band_on_a_known_price():
+    assert safety_skip_item("US", current_price=1.0, new_price=9.99, force=True) is None

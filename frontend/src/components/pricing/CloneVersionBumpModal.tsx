@@ -57,7 +57,7 @@ const DEFAULT_SCOPE: CloneScope = {
   price_schedule: true,
   intro_offers: true,
   screenshot: true,
-  auto_archive: true,
+  auto_archive: false,
   group_availability: true,
 };
 

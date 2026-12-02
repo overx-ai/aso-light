@@ -16,7 +16,7 @@ class CloneScope(BaseModel):
     price_schedule: bool = True
     intro_offers: bool = True
     screenshot: bool = True
-    auto_archive: bool = True
+    auto_archive: bool = False
     group_availability: bool = True
 
 
