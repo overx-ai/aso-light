@@ -32,6 +32,7 @@ import {
   useDeleteCredential,
   useTestCredential,
 } from "@/lib/hooks";
+import PlayCredentialsSection from "@/components/play/PlayCredentialsSection";
 
 interface CredentialFormValues {
   name: string;
@@ -206,6 +207,8 @@ export default function CredentialsPage() {
           </Table>
         </Paper>
       )}
+
+      <PlayCredentialsSection />
 
       {/* Add Credential Modal */}
       <Modal

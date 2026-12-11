@@ -23,6 +23,8 @@ from app.api.v1.metadata import (
     keywords_extra_router as metadata_keywords_router,
     router as metadata_router,
 )
+from app.api.v1.play.apps import router as play_apps_router
+from app.api.v1.play.credentials import router as play_credentials_router
 from app.api.v1.presets import router as presets_router
 from app.api.v1.pricing import router as pricing_router
 from app.api.v1.revenuecat import router as revenuecat_router
@@ -38,6 +40,8 @@ router.include_router(auth_router, prefix="/auth", tags=["auth"])
 router.include_router(tokens_router, prefix="/auth/tokens", tags=["auth"])
 router.include_router(credentials_router, prefix="/credentials", tags=["credentials"])
 router.include_router(apps_router, prefix="/apps", tags=["apps"])
+router.include_router(play_credentials_router, prefix="/play/credentials", tags=["play"])
+router.include_router(play_apps_router, prefix="/play/apps", tags=["play"])
 router.include_router(asa_router, prefix="/asa", tags=["asa"])
 router.include_router(asa_app_router, prefix="/apps", tags=["asa"])
 router.include_router(analytics_router, prefix="/apps", tags=["analytics"])

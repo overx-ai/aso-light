@@ -26,6 +26,7 @@ from app.models.revenuecat_credential import RevenueCatCredential
 from app.models.subscription import Subscription, SubscriptionGroup
 from app.models.user import User
 from app.services.asc.errors import ASCAPIError, CredentialDecryptError
+from app.services.play.errors import PlayAPIError, play_error_detail
 
 
 def _get_token_claim_as_int(claim_name: str) -> int:
@@ -89,7 +90,7 @@ def http_to_tool_error(exc: HTTPException) -> ToolError:
 
 
 class AscErrorMiddleware(Middleware):
-    """Map an ASC failure no tool caught to the same text REST answers with."""
+    """Map an ASC or Google Play failure no tool caught to the text REST answers with."""
 
     async def on_call_tool(self, context: MiddlewareContext, call_next):  # type: ignore[override]
         try:
@@ -99,8 +100,12 @@ class AscErrorMiddleware(Middleware):
             # before middleware sees it; the original survives only as __cause__. The prefix check
             # leaves alone a tool's own `raise ToolError(...) from asc_exc`, whose text is deliberate.
             wrapped_prefix = f"Error calling tool {context.message.name!r}"
-            if isinstance(exc.__cause__, ASCAPIError) and str(exc).startswith(wrapped_prefix):
-                raise ToolError(asc_error_detail(exc.__cause__)) from exc.__cause__
+            if str(exc).startswith(wrapped_prefix):
+                cause = exc.__cause__
+                if isinstance(cause, ASCAPIError):
+                    raise ToolError(asc_error_detail(cause)) from cause
+                if isinstance(cause, PlayAPIError):
+                    raise ToolError(play_error_detail(cause)) from cause
             raise
 
 

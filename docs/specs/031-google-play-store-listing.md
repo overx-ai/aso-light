@@ -24,6 +24,7 @@ tasks: []
 - List images; replace a set per locale and image type.
 - AI translation is suggestion-only, under the same 500-call monthly cap.
 - MCP: `play_listing_get`, `play_listing_translate`, `play_listing_update`, `play_images_list`, `play_images_replace` (both writes in `DESTRUCTIVE`, both reads in `READ_ONLY`).
+- Add the page to the sidebar under each Play app (deferred from 029).
 
 ## Architecture
 
@@ -51,7 +52,7 @@ tasks: []
 | T1 | Edit session, listing and image service | dev | - | pending | backend/app/services/play/listing.py, backend/app/schemas/play_listing.py |
 | T2 | Play field kinds in translation | dev | - | pending | backend/app/services/metadata/translate.py |
 | T3 | REST and MCP | dev | T1, T2 | pending | backend/app/api/v1/play/listing.py, backend/app/mcp/tools/play_listing.py, backend/app/mcp/consent.py |
-| T4 | Listing page | dev | T3 | pending | frontend/src/pages/PlayListingPage.tsx, frontend/src/lib/play-hooks.ts, frontend/src/App.tsx |
+| T4 | Listing page | dev | T3 | pending | frontend/src/pages/PlayListingPage.tsx, frontend/src/lib/play-hooks.ts, frontend/src/App.tsx, frontend/src/components/Layout.tsx, frontend/src/components/AppNavItem.tsx |
 | T5 | Tests | test-writer | T3 | pending | backend/tests/test_play_listing.py |
 
 ## Acceptance Criteria

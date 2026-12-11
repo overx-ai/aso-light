@@ -16,7 +16,8 @@ mcp: FastMCP = FastMCP(
         "audit, and competitor analysis. The 'swap_subscription_product' / "
         "'swap_iap' tools handle productId swaps end-to-end (ASC + "
         "RevenueCat) and return the iOS-side checklist explaining what the "
-        "app code must change."
+        "app code must change. Google Play apps are separate: only the "
+        "'play_*' tools accept their app ids."
     ),
     auth=PATTokenVerifier(),
 )
@@ -46,6 +47,7 @@ from app.mcp.tools import (  # noqa: E402, F401
     keywords,
     listing,
     metadata,
+    play_apps,
     pricing,
     presets,
     previews,

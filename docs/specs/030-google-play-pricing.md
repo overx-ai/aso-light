@@ -23,6 +23,7 @@ tasks: []
 - List subscriptions (per base plan) and one-time products (per purchase option) live from Google, with every region's price.
 - Preview with any existing pricing mode; apply only the chosen regions.
 - MCP: `play_pricing_list_products`, `play_pricing_preview`, `play_pricing_apply` (in `DESTRUCTIVE`; the other two in `READ_ONLY`).
+- Add the page to the sidebar under each Play app (deferred from 029).
 - Never call `migratePrices`; never create products, offers or new regions.
 
 ## Google API facts (docs + discovery schema rev 20261210)
@@ -63,7 +64,7 @@ tasks: []
 | T1 | Settle the open API questions on a test product | dev | - | pending | docs/specs/030-google-play-pricing.md |
 | T2 | Product read, preview, apply | dev | T1 | pending | backend/app/services/play/pricing.py, backend/app/schemas/play_pricing.py |
 | T3 | REST and MCP | dev | T2 | pending | backend/app/api/v1/play/pricing.py, backend/app/mcp/tools/play_pricing.py, backend/app/mcp/consent.py |
-| T4 | Pricing page | dev | T3 | pending | frontend/src/pages/PlayPricingPage.tsx, frontend/src/lib/play-hooks.ts, frontend/src/App.tsx |
+| T4 | Pricing page | dev | T3 | pending | frontend/src/pages/PlayPricingPage.tsx, frontend/src/lib/play-hooks.ts, frontend/src/App.tsx, frontend/src/components/Layout.tsx, frontend/src/components/AppNavItem.tsx |
 | T5 | Tests | test-writer | T3 | pending | backend/tests/test_play_pricing.py |
 
 ## Acceptance Criteria

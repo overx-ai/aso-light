@@ -25,6 +25,7 @@ from app.models.metadata import (
     MetadataTranslationCache,
 )
 from app.models.personal_access_token import PersonalAccessToken
+from app.models.play import PlayChange, PlayCredential
 from app.models.preset import PricePreset
 from app.models.price_version import PriceVersion
 from app.models.revenuecat_credential import RevenueCatCredential
@@ -67,6 +68,8 @@ __all__ = [
     "KeywordTracking",
     "MetadataTranslationCache",
     "PersonalAccessToken",
+    "PlayChange",
+    "PlayCredential",
     "PricePreset",
     "PriceVersion",
     "RevenueCatCredential",

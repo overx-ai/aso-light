@@ -287,6 +287,7 @@ READ_ONLY: frozenset[str] = frozenset({
     "metadata_get_locale",
     "metadata_get_snapshot",
     "metadata_keyword_coverage",
+    "play_apps_list",
     "presets_get",
     "presets_list",
     # --- pricing (preview/resolve compute, they do not apply) ---

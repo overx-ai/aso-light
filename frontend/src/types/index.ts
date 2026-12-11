@@ -21,6 +21,29 @@ export interface App {
   asc_app_id: string;
 }
 
+export interface PlayCredential {
+  id: number;
+  name: string;
+  client_email: string;
+  created_at: string;
+  apps_count: number;
+}
+
+export interface PlayApp {
+  id: number;
+  name: string;
+  bundle_id: string;
+  platform: string;
+  icon_url: string | null;
+  play_credential_id: number;
+}
+
+export interface PlayAppSyncResponse {
+  synced: number;
+  apps: PlayApp[];
+  errors: string[];
+}
+
 export interface Territory {
   id: number;
   code: string;

@@ -19,12 +19,18 @@ import {
   IconPlus,
 } from "@tabler/icons-react";
 import { useApps, useSyncApps } from "@/lib/hooks";
+import {
+  usePlayApps,
+  usePlayCredentials,
+  useSyncPlayApps,
+} from "@/lib/play-hooks";
 
 const PLATFORM_COLORS: Record<string, string> = {
   IOS: "blue",
   MAC_OS: "grape",
   APPLE_TV: "violet",
   VISION_OS: "cyan",
+  android: "green",
 };
 
 function AppCard({
@@ -32,7 +38,7 @@ function AppCard({
   onClick,
 }: {
   app: { id: number; name: string; bundle_id: string; platform: string; icon_url: string | null };
-  onClick: () => void;
+  onClick?: () => void;
 }) {
   return (
     <Card
@@ -40,7 +46,7 @@ function AppCard({
       padding="lg"
       radius="md"
       withBorder
-      style={{ cursor: "pointer" }}
+      style={onClick ? { cursor: "pointer" } : undefined}
       onClick={onClick}
     >
       <Card.Section p="md" pb={0}>
@@ -114,6 +120,47 @@ function SkeletonCards() {
   );
 }
 
+function PlayAppsSection() {
+  const { data: credentials } = usePlayCredentials();
+  const { data: apps, isLoading, isError } = usePlayApps();
+  const syncMutation = useSyncPlayApps();
+
+  if (!credentials || credentials.length === 0) return null;
+
+  return (
+    <>
+      <Group justify="space-between" mt="xl" mb="lg">
+        <div>
+          <Title order={2}>Google Play Apps</Title>
+          <Text c="dimmed" size="sm" mt={4}>
+            Apps synced from Google Play.
+          </Text>
+        </div>
+        <Button
+          leftSection={<IconRefresh size={16} />}
+          onClick={() => syncMutation.mutate()}
+          loading={syncMutation.isPending}
+        >
+          Sync Google Play
+        </Button>
+      </Group>
+      {isLoading ? (
+        <SkeletonCards />
+      ) : isError ? (
+        <Text c="red">Could not load your Google Play apps.</Text>
+      ) : !apps || apps.length === 0 ? (
+        <Text c="dimmed">No Google Play apps synced yet.</Text>
+      ) : (
+        <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
+          {apps.map((app) => (
+            <AppCard key={app.id} app={app} />
+          ))}
+        </SimpleGrid>
+      )}
+    </>
+  );
+}
+
 export default function DashboardPage() {
   const navigate = useNavigate();
   const { data: apps, isLoading } = useApps();
@@ -179,6 +226,8 @@ export default function DashboardPage() {
           ))}
         </SimpleGrid>
       )}
+
+      <PlayAppsSection />
     </Container>
   );
 }

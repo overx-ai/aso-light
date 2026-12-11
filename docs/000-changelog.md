@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-09-30
+updated: 2026-12-11
 ---
 
 # 000 - Changelog
@@ -11,6 +11,10 @@ updated: 2026-09-30
 > out. Nothing to do unless you are about to cut a release.
 
 ## [Unreleased]
+
+### Added — Google Play accounts and apps (2026-12-11)
+- Connect a Google service-account key and sync Android apps, in the UI and over MCP (`play_apps_list`, `play_apps_sync`) ([spec 029](specs/029-google-play-base.md), [docs/022](022-google-play.md)). Every Apple route refuses a Play app. Pricing and store listing follow in specs 030 and 031.
+- Migration `a7d3e9b1c5f4`: `play_credentials`, `play_changes`, and `apps.credential_id` / `apps.asc_app_id` become nullable.
 
 ### Fixed — a CPP id is checked against the app (2026-12-02)
 - `GET /apps/{id}/cpps/{cpp_id}` and every `cpp_*` MCP tool passed `cpp_id` to Apple unchecked, so app A's id plus a page of app B (same Apple team) read, edited or deleted B's page ([bug 048](bugs/048-cpp-ids-not-checked-against-the-app.md), [docs/007](007-mcp-integration.md)). The page must now be in the app's own list: REST 404, MCP `ToolError`, before any call names it.

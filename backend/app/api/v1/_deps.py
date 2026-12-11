@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.app import App
 from app.models.credential import ASCCredential
+from app.models.play import PlayCredential
 from app.services.asc.client import ASCClient
 from app.services.asc.errors import (
     ASCAPIError,
@@ -24,8 +25,9 @@ from app.services.asc.errors import (
     CredentialDecryptError,
     asc_error_detail,
 )
+from app.services.play.errors import PlayAPIError, PlayNetworkError, play_error_detail
 
-_ASC_PASSTHROUGH_STATUSES = frozenset({
+_PASSTHROUGH_STATUSES = frozenset({
     status.HTTP_400_BAD_REQUEST,
     status.HTTP_404_NOT_FOUND,
     status.HTTP_409_CONFLICT,
@@ -105,7 +107,33 @@ def asc_http_exception(exc: ASCAPIError) -> HTTPException:
     revoked or expired .p8 key.
     """
     detail = asc_error_detail(exc)
-    if isinstance(exc, ASCNetworkError) or exc.status_code in _ASC_PASSTHROUGH_STATUSES:
+    if isinstance(exc, ASCNetworkError) or exc.status_code in _PASSTHROUGH_STATUSES:
         return HTTPException(status_code=exc.status_code, detail=detail)
     return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=detail)
 
+
+async def _get_verified_play_app(
+    app_id: int,
+    user_id: int,
+    session: AsyncSession,
+) -> App:
+    """Play counterpart of :func:`_get_verified_app`; refuses Apple apps."""
+    app = await session.scalar(
+        select(App)
+        .join(PlayCredential, App.play_credential_id == PlayCredential.id)
+        .where(App.id == app_id, PlayCredential.user_id == user_id)
+    )
+    if app is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Google Play app not found",
+        )
+    return app
+
+
+def play_http_exception(exc: PlayAPIError) -> HTTPException:
+    """Map a Google failure the way :func:`asc_http_exception` maps Apple's."""
+    detail = play_error_detail(exc)
+    if isinstance(exc, PlayNetworkError) or exc.status_code in _PASSTHROUGH_STATUSES:
+        return HTTPException(status_code=exc.status_code, detail=detail)
+    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=detail)
