@@ -121,6 +121,7 @@ function SkeletonCards() {
 }
 
 function PlayAppsSection() {
+  const navigate = useNavigate();
   const { data: credentials } = usePlayCredentials();
   const { data: apps, isLoading, isError } = usePlayApps();
   const syncMutation = useSyncPlayApps();
@@ -153,7 +154,11 @@ function PlayAppsSection() {
       ) : (
         <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
           {apps.map((app) => (
-            <AppCard key={app.id} app={app} />
+            <AppCard
+              key={app.id}
+              app={app}
+              onClick={() => navigate(`/play/apps/${app.id}/listing`)}
+            />
           ))}
         </SimpleGrid>
       )}

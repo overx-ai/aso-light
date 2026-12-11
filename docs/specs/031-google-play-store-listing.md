@@ -1,10 +1,10 @@
 ---
 id: 031
 title: "Google Play store listing"
-status: approved
+status: done
 priority: p1
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-12
 repo: aso-light
 source: owner request 2026-12-11
 release:
@@ -16,7 +16,7 @@ tasks: []
 
 # 031 - Google Play store listing
 
-> **TL;DR** — Will edit, AI-translate and publish Play titles, descriptions and images per locale, several locales in one commit. Publishing sends changes to Google review unless the user holds them. Needs spec 029.
+> **TL;DR** — Play titles, descriptions and images can now be edited, AI-translated and published per locale, several locales in one commit. Publishing goes to Google review unless held. Not yet tried against a real Google account.
 
 ## Requirements
 
@@ -49,17 +49,17 @@ tasks: []
 
 | ID | Description | Agent | Depends On | Status | Files |
 |----|-------------|-------|------------|--------|-------|
-| T1 | Edit session, listing and image service | dev | - | pending | backend/app/services/play/listing.py, backend/app/schemas/play_listing.py |
-| T2 | Play field kinds in translation | dev | - | pending | backend/app/services/metadata/translate.py |
-| T3 | REST and MCP | dev | T1, T2 | pending | backend/app/api/v1/play/listing.py, backend/app/mcp/tools/play_listing.py, backend/app/mcp/consent.py |
-| T4 | Listing page | dev | T3 | pending | frontend/src/pages/PlayListingPage.tsx, frontend/src/lib/play-hooks.ts, frontend/src/App.tsx, frontend/src/components/Layout.tsx, frontend/src/components/AppNavItem.tsx |
-| T5 | Tests | test-writer | T3 | pending | backend/tests/test_play_listing.py |
+| T1 | Edit session, listing and image service | dev | - | done | backend/app/services/play/listing.py, backend/app/schemas/play_listing.py |
+| T2 | Play field kinds in translation | dev | - | done | backend/app/services/metadata/translate.py |
+| T3 | REST and MCP | dev | T1, T2 | done | backend/app/api/v1/play/listing.py, backend/app/mcp/tools/play_listing.py, backend/app/mcp/consent.py |
+| T4 | Listing page | dev | T3 | done | frontend/src/pages/PlayListingPage.tsx, frontend/src/lib/play-hooks.ts, frontend/src/App.tsx, frontend/src/components/Layout.tsx, frontend/src/components/AppNavItem.tsx |
+| T5 | Tests | test-writer | T3 | done | backend/tests/test_play_listing.py |
 
 ## Acceptance Criteria
 
-- [ ] Several locales publish in one commit
-- [ ] A failed change deletes its edit and commits nothing
-- [ ] Changed live text returns 409
-- [ ] Play field kinds are rejected by the Apple metadata editor
+- [x] Several locales publish in one commit
+- [x] A failed change deletes its edit and commits nothing
+- [x] Changed live text returns 409
+- [x] Play field kinds are rejected by the Apple metadata editor
 - [ ] On a real app, a held change appears in Play Console unsent
-- [ ] All tests passing, code review clean
+- [x] All tests passing, code review clean

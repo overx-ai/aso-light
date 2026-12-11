@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 # our server at any host.
 GOOGLE_TOKEN_URL: Final = "https://oauth2.googleapis.com/token"
 REPORTING_API_URL: Final = "https://playdeveloperreporting.googleapis.com/v1beta1"
+PUBLISHER_API_URL: Final = "https://androidpublisher.googleapis.com/androidpublisher/v3"
+PUBLISHER_UPLOAD_URL: Final = "https://androidpublisher.googleapis.com/upload/androidpublisher/v3"
 SCOPES: Final = (
     "https://www.googleapis.com/auth/androidpublisher",
     "https://www.googleapis.com/auth/playdeveloperreporting",
@@ -198,6 +200,17 @@ class PlayClient:
         token = await self._access_token()
         response = await self._send(
             method, url, headers={"Authorization": f"Bearer {token}"}, **kwargs,
+        )
+        return self._json(response)
+
+    async def upload(self, url: str, content: bytes, content_type: str) -> dict[str, Any]:
+        token = await self._access_token()
+        response = await self._send(
+            "POST",
+            url,
+            params={"uploadType": "media"},
+            content=content,
+            headers={"Authorization": f"Bearer {token}", "Content-Type": content_type},
         )
         return self._json(response)
 

@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 
 # 000 - Changelog
@@ -11,6 +11,9 @@ updated: 2026-12-11
 > out. Nothing to do unless you are about to cut a release.
 
 ## [Unreleased]
+
+### Added — Google Play store listing (2026-12-12)
+- Edit, AI-translate and publish Play title, short and full description and video per language, several languages in one commit, plus replace image sets, in the UI (`/play/apps/{id}/listing`) and over MCP (`play_listing_get`, `play_listing_update`, `play_listing_translate`, `play_images_list`, `play_images_replace`) ([spec 031](specs/031-google-play-store-listing.md), [docs/022](022-google-play.md)). Publishing goes to Google review unless held; stale text is a 409, a review in progress a 423. Not yet tried on a real Google account.
 
 ### Added — Google Play accounts and apps (2026-12-11)
 - Connect a Google service-account key and sync Android apps, in the UI and over MCP (`play_apps_list`, `play_apps_sync`) ([spec 029](specs/029-google-play-base.md), [docs/022](022-google-play.md)). Every Apple route refuses a Play app. Pricing and store listing follow in specs 030 and 031.

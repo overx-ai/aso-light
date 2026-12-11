@@ -17,7 +17,12 @@ from fastmcp.server.middleware import Middleware, MiddlewareContext
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1._deps import _get_asc_client_for_app, _get_verified_app, asc_error_detail
+from app.api.v1._deps import (
+    _get_asc_client_for_app,
+    _get_verified_app,
+    _get_verified_play_app,
+    asc_error_detail,
+)
 from app.db.session import async_session_factory
 from app.models.app import App
 from app.models.credential import ASCCredential
@@ -114,6 +119,13 @@ async def resolve_app(app_id: int, session: AsyncSession) -> App:
     user_id = get_user_id()
     try:
         return await _get_verified_app(app_id, user_id, session)
+    except HTTPException as exc:
+        raise http_to_tool_error(exc) from exc
+
+
+async def resolve_play_app(app_id: int, session: AsyncSession) -> App:
+    try:
+        return await _get_verified_play_app(app_id, get_user_id(), session)
     except HTTPException as exc:
         raise http_to_tool_error(exc) from exc
 

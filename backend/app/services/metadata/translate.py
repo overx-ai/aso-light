@@ -41,6 +41,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models.metadata import MetadataTranslationCache
+from app.schemas.play_listing import (
+    PLAY_FULL_DESCRIPTION_LIMIT,
+    PLAY_SHORT_DESCRIPTION_LIMIT,
+    PLAY_TITLE_LIMIT,
+)
 from app.services.metadata.validation import FIELD_CHAR_LIMITS
 
 logger = logging.getLogger(__name__)
@@ -55,7 +60,18 @@ FieldKind = Literal[
     "keyword_variants",
     "listing_proposals",
     "review_body",
+    "play_title",
+    "play_short_description",
+    "play_full_description",
 ]
+
+# Google Play listing fields. Kept out of FIELD_CHAR_LIMITS, which is the set of
+# fields the Apple metadata routes accept.
+PLAY_FIELD_LIMITS: Final[dict[str, int]] = {
+    "play_title": PLAY_TITLE_LIMIT,
+    "play_short_description": PLAY_SHORT_DESCRIPTION_LIMIT,
+    "play_full_description": PLAY_FULL_DESCRIPTION_LIMIT,
+}
 
 # Not an ASC field: one search term in, TRANSLATION_VARIANTS native candidates out,
 # one per line. A field kind rather than a new method so translate_with_cache's
@@ -148,7 +164,7 @@ class _PromptedTranslator(AbstractTranslator):
         field_kind: FieldKind,
         brand_allowlist: list[str] | None = None,
     ) -> str:
-        char_limit = FIELD_CHAR_LIMITS.get(field_kind, FALLBACK_CHAR_LIMIT)
+        char_limit = field_char_limit(field_kind)
         allowlist = brand_allowlist or []
 
         async def attempt(overflow_by: int | None = None) -> str:
@@ -396,6 +412,13 @@ def build_translator(settings: Settings) -> AbstractTranslator | None:
     return FallbackTranslator(translators)
 
 
+def field_char_limit(field_kind: str) -> int:
+    return FIELD_CHAR_LIMITS.get(field_kind) or PLAY_FIELD_LIMITS.get(
+        field_kind,
+        FALLBACK_CHAR_LIMIT,
+    )
+
+
 def _build_system_prompt(
     field_kind: str,
     target_locale: str,
@@ -410,7 +433,12 @@ def _build_system_prompt(
     """
     if field_kind == PROPOSALS_FIELD_KIND:
         return _proposals_prompt(target_locale)
-    subject = "a customer review" if field_kind == REVIEW_BODY_FIELD_KIND else "App Store metadata"
+    if field_kind == REVIEW_BODY_FIELD_KIND:
+        subject = "a customer review"
+    elif field_kind in PLAY_FIELD_LIMITS:
+        subject = "a Google Play store listing"
+    else:
+        subject = "App Store metadata"
     lines = [
         f"You are a localization expert translating {subject} to {target_locale}.",
         f"Field type: {field_kind}. Hard character limit: {char_limit}.",
@@ -429,9 +457,9 @@ def _build_system_prompt(
             "search terms. Output comma-separated, no spaces after commas, "
             "all lowercase, deduplicated, no commentary.",
         )
-    elif field_kind in {"name", "subtitle"}:
+    elif field_kind in {"name", "subtitle", "play_title", "play_short_description"}:
         lines.append(
-            f"This is shown directly in the App Store. Be concise. "
+            f"This is shown directly in the store. Be concise. "
             f"STRICT {char_limit}-character limit.",
         )
     if brand_allowlist:

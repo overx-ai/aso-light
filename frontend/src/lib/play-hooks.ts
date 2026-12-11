@@ -1,17 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
+import { isAxiosError } from "axios";
 import api, { apiErrorMessage } from "@/lib/api";
 import type {
   CredentialTestResult,
   PlayApp,
   PlayAppSyncResponse,
   PlayCredential,
+  PlayFieldKind,
+  PlayImagesReplaceResult,
+  PlayImagesResponse,
+  PlayImageType,
+  PlayListingChange,
+  PlayListingResponse,
+  PlayListingUpdateResult,
 } from "@/types";
 
 const playKeys = {
   all: ["play"] as const,
   credentials: ["play", "credentials"] as const,
   apps: ["play", "apps"] as const,
+  listing: (appId: number) => ["play", "apps", appId, "listing"] as const,
+  images: (appId: number) => ["play", "apps", appId, "images"] as const,
 };
 
 function notifyError(title: string) {
@@ -115,5 +125,119 @@ export function useSyncPlayApps() {
       );
     },
     onError: notifyError("Google Play sync failed"),
+  });
+}
+
+export function usePlayListing(appId: number) {
+  return useQuery({
+    queryKey: playKeys.listing(appId),
+    queryFn: async () =>
+      (await api.get<PlayListingResponse>(`/play/apps/${appId}/listing`)).data,
+    // A background refetch would move the `before` that pending edits are diffed
+    // against, defeating the 409 check; refetch only on mount or invalidation.
+    staleTime: Infinity,
+    refetchOnMount: "always",
+  });
+}
+
+export function useUpdatePlayListing(appId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: {
+      changes: PlayListingChange[];
+      send_for_review: boolean;
+    }) =>
+      (
+        await api.put<PlayListingUpdateResult>(
+          `/play/apps/${appId}/listing`,
+          body,
+        )
+      ).data,
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: playKeys.listing(appId) });
+      notifications.show({
+        title: data.sent_for_review
+          ? "Sent to Google review"
+          : "Saved, held for review",
+        message: `Updated ${data.languages.join(", ")}.`,
+        color: "green",
+      });
+    },
+    onError: (error) => {
+      if (!isConflict(error)) notifyError("Could not publish the listing")(error);
+    },
+  });
+}
+
+export function isConflict(error: unknown): boolean {
+  return isAxiosError(error) && error.response?.status === 409;
+}
+
+export function useTranslatePlayListing(appId: number) {
+  return useMutation({
+    mutationFn: async (body: {
+      text: string;
+      source_language: string;
+      target_language: string;
+      field_kind: PlayFieldKind;
+    }) =>
+      (
+        await api.post<{ text: string }>(
+          `/play/apps/${appId}/listing/translate`,
+          body,
+        )
+      ).data,
+    onError: notifyError("Translation failed"),
+  });
+}
+
+export function usePlayImages(appId: number, language: string) {
+  return useQuery({
+    queryKey: [...playKeys.images(appId), language],
+    queryFn: async () =>
+      (
+        await api.get<PlayImagesResponse>(`/play/apps/${appId}/images`, {
+          params: { language },
+        })
+      ).data,
+  });
+}
+
+export function useReplacePlayImages(appId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: {
+      language: string;
+      imageType: PlayImageType;
+      files: File[];
+      sendForReview: boolean;
+    }) => {
+      const formData = new FormData();
+      data.files.forEach((file) => formData.append("files", file));
+      formData.append("send_for_review", String(data.sendForReview));
+      const response = await api.put<PlayImagesReplaceResult>(
+        `/play/apps/${appId}/images/${data.language}/${data.imageType}`,
+        formData,
+        { headers: { "Content-Type": "multipart/form-data" } },
+      );
+      return response.data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: playKeys.images(appId) });
+      notifications.show(
+        data.skipped
+          ? {
+              title: "Images unchanged",
+              message: "The selected files match the live images.",
+              color: "blue",
+            }
+          : {
+              title: "Images replaced",
+              message: `Uploaded ${data.uploaded} image(s).`,
+              color: "green",
+            },
+      );
+    },
+    onError: notifyError("Could not replace the images"),
   });
 }

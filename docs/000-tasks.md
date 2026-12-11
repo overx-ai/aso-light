@@ -51,6 +51,7 @@ updated: 2026-12-11
 | T-026 | Main product-page screenshots over MCP (spec 010) | Backend | 2026-08-24 | `screenshots_list` / `_upload` / `_delete`; `delete_screenshot` / `delete_screenshot_set` are the first deletes in the screenshot service layer. `screenshots_list` is the resume/repair primitive for an interrupted bulk run |
 | T-027 | Keyword follow-ups after 014/019 live check | keyword_intel | 2026-11-02 | Bugs 015-018 (retired OpenRouter model, head terms scored 0, generic brainstorm expansion, empty reasoning completion cached); `pack_storefront(spent_texts=)`; pack/localize `warnings`; `source_locale` check; export Blob error parsing |
 | T-029 | Google Play base: credentials, app sync, client (spec 029) | Full-stack | 2026-12-11 | /code; untested against a real Google account |
+| T-031 | Google Play store listing: text, translation, images, publish with hold (spec 031) | Full-stack | 2026-12-12 | /code; untested against a real Google account |
 | B-004 | App preview videos (`appPreviewSets`) | Backend | 2026-10-17 | Spec 017: `previews_sync` / `cpp_previews_sync` / `experiment_previews_sync`, ffprobe-checked before any upload; the screenshot sync engine became `services/asc/asset_sync.py`, shared by both kinds |
 
 ## Backlog
@@ -58,7 +59,7 @@ updated: 2026-12-11
 | # | Task | Area | Priority | Notes |
 |---|------|------|----------|-------|
 | T-028 | Live check of free hints vs ASA popularity (Spearman, share of floor-5 terms rescued) on one ASA app | keyword_intel | medium | blocked: no ASA credential linked (2026-11-02). Free path live-checked on Refresher |
-| B-001 | Google Play price management | Backend | high | Spec 030, then store listing (031). Base shipped in 029. Blocked on a real service-account key |
+| B-001 | Google Play price management | Backend | high | Spec 030. Base (029) and store listing (031) shipped. Blocked on a real service-account key |
 | B-002 | DeepL / OpenAI / Gemini translation providers | Backend | low | Anthropic shipped in Phase 5; ABC ready — formalize `model_name` property when 2nd provider lands |
 | B-003 | In-App Events management | Backend | low | Phase 6+ |
 | B-014 | Hoist `asc_tool_error` into `app/mcp/context.py` | Backend | low | Defined identically in `mcp/tools/cpp.py` + `mcp/tools/screenshots.py`, a third variant in `experiment.py`, atop ~20 inline `except ASCAPIError → ToolError`. **`screenshots.py`'s copy is a superset** (also maps `VersionNotEditableError`) — a naive hoist loses that. Deferred from spec 012 as partial-DRY churn |

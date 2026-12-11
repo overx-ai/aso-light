@@ -20,6 +20,7 @@ import ComparePage from "@/pages/Compare";
 import ExperimentsPage from "@/pages/Experiments";
 import ListingOptimizerPage from "@/pages/ListingOptimizer";
 import SettingsPage from "@/pages/SettingsPage";
+import PlayListingPage from "@/pages/PlayListingPage";
 import RevenueCatSettingsPage from "@/pages/RevenueCatSettingsPage";
 import RevenueCatEntitlementsPage from "@/pages/RevenueCatEntitlementsPage";
 
@@ -61,6 +62,7 @@ export default function App() {
             path="apps/:id/revenuecat/entitlements"
             element={<RevenueCatEntitlementsPage />}
           />
+          <Route path="play/apps/:id/listing" element={<PlayListingPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
       </Route>

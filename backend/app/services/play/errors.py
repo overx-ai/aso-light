@@ -8,6 +8,9 @@ PLAY_KEY_REJECTED_DETAIL = (
     "Google rejected the service account key. Upload a new JSON key."
 )
 PLAY_UNREACHABLE_DETAIL = "Google Play could not be reached. Try again shortly."
+PLAY_REVIEW_IN_PROGRESS_DETAIL = (
+    "A review is in progress in Play Console; wait for it to finish or use hold."
+)
 UNAUTHORIZED = 401
 FORBIDDEN = 403
 
@@ -35,6 +38,36 @@ class PlayNetworkError(PlayAPIError):
     def __init__(self, cause: Exception):
         super().__init__(self.STATUS, {"error": {"message": PLAY_UNREACHABLE_DETAIL}})
         self.cause = cause
+
+
+class PlayReviewInProgressError(PlayAPIError):
+    """Google refused a commit because changes are already in review.
+
+    423, not 409: a 409 means the listing changed and the user should reload,
+    which would throw away edits that only need to be held.
+    """
+
+    STATUS = 423
+
+    def __init__(self) -> None:
+        super().__init__(
+            self.STATUS, {"error": {"message": PLAY_REVIEW_IN_PROGRESS_DETAIL}}
+        )
+
+
+class PlayRequestInvalidError(Exception):
+    """A local guard refused the request before Google was called. The message is user-facing."""
+
+
+class PlayListingConflictError(Exception):
+    """Live listing text changed since the caller loaded it."""
+
+    def __init__(self, languages: list[str]):
+        self.languages = languages
+        super().__init__(
+            "The live listing changed since it was loaded, or the language already "
+            f"exists: {', '.join(languages)}. Reload and apply your edits again."
+        )
 
 
 def play_error_detail(exc: PlayAPIError) -> str:

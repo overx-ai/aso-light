@@ -6,13 +6,13 @@ updated: 2026-12-11
 
 # 007 — MCP Integration
 
-> **TL;DR** — The MCP server at `/mcp` exposing the full REST surface as 210 annotated
+> **TL;DR** — The MCP server at `/mcp` exposing the full REST surface as 215 annotated
 > tools, authenticated with Personal Access Tokens. Read-only tools skip the approval
 > prompt; destructive ones go through a per-operation consent gate. Includes client
 > config and the high-leverage workflows.
 
 ASO-Light ships a Model Context Protocol (MCP) server mounted on the FastAPI
-backend at `/mcp`. It exposes the project's full REST surface (210 tools
+backend at `/mcp`. It exposes the project's full REST surface (215 tools
 across apps, pricing, metadata, keywords, reviews, visibility, RevenueCat,
 ASO audit, swap, etc.) so an LLM client (Claude Desktop, OpenAI MCP client,
 custom agents) can drive the product programmatically.
@@ -117,7 +117,7 @@ Tool names are `<module>_<action>` — **underscores, never dots**. The
 Anthropic tool-name regex is `^[a-zA-Z0-9_-]{1,64}$`, so a dotted name breaks
 Claude Desktop outright; `backend/tests/test_mcp_tool_names.py` enforces this.
 
-210 tools across 26 modules:
+215 tools across 27 modules:
 
 | Module        | Tools | Domain                                                           |
 | ------------- | ----- | ---------------------------------------------------------------- |
@@ -139,6 +139,7 @@ Claude Desktop outright; `backend/tests/test_mcp_tool_names.py` enforces this.
 | `listing`     | 5     | Listing optimizer (spec 019): `listing_brainstorm` (using vs missing keywords), `listing_gaps` (keyword × market, `missing_localized`), `listing_propose` (3 name/subtitle/keywords sets), `listing_localize` (batched → bulk-preview payload), `metadata_export` (JSON). Only gaps + export are read-only; the LLM-billing ones prompt |
 | `metadata`    | 10    | App-info / version metadata, locale CRUD, bulk apply, AI translate |
 | `play_apps`   | 2     | Google Play apps: list, sync ([docs/022](022-google-play.md)) |
+| `play_listing`| 5     | Google Play store listing: read, AI-translate (suggestion only), publish several languages in one commit (`play_listing_update`), list and replace image sets (`play_images_replace`); both writes consent-gated and go to Google review unless held |
 | `presets`     | 5     | Pricing-formula preset CRUD                                      |
 | `previews`    | 3     | App preview videos from an export directory, probed with ffprobe first: main listing (`previews_sync`), a CPP (`cpp_previews_sync`), a PPO treatment (`experiment_previews_sync`) |
 | `pricing`     | 48    | Subscription/IAP/group/intro-offer lifecycle + price CRUD, sync, apply, price points, bulk export/import |
@@ -150,8 +151,8 @@ Claude Desktop outright; `backend/tests/test_mcp_tool_names.py` enforces this.
 | `visibility`  | 8     | Watches, snapshots, anomalies, share-of-voice                    |
 
 Every tool carries an MCP annotation so a client knows whether to prompt:
-92 are `readOnlyHint` (safe to call unattended, e.g. in plan mode), 39 are
-`destructiveHint` and go through the consent gate below, and the remaining 79
+94 are `readOnlyHint` (safe to call unattended, e.g. in plan mode), 41 are
+`destructiveHint` and go through the consent gate below, and the remaining 80
 are writes that still prompt. The classification lives in
 `backend/app/mcp/consent.py` (`READ_ONLY` / `DESTRUCTIVE`) as an **allowlist**,
 so anything unclassified fails closed — it keeps prompting rather than

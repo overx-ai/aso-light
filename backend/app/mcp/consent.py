@@ -158,6 +158,18 @@ DESTRUCTIVE: dict[str, str] = {
         "Submits an experiment to Apple's App Review. Externally visible and "
         "not silently undoable."
     ),
+    "play_listing_update": (
+        "Overwrites live Google Play listing text for every language passed, in "
+        "one commit. The changes go to Google review unless send_for_review is "
+        "false (held in Play Console); other pending Play Console changes may "
+        "be submitted with them."
+    ),
+    "play_images_replace": (
+        "Deletes a live Google Play image set and uploads the given files in its "
+        "place. The replaced images cannot be restored from here. The change "
+        "goes to Google review unless send_for_review is false (held in Play "
+        "Console)."
+    ),
     "experiment_delete": "Deletes a product page optimization experiment.",
     "experiment_delete_treatment": "Deletes an experiment treatment.",
     # --- irreversible local history, not re-derivable --------------------
@@ -288,6 +300,9 @@ READ_ONLY: frozenset[str] = frozenset({
     "metadata_get_snapshot",
     "metadata_keyword_coverage",
     "play_apps_list",
+    # play_listing_translate is left unclassified like metadata_translate: it bills AI.
+    "play_images_list",
+    "play_listing_get",
     "presets_get",
     "presets_list",
     # --- pricing (preview/resolve compute, they do not apply) ---

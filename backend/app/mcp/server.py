@@ -48,6 +48,7 @@ from app.mcp.tools import (  # noqa: E402, F401
     listing,
     metadata,
     play_apps,
+    play_listing,
     pricing,
     presets,
     previews,

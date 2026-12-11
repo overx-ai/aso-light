@@ -44,6 +44,64 @@ export interface PlayAppSyncResponse {
   errors: string[];
 }
 
+export interface PlayListingFields {
+  title: string;
+  short_description: string;
+  full_description: string;
+  video: string;
+}
+
+export interface PlayListing extends PlayListingFields {
+  language: string;
+}
+
+export interface PlayListingResponse {
+  default_language: string | null;
+  listings: PlayListing[];
+}
+
+export interface PlayListingChange {
+  language: string;
+  before: PlayListingFields | null;
+  after: PlayListingFields;
+}
+
+export interface PlayListingUpdateResult {
+  languages: string[];
+  sent_for_review: boolean;
+}
+
+export type PlayFieldKind =
+  | "play_title"
+  | "play_short_description"
+  | "play_full_description";
+
+export type PlayImageType =
+  | "phoneScreenshots"
+  | "sevenInchScreenshots"
+  | "tenInchScreenshots"
+  | "tvScreenshots"
+  | "wearScreenshots"
+  | "icon"
+  | "featureGraphic"
+  | "tvBanner";
+
+export interface PlayImage {
+  id: string;
+  url: string;
+  sha256: string;
+}
+
+export interface PlayImagesResponse {
+  language: string;
+  images: Partial<Record<PlayImageType, PlayImage[]>>;
+}
+
+export interface PlayImagesReplaceResult {
+  uploaded: number;
+  skipped: boolean;
+}
+
 export interface Territory {
   id: number;
   code: string;

@@ -24,7 +24,8 @@ import {
 } from "@tabler/icons-react";
 import { useAuth } from "@/lib/auth";
 import { useApps } from "@/lib/hooks";
-import AppNavItem from "@/components/AppNavItem";
+import { usePlayApps } from "@/lib/play-hooks";
+import AppNavItem, { PLAY_SUB_ROUTES } from "@/components/AppNavItem";
 
 const NAV_ITEMS = [
   { label: "Dashboard", icon: IconDashboard, path: "/" },
@@ -35,9 +36,11 @@ const NAV_ITEMS = [
 function useCurrentAppName(): string | undefined {
   const { id } = useParams<{ id: string }>();
   const { data: apps } = useApps();
-  if (!id || !apps) return undefined;
-  const app = apps.find((a) => String(a.id) === id);
-  return app?.name;
+  const { data: playApps } = usePlayApps();
+  if (!id) return undefined;
+  return [...(apps ?? []), ...(playApps ?? [])].find(
+    (a) => String(a.id) === id,
+  )?.name;
 }
 
 function HeaderTitle() {
@@ -56,6 +59,7 @@ export default function Layout() {
   const location = useLocation();
   const { user, logout } = useAuth();
   const { data: apps, isLoading: appsLoading } = useApps();
+  const { data: playApps } = usePlayApps();
 
   const handleLogout = () => {
     logout();
@@ -144,14 +148,25 @@ export default function Layout() {
             <Skeleton height={32} />
             <Skeleton height={32} />
           </Stack>
-        ) : !apps || apps.length === 0 ? (
+        ) : !apps?.length && !playApps?.length ? (
           <Text size="xs" c="dimmed" px="sm">
             No apps synced yet.
           </Text>
         ) : (
-          apps.map((app) => (
-            <AppNavItem key={app.id} app={app} onNavigate={toggle} />
-          ))
+          <>
+            {apps?.map((app) => (
+              <AppNavItem key={app.id} app={app} onNavigate={toggle} />
+            ))}
+            {playApps?.map((app) => (
+              <AppNavItem
+                key={app.id}
+                app={app}
+                basePath={`/play/apps/${app.id}`}
+                subRoutes={PLAY_SUB_ROUTES}
+                onNavigate={toggle}
+              />
+            ))}
+          </>
         )}
       </AppShell.Navbar>
 

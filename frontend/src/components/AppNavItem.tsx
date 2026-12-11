@@ -18,14 +18,22 @@ import {
   IconFlask,
   IconSparkles,
 } from "@tabler/icons-react";
-import type { App } from "@/types";
+import type { Icon } from "@tabler/icons-react";
+
+export interface AppSubRoute {
+  path: string;
+  label: string;
+  icon: Icon;
+}
 
 interface AppNavItemProps {
-  app: App;
+  app: { id: number; name: string; icon_url: string | null };
+  basePath?: string;
+  subRoutes?: AppSubRoute[];
   onNavigate?: () => void;
 }
 
-const SUB_ROUTES = [
+const APPLE_SUB_ROUTES: AppSubRoute[] = [
   { path: "growth", label: "Growth", icon: IconBulb },
   { path: "pricing", label: "Pricing", icon: IconCoin },
   { path: "keywords", label: "Keywords", icon: IconKeyboard },
@@ -43,12 +51,20 @@ const SUB_ROUTES = [
   { path: "revenuecat", label: "RevenueCat", icon: IconCash },
 ];
 
-export default function AppNavItem({ app, onNavigate }: AppNavItemProps) {
+export const PLAY_SUB_ROUTES: AppSubRoute[] = [
+  { path: "listing", label: "Listing", icon: IconFileDescription },
+];
+
+export default function AppNavItem({
+  app,
+  basePath = `/apps/${app.id}`,
+  subRoutes = APPLE_SUB_ROUTES,
+  onNavigate,
+}: AppNavItemProps) {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const appBasePath = `/apps/${app.id}`;
-  const isActive = location.pathname.startsWith(appBasePath);
+  const isActive = location.pathname.startsWith(`${basePath}/`);
 
   const icon = app.icon_url ? (
     <Image src={app.icon_url} alt={app.name} w={20} h={20} radius={4} />
@@ -64,8 +80,8 @@ export default function AppNavItem({ app, onNavigate }: AppNavItemProps) {
       defaultOpened={isActive}
       childrenOffset={32}
     >
-      {SUB_ROUTES.map((sub) => {
-        const path = `${appBasePath}/${sub.path}`;
+      {subRoutes.map((sub) => {
+        const path = `${basePath}/${sub.path}`;
         return (
           <NavLink
             key={sub.path}

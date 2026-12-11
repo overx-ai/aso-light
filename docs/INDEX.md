@@ -38,7 +38,7 @@ updated: 2026-12-11
 | [017 - IAP Lifecycle + Price Schedules](017-iap-lifecycle-and-price-schedules.md) | IAP create/update/delete write paths, immutables, `familySharable` spelling, the never-priced 404 probe, the whole-schedule-replace apply guard, and the clone/growth MCP tools |
 | [020 - Documentation Audit (2026-09-22)](020-documentation-audit.md) | Tree map, what was archived/deleted/merged, and the open judgment calls |
 | [016 - Apple Ads Platform API (Research)](016-apple-ads-platform-api-research.md) | Research-only: Apple's new unified Ads API (v1.0, Aug 2026) supersedes the v5 Campaign Management API ASO-Light uses today, sunset Jan 26 2027 — comparison table + current-integration inventory, no migration work yet |
-| [022 - Google Play](022-google-play.md) | Service-account keys, app sync, how Play apps are stored and kept out of Apple code |
+| [022 - Google Play](022-google-play.md) | Service-account keys, app sync, store listing editor, how Play apps are kept out of Apple code |
 
 ## Specs
 
@@ -56,7 +56,7 @@ updated: 2026-12-11
 | [022 - Consent Gate Covers Destructive Writes](specs/022-consent-gate-covers-destructive-writes.md) | Gate sync tools with `apply=True`, `asa_unassign_cpp`, pricing localization updates; confirm before Apply to all territories | approved |
 | [029 - Google Play Base](specs/029-google-play-base.md) | Credentials, app sync, client | done |
 | [030 - Google Play Pricing](specs/030-google-play-pricing.md) | Per-country Play prices; needs a real key first | approved |
-| [031 - Google Play Store Listing](specs/031-google-play-store-listing.md) | Play listing text, images, translation | approved |
+| [031 - Google Play Store Listing](specs/031-google-play-store-listing.md) | Play listing text, images, translation | done |
 | [023 - CI Gates and Local Postgres](specs/023-ci-gates-and-local-postgres.md) | Lint and Alembic check in CI, bump vulnerable frontend deps, loopback Postgres | approved |
 
 ## Documentation Tree
