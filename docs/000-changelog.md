@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-12-12
+updated: 2026-12-19
 ---
 
 # 000 - Changelog
@@ -11,6 +11,9 @@ updated: 2026-12-12
 > out. Nothing to do unless you are about to cut a release.
 
 ## [Unreleased]
+
+### Added — China mainland compliance reminder (2026-12-19)
+- While an app is on sale in China, the Availability page and the MCP `availability_get` / `availability_update` tools list the two App Compliance declarations Apple requires (Security Assessment, AI Generated or Synthetic Content), what each needs and the January 31, 2027 deadline, as `china_compliance` ([docs/002](002-asc-integration.md)). Apple's API does not expose the declarations, so they are completed in App Store Connect and the reminder does not clear itself.
 
 ### Added — Google Play store listing (2026-12-12)
 - Edit, AI-translate and publish Play title, short and full description and video per language, several languages in one commit, plus replace image sets, in the UI (`/play/apps/{id}/listing`) and over MCP (`play_listing_get`, `play_listing_update`, `play_listing_translate`, `play_images_list`, `play_images_replace`) ([spec 031](specs/031-google-play-store-listing.md), [docs/022](022-google-play.md)). Publishing goes to Google review unless held; stale text is a 409, a review in progress a 423. Not yet tried on a real Google account.

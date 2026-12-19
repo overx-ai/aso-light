@@ -384,9 +384,22 @@ export interface TerritoryAvailability {
   preorder_enabled: boolean;
 }
 
+export interface ComplianceDeclaration {
+  name: string;
+  required_if_yes: string;
+}
+
+export interface ChinaComplianceNotice {
+  message: string;
+  deadline: string;
+  help_url: string;
+  declarations: ComplianceDeclaration[];
+}
+
 export interface AppAvailabilityResponse {
   available_in_new_territories: boolean;
   territories: TerritoryAvailability[];
+  china_compliance: ChinaComplianceNotice | null;
 }
 
 export interface AppAvailabilityUpdateRequest {

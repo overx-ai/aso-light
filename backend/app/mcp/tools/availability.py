@@ -48,7 +48,11 @@ def _build_response(
 
 @mcp.tool(name="availability_get")
 async def get_availability_tool(app_id: int) -> AppAvailabilityResponse:
-    """Fetch current per-territory availability for an app from Apple."""
+    """Fetch current per-territory availability for an app from Apple.
+
+    ``china_compliance`` is a reminder to relay to the user, not Apple's status:
+    those declarations can only be read and completed in App Store Connect.
+    """
     async with session_scope() as session:
         app = await resolve_app(app_id, session)
         territory_names = await _territory_name_map(session)
@@ -72,6 +76,9 @@ async def update_availability_tool(
     ``disabled_territories`` is an alpha-2 list of territories the user wants
     OFF; everything else stays available. Refuses to make the app globally
     unavailable.
+
+    ``china_compliance`` is a reminder to relay to the user, not Apple's status:
+    those declarations can only be read and completed in App Store Connect.
     """
     async with session_scope() as session:
         app = await resolve_app(app_id, session)

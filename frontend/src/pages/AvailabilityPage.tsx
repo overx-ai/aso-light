@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
   Alert,
+  Anchor,
   Badge,
   Button,
   Container,
@@ -35,6 +36,9 @@ export default function AvailabilityPage() {
   const { id: appId } = useParams<{ id: string }>();
   const { data: apps } = useApps();
   const app = apps?.find((a) => String(a.id) === appId);
+  const ascAppUrl = app?.asc_app_id
+    ? `https://appstoreconnect.apple.com/apps/${app.asc_app_id}`
+    : "https://appstoreconnect.apple.com";
 
   const { data, isLoading, error, refetch, isFetching } = useAppAvailability(
     appId ?? "",
@@ -193,6 +197,44 @@ export default function AvailabilityPage() {
         {error && (
           <Alert color="red" icon={<IconAlertCircle size={16} />}>
             Failed to load availability from Apple.
+          </Alert>
+        )}
+
+        {data?.china_compliance && (
+          <Alert
+            color="yellow"
+            icon={<IconAlertCircle size={16} />}
+            title={`China mainland compliance: deadline ${data.china_compliance.deadline}`}
+          >
+            <Stack gap="xs">
+              <Text size="sm">{data.china_compliance.message}</Text>
+              {data.china_compliance.declarations.map((d) => (
+                <Text size="sm" key={d.name}>
+                  <strong>{d.name}</strong>. If you answer Yes:{" "}
+                  {d.required_if_yes}
+                </Text>
+              ))}
+              <Group gap="md">
+                <Button
+                  component="a"
+                  href={ascAppUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  size="xs"
+                  variant="default"
+                >
+                  Open App Store Connect
+                </Button>
+                <Anchor
+                  href={data.china_compliance.help_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  size="sm"
+                >
+                  Apple's requirements
+                </Anchor>
+              </Group>
+            </Stack>
           </Alert>
         )}
 

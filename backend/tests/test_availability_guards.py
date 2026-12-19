@@ -10,6 +10,7 @@ import pytest
 from app.mcp.server import mcp
 from app.mcp.tools import availability as availability_tools
 from app.models.app import App
+from app.schemas.availability import AppAvailabilityResponse, TerritoryAvailability
 from app.services.asc.availability import ASCAvailabilityService
 from app.services.asc.errors import ASCRequestInvalidError
 
@@ -57,3 +58,18 @@ async def test_malformed_apple_body_is_not_reported_as_a_bad_request(monkeypatch
     tool = await mcp.get_tool("availability_update")
     with pytest.raises(json.JSONDecodeError):
         await tool.run({"app_id": 1, "body": {"disabled_territories": ["US"]}})
+
+
+@pytest.mark.parametrize(
+    ("states", "expected"),
+    [({"CN": True}, True), ({"CN": False, "US": True}, False), ({"US": True}, False)],
+)
+def test_china_compliance_notice_only_when_on_sale_in_china(states, expected):
+    response = AppAvailabilityResponse(
+        available_in_new_territories=True,
+        territories=[
+            TerritoryAvailability(territory_code=code, territory_name=code, available=on)
+            for code, on in states.items()
+        ],
+    )
+    assert (response.model_dump()["china_compliance"] is not None) is expected

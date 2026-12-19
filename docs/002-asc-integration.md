@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-04-26
+updated: 2026-12-19
 ---
 
 # 002 - App Store Connect API Integration
@@ -152,6 +152,10 @@ POST /v1/inAppPurchaseLocalizations
 PATCH /v1/inAppPurchaseLocalizations/{id}
 ```
 > **Note**: IAP localizations don't exist as a nested relationship on `/v1/inAppPurchases`. Must use `/v2/inAppPurchases/{id}?include=...` to list them. See [004 - Localization Management](004-localization-management.md).
+
+### Not in the API: App Compliance (China mainland)
+
+The "Security Assessment" and "AI Generated or Synthetic Content" declarations (App Store Connect → General → App Compliance) have no endpoint as of OpenAPI spec 4.6.1, so they can only be read and completed on the web, by an Account Holder or Admin. `AppAvailabilityResponse.china_compliance` is a static reminder shown while the app is on sale in China; it is not Apple's status.
 
 ## JSON:API Response Format
 
