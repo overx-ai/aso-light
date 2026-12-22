@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any, get_args
@@ -71,6 +72,7 @@ from app.schemas.pricing import (
     SubscriptionUpdate,
     SyncPricesResponse,
 )
+from app.data.stopwords import language_of
 from app.data.territories import ALPHA2_TO_ALPHA3
 from app.services.asc.availability import ASCAvailabilityService
 from app.services.asc.client import ASCClient
@@ -86,6 +88,7 @@ from app.services.asc.pricing import (
     ASCPricingService,
     subscription_price_start_date,
 )
+from app.services.keywords.cross_localization import CROSS_LOCALIZATION_DATA, canonical_locale
 from app.services.pricing.currency import effective_currency
 from app.services.pricing.intro_offers import FreeTrialResult, apply_free_trial
 from app.services.pricing.preview import build_preview_items
@@ -1857,15 +1860,22 @@ def _parse_intro_offer(item: dict) -> IntroOfferResponse:
     )
 
 
-def _normalize_locale(loc: str) -> str:
-    """Reduce a locale tag to its primary subtag for matching.
+# en, es, fr, pt and zh: Apple keeps separate texts per region or script.
+_REGIONAL_LANGUAGES = {
+    language
+    for language, count in Counter(
+        language_of(code) for code in {entry["locale"] for entry in CROSS_LOCALIZATION_DATA}
+    ).items()
+    if count > 1
+}
 
-    Apple stores some short codes in their canonical regional form
-    (``th`` -> ``th-TH``, ``uk`` -> ``uk-UA``). Comparing on the primary
-    subtag lets us recognise that a request for ``th`` already exists
-    as ``th-TH`` and PATCH instead of POST.
-    """
-    return loc.split("-", 1)[0].lower()
+
+def _locale_key(locale: str) -> str:
+    """Equal for two codes of the same App Store locale. Apple may return ``th`` as ``th-TH``, so the
+    language decides, except where that would mix up ``en-US`` and ``en-GB``."""
+    code = canonical_locale(locale)
+    language = language_of(code)
+    return code if language in _REGIONAL_LANGUAGES else language
 
 
 async def _bulk_sync_localizations(
@@ -1886,16 +1896,13 @@ async def _bulk_sync_localizations(
         BulkLocalizationResponse with counts and final state.
     """
     existing_by_exact: dict[str, dict] = {}
-    existing_by_prefix: dict[str, dict] = {}
+    existing_by_key: dict[str, dict] = {}
     for item in existing:
         locale = item.get("attributes", {}).get("locale", "")
         if not locale:
             continue
         existing_by_exact[locale] = item
-        # Last writer wins for collisions (e.g. pt-PT vs pt-BR) — the
-        # exact-match dict takes precedence in lookup, so prefix
-        # collisions only matter when the requester sent a bare prefix.
-        existing_by_prefix[_normalize_locale(locale)] = item
+        existing_by_key[_locale_key(locale)] = item
 
     created = 0
     updated = 0
@@ -1910,8 +1917,12 @@ async def _bulk_sync_localizations(
     for loc in requested:
         existing_item = (
             existing_by_exact.get(loc.locale)
-            or existing_by_prefix.get(_normalize_locale(loc.locale))
+            or existing_by_key.get(_locale_key(loc.locale))
         )
+        if existing_item is not None and existing_item["id"] in matched_ids:
+            failed += 1
+            errors.append(f"{loc.locale}: this language is in the request twice")
+            continue
         try:
             if existing_item is not None:
                 resource = await update_fn(

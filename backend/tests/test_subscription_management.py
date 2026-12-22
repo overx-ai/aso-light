@@ -442,12 +442,69 @@ async def test_bulk_sync_exact_match_wins_over_prefix():
     assert resp.updated == 1
 
 
-def test_normalize_locale_strips_region():
-    from app.api.v1.pricing import _normalize_locale
-    assert _normalize_locale("th-TH") == "th"
-    assert _normalize_locale("uk-UA") == "uk"
-    assert _normalize_locale("EN-US") == "en"
-    assert _normalize_locale("ru") == "ru"
+async def _sync_texts(existing: dict[str, str], requested: dict[str, str]):
+    """Run the bulk save against a fake Apple that holds ``{locale: name}``."""
+    from app.api.v1.pricing import _bulk_sync_localizations
+    from app.schemas.pricing import LocalizationCreate
+
+    apple = dict(existing)
+
+    def resource(locale: str) -> dict:
+        return {"id": locale, "attributes": {"locale": locale, "name": apple[locale], "description": "d"}}
+
+    async def write(locale: str, name: str, _description: str) -> dict:
+        apple[locale] = name
+        return {"data": resource(locale)}
+
+    response = await _bulk_sync_localizations(
+        existing=[resource(locale) for locale in existing],
+        requested=[
+            LocalizationCreate(locale=locale, name=name, description="d")
+            for locale, name in requested.items()
+        ],
+        create_fn=write,
+        update_fn=write,
+    )
+    return apple, response
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("present", "added"),
+    [("zh-Hans", "zh-Hant"), ("en-US", "en-GB"), ("pt-PT", "pt-BR"), ("es-ES", "es-MX"), ("fr-FR", "fr-CA")],
+)
+async def test_bulk_sync_creates_a_sibling_language_instead_of_overwriting(present, added):
+    apple, response = await _sync_texts({present: "old"}, {present: "kept", added: "new"})
+
+    assert apple == {present: "kept", added: "new"}
+    assert (response.created, response.updated, response.failed) == (1, 1, 0)
+
+
+@pytest.mark.asyncio
+async def test_bulk_sync_never_writes_one_record_twice():
+    apple, response = await _sync_texts({"th-TH": "old"}, {"th-TH": "first", "th": "second"})
+
+    assert apple == {"th-TH": "first"}
+    assert (response.updated, response.failed) == (1, 1)
+    assert response.errors[0].startswith("th: ")
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "same"),
+    [
+        ("th", "th-TH", True),
+        ("uk", "uk-UA", True),
+        ("nl", "nl-NL", True),
+        ("nb", "no", True),
+        ("en_us", "en-US", True),
+        ("zh", "zh-Hans", False),
+        ("en-GB", "en-IN", False),
+    ],
+)
+def test_locale_key_matches_only_the_same_locale(first, second, same):
+    from app.api.v1.pricing import _locale_key
+
+    assert (_locale_key(first) == _locale_key(second)) is same
 
 
 # ---------------------------------------------------------------------------

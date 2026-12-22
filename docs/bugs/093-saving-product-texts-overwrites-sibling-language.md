@@ -27,8 +27,10 @@ Subscriptions and IAPs, the page and the MCP bulk tools are all affected.
 
 ## Fix
 
-- Fall back only when the two codes mean the same locale: one of them has no region or script (`th` and `th-TH`), and exactly one existing record matches. `zh`, `pt`, `en`, `es` and `fr` without a region are ambiguous, so they never match by prefix.
-- Never update one existing record twice in a run: report the second as an error in `errors`.
+- Two codes match only when they name the same App Store locale: equal after `canonical_locale`, or in a language for which Apple has a single locale (`th` and `th-TH`). Languages with several (en, es, fr, pt, zh, read from Apple's table) never match by language.
+- One record is never written twice in a run: the second row is reported in `errors`.
+
+Texts already overwritten cannot be restored by the app.
 
 ## Regression test
 
