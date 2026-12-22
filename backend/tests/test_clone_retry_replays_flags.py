@@ -36,7 +36,7 @@ class _FakeCloner:
         return {
             "target_asc_id": "sub-new",
             "steps": [],
-            "errors": ["archive_source: 500 boom"],
+            "errors": [],
         }
 
 

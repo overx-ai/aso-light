@@ -18,6 +18,7 @@ from app.api.v1._deps import _get_asc_client_for_app
 from app.api.v1.clone import (
     _IAP_TYPE_TO_RC,
     _PERIOD_TO_ISO,
+    RC_SWAP_GATED_WARNING,
     _row_to_out,
     finalize_swap,
     start_clone_operation,
@@ -93,6 +94,11 @@ def _ios_checklist(
             "entitlement lookup set additively. Do NOT remove the old "
             "productId — existing subscribers still bill on it.",
         ]
+    elif RC_SWAP_GATED_WARNING in warnings:
+        items.append(
+            "Do not change iOS yet: the retry finishes the new product and then "
+            f"updates RevenueCat. Path 1 / Path 2 guidance: {IOS_DOC_PATH}.",
+        )
     elif rc_connected and not rc_swap_ok:
         items += [
             "RevenueCat swap reported errors — fix RC linkage before any iOS "

@@ -4,7 +4,7 @@ title: "The RevenueCat swap re-points packages at a clone that failed at Apple"
 status: open
 priority: p1
 created: 2026-12-02
-updated: 2026-12-02
+updated: 2026-12-22
 source: bug 042 review
 repo: aso-light
 files: backend/app/api/v1/clone.py, backend/tests/test_swap_skips_revenuecat_after_asc_errors.py
@@ -24,8 +24,14 @@ The RevenueCat step is gated on "a target exists", not on "the target is complet
 
 ## Fix
 
-When `asc_errs` is non-empty, do not call `swap.swap`; record one RevenueCat step `swap` / `skipped` with a fixed detail (`ASC clone incomplete — retry the operation`). A retry that clones cleanly then runs it. Both REST and MCP go through `finalize_swap`, so one change covers them.
+`finalize_swap` (`backend/app/api/v1/clone.py`), the one path of REST, MCP and both retries: with a non-empty `asc_errs` it makes no RevenueCat call and records one step `swap` / `skipped` (`RC_SWAP_SKIPPED_DETAIL`). The operation is `partial`, and `RC_SWAP_GATED_WARNING` joins the warnings and the error log.
+
+A retry creates a new operation row and runs the clone again, so the skipped step is never read back as done; a clean retry runs the RevenueCat swap.
+
+The MCP checklist (`backend/app/mcp/tools/swap.py`) told the operator to attach the new productId to the packages by hand after any RevenueCat problem. After a skipped swap it now says to retry instead.
+
+A failed archive of the old product also counts as an ASC error, so it holds the RevenueCat swap back until a retry archives it.
 
 ## Regression test
 
-`backend/tests/test_swap_skips_revenuecat_after_asc_errors.py`: `finalize_swap` with `asc_errs=["prices: …"]` and a RevenueCat credential makes no RevenueCat call and reports the step `skipped`; with no ASC errors it runs.
+`backend/tests/test_swap_skips_revenuecat_after_asc_errors.py`: a REST subscription clone and an MCP IAP swap whose clone reports a failed price make no RevenueCat call and report the step `skipped`; the MCP checklist does not advise attaching by hand; a retry that clones cleanly runs the swap.

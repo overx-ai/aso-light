@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-05-09
-updated: 2026-12-02
+updated: 2026-12-22
 ---
 
 # 006 — Product Swap & iOS Integration
@@ -52,6 +52,10 @@ operation is `partial`, and the old product stays on sale. Fix the cause and
 call `clone_retry_operation`; a retry that completes archives the source. A
 source whose prices were never synced locally fails the price step with a
 "sync its prices and retry" detail rather than cloning unpriced.
+
+RevenueCat follows the same rule: after any failed App Store Connect step the
+operation records one RevenueCat step, `swap` / `skipped`, and nothing changes in
+RevenueCat. A retry that completes the clone runs the RevenueCat swap.
 
 The **subscription group is preserved** by the swap — that's the key invariant
 the iOS-side guidance below depends on. Group identity is what RevenueCat's

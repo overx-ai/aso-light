@@ -180,6 +180,12 @@ IAP_STILL_LIVE_WARNING = (
     "Old IAP is still live in the App Store — remove it from your next App "
     "Version submission manually; keep honoring it server-side until then."
 )
+RC_SWAP_GATED_WARNING = (
+    "RevenueCat was not touched — the new product is incomplete in App Store "
+    "Connect. Fix the failed steps and retry the operation; do not attach the "
+    "new product by hand before that."
+)
+RC_SWAP_SKIPPED_DETAIL = "ASC clone incomplete — retry the operation"
 
 
 def _swap_warnings(
@@ -249,7 +255,15 @@ async def finalize_swap(
     rc_cred = await _get_rc_credential(app, user_id, session)
     rc_connected = rc_cred is not None
 
-    if swap_revenuecat and op.target_asc_id and rc_cred is not None:
+    rc_swap_wanted = bool(
+        swap_revenuecat and op.target_asc_id and rc_cred is not None
+    )
+    rc_swap_gated = rc_swap_wanted and bool(asc_errs)
+    if rc_swap_gated:
+        op.revenuecat_steps_json = [
+            {"name": "swap", "status": "skipped", "detail": RC_SWAP_SKIPPED_DETAIL},
+        ]
+    elif rc_swap_wanted:
         async with RevenueCatClient.from_credential(rc_cred) as rc_client:
             swap = RevenueCatProductSwap(rc_client, rc_cred.rc_app_id)
             try:
@@ -275,6 +289,8 @@ async def finalize_swap(
         archive_status,
         archive_requested=CloneScope(**(op.scope_json or {})).auto_archive,
     )
+    if rc_swap_gated:
+        warnings.append(RC_SWAP_GATED_WARNING)
 
     if op.target_asc_id is None:
         op.status = "failed"
