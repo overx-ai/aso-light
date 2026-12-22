@@ -19,14 +19,13 @@ import asyncio
 import base64
 import json
 import logging
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from app.data.territories import ALPHA2_TO_ALPHA3
 from app.services.asc.errors import (
     ASCAPIError,
-    ASCNetworkError,
-    ASCRateLimitError,
     ASCRequestInvalidError,
     asc_error_detail,
 )
@@ -57,6 +56,15 @@ def _decode_territory_availability_id(encoded: str) -> tuple[str, str] | None:
         return payload.get("s", ""), payload.get("t", "")
     except Exception:
         return None
+
+
+def _is_outage(exc: ASCAPIError) -> bool:
+    return exc.status_code == 429 or exc.status_code >= 500
+
+
+def _most_common(errors: dict[str, ASCAPIError]) -> ASCAPIError:
+    counts = Counter(asc_error_detail(exc) for exc in errors.values())
+    return max(errors.values(), key=lambda exc: counts[asc_error_detail(exc)])
 
 
 @dataclass(frozen=True)
@@ -128,7 +136,8 @@ class ASCAvailabilityService:
         Diffs the requested set against Apple's current snapshot and
         PATCHes only the territories that actually need to flip.
         A territory that fails does not stop the others; its reason is in
-        ``failures``. Raises only when every territory failed.
+        ``failures``, unless the read-back shows the change was applied.
+        Raises only when every territory failed, with the most common reason.
 
         The ``availableInNewTerritories`` flag lives on the parent
         ``appAvailabilities`` resource which Apple marks read-only after
@@ -178,6 +187,9 @@ class ASCAvailabilityService:
         sem = asyncio.Semaphore(_PATCH_CONCURRENCY)
         errors: dict[str, ASCAPIError] = {}
         outage: ASCAPIError | None = None
+        unreadable = ASCAPIError(
+            502, {"errors": [{"detail": UPDATE_UNCONFIRMED_DETAIL}]},
+        )
 
         async def _patch_one(alpha2: str, target: bool) -> None:
             nonlocal outage
@@ -201,26 +213,31 @@ class ASCAvailabilityService:
                     await self.client._patch(
                         f"/territoryAvailabilities/{ta_id}", json=body,
                     )
-                except (ASCNetworkError, ASCRateLimitError) as exc:
-                    errors[alpha2] = outage = exc
                 except ASCAPIError as exc:
                     errors[alpha2] = exc
+                    if _is_outage(exc):
+                        outage = exc
                 except ValueError:
-                    errors[alpha2] = ASCAPIError(
-                        502, {"errors": [{"detail": UPDATE_UNCONFIRMED_DETAIL}]},
-                    )
+                    errors[alpha2] = unreadable
 
         await asyncio.gather(*[_patch_one(a, t) for a, t in to_patch.items()])
 
+        if len(errors) == len(to_patch) and unreadable not in errors.values():
+            raise _most_common(errors)
+
+        snapshot = await self._read_back(asc_app_id, current, to_patch.keys() - errors)
+        # A lost or unreadable answer does not mean the change was refused.
+        state = {t["territory_code"]: t["available"] for t in snapshot["territories"]}
+        errors = {a: exc for a, exc in errors.items() if state.get(a) != to_patch[a]}
         if len(errors) == len(to_patch):
-            raise next(iter(errors.values()))
+            raise _most_common(errors)
 
         logger.info(
             "App availability patched: app=%s flipped=%d failed=%s",
             asc_app_id, len(to_patch) - len(errors), sorted(errors),
         )
         return AvailabilityUpdate(
-            snapshot=await self._read_back(asc_app_id, current, to_patch.keys() - errors),
+            snapshot=snapshot,
             failures={code: asc_error_detail(errors[code]) for code in sorted(errors)},
         )
 

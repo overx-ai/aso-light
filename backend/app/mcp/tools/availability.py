@@ -57,7 +57,7 @@ async def update_availability_tool(
     unavailable.
 
     An update can succeed in part: ``failed_territories`` lists each territory
-    Apple did not change and why. Report them; the same call retries only those.
+    Apple did not change or confirm, and why. Report them; the same call retries only those.
 
     ``china_compliance`` is a reminder to relay to the user, not Apple's status:
     those declarations can only be read and completed in App Store Connect.

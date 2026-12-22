@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-12-19
+updated: 2026-12-22
 ---
 
 # 002 - App Store Connect API Integration
@@ -83,7 +83,9 @@ _BACKOFF_BASE = 1.0           # exponential: 1s, 2s, 4s, 8s, 16s, 32s
 - Services never call `_get_client()` or `_throttle()` themselves: a raw `httpx` call gets no retry, no token refresh and no error mapping (bug 045, pinned by `test_asc_raw_http_removed.py`)
 
 ### Error Handling
-- **401**: Token expired → regenerate and retry once
+- **401**: Token expired → new token on the open connection, retry once. Closing the connection would drop the requests other tasks have in flight
+- **404 on a retried DELETE**: success, when an earlier attempt got a 5xx or no answer
+- **Error body that is not JSON** (a gateway page): logged, never shown; the message is "ASC API error {status}"
 - **429**: Rate limited → exponential backoff (up to 6 retries, max ~32s delay)
 - **4xx/5xx**: Raise `ASCAPIError` with parsed Apple error messages
 - **REST mapping**: routes call `asc_http_exception(exc)` (`app/api/v1/_deps.py`): 400/404/409/422/429 keep their status, 401/403 → 502 (key rejected, re-upload the .p8), `ASCNetworkError` → 504 with a fixed detail, anything else → 502 (bug 027)
@@ -160,7 +162,7 @@ GET   /v1/apps/{app_id}/appAvailabilityV2
 GET   /v2/appAvailabilities/{id}/territoryAvailabilities
 PATCH /v1/territoryAvailabilities/{id}  ← one request per territory
 ```
-An update can succeed in part. `failed_territories` in the response lists each territory Apple did not change and why; only an update where every territory failed is an error (bug 045).
+An update can succeed in part. `failed_territories` in the response lists each territory Apple did not change or confirm, and why; only an update where every territory failed is an error (bug 045).
 
 ### Not in the API: App Compliance (China mainland)
 

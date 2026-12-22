@@ -2599,10 +2599,7 @@ async def upload_iap_review_screenshot(
                 iap.asc_iap_id, file_name, file_bytes
             )
         except ASCAPIError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Screenshot upload failed: {exc.message}",
-            )
+            raise asc_http_exception(exc) from exc
     return _parse_screenshot(result.get("data"))  # type: ignore[return-value]
 
 

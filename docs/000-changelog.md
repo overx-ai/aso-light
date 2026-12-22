@@ -12,6 +12,12 @@ updated: 2026-12-22
 
 ## [Unreleased]
 
+### Fixed — in-app purchase and availability calls survive a temporary Apple error (2026-12-22)
+- These calls skipped the shared Apple client, so a rate limit, an expired token or a dropped connection failed them at once ([bug 045](bugs/045-iap-and-availability-calls-bypass-asc-client.md), [docs/002](002-asc-integration.md)). They now retry like every other call. Creating an IAP is still never repeated after an unclear failure.
+- An availability update that succeeds in part returns `failed_territories` with a reason for each (REST, MCP and the Availability page).
+- A failed read of an IAP review screenshot is an error instead of "no screenshot".
+- An expired token no longer cuts off the other requests in flight, and a gateway error page is no longer shown in messages.
+
 ### Fixed — an IAP price change keeps prices set in App Store Connect (2026-12-22)
 - Applying IAP prices re-sent every untouched territory from the local cache, so a price changed in App Store Connect since the last sync was silently overwritten ([bug 044](bugs/044-iap-schedule-replace-trusts-stale-cache.md), [docs/017](017-iap-lifecycle-and-price-schedules.md)). Each apply now reads Apple's schedule first, compares the ±50% band with the live price, and stores what it applied.
 - An apply is refused, with nothing sent, when that read fails or is incomplete, when Apple reports no prices but some are stored, or when Apple lists an unknown territory. A sync now deletes prices Apple no longer has.

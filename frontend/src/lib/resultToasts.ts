@@ -76,7 +76,7 @@ export function availabilityUpdateToast(
     [
       `Snapshot saved · ${disabled} territories disabled.`,
       failed.length > 0 &&
-        `${failed.length} not changed: ${listErrors(
+        `${failed.length} failed: ${listErrors(
           failed.map((f) => `${f.territory_name}: ${f.reason}`),
         )}`,
     ],

@@ -1,3 +1,6 @@
+import asyncio
+import time
+
 import httpx
 import pytest
 
@@ -162,7 +165,7 @@ async def test_persistent_html_5xx_raises_api_error_not_a_json_decode_error(asc)
     with pytest.raises(ASCAPIError) as raised:
         await client._get("/apps")
     assert raised.value.status_code == 502
-    assert "Bad Gateway" in str(raised.value)
+    assert raised.value.message == "ASC API error 502"
 
 
 async def test_get_read_timeout_is_retried(asc):
@@ -242,18 +245,70 @@ async def test_binary_calls_exhausting_429_raise_a_rate_limit_error(asc, monkeyp
             await client._get_binary("https://download.example/segment")
 
 
-async def test_a_401_late_in_a_retry_chain_still_refreshes_the_token(asc, monkeypatch):
+async def test_a_401_late_in_a_retry_chain_still_refreshes_the_token(asc):
     calls: list[httpx.Request] = []
     client = asc(_scripted([503, 503, 401], calls))
-    closes: list[None] = []
-
-    async def close():
-        closes.append(None)
-
-    monkeypatch.setattr(client, "close", close)
+    client._token_issued_at = time.time()
 
     await client._get("/apps")
-    assert (len(calls), len(closes)) == (4, 1)
+    assert len(calls) == 4
+    assert client._is_token_expired()
+
+
+async def test_a_401_does_not_drop_the_requests_already_in_flight(monkeypatch):
+    client = ASCClient("issuer", "key", "unused")
+    tokens: list[str] = []
+
+    def mint() -> str:
+        tokens.append(f"token-{len(tokens) + 1}")
+        client._token_issued_at = time.time()
+        return tokens[-1]
+
+    monkeypatch.setattr(client, "_generate_token", mint)
+    monkeypatch.setattr(client_module, "_MIN_REQUEST_INTERVAL", 0)
+    both_sent, refreshed = asyncio.Event(), asyncio.Event()
+    sent: list[tuple[str, str]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        path, token = request.url.path.rsplit("/", 1)[1], request.headers["Authorization"]
+        sent.append((path, token))
+        if token == "Bearer token-2":
+            refreshed.set()
+            return httpx.Response(200, json={"data": path})
+        if len(sent) == 2:
+            both_sent.set()
+        await both_sent.wait()
+        if path == "slow":
+            await refreshed.wait()
+            assert not http.is_closed
+        return httpx.Response(401, json={"errors": []})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url=ASCClient.BASE_URL)
+    monkeypatch.setattr(client_module.httpx, "AsyncClient", lambda **_kwargs: http)
+
+    answers = await asyncio.gather(client._post("/fast"), client._post("/slow"))
+
+    assert answers == [{"data": "fast"}, {"data": "slow"}]
+    assert tokens == ["token-1", "token-2"]
+    assert len(sent) == 4
+
+
+@pytest.mark.parametrize("lost", [502, httpx.ReadTimeout("slow")])
+async def test_a_404_on_a_retried_delete_means_the_first_attempt_deleted_it(asc, lost):
+    calls: list[httpx.Request] = []
+    client = asc(_failing([lost, 404], calls))
+
+    await client._delete("/inAppPurchases/x")
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("before", [[], [httpx.ConnectError("refused")], [429]])
+async def test_a_404_on_a_delete_that_never_landed_is_an_error(asc, before):
+    client = asc(_failing([*before, 404], []))
+
+    with pytest.raises(ASCAPIError) as raised:
+        await client._delete("/inAppPurchases/x")
+    assert raised.value.status_code == 404
 
 
 async def test_a_second_401_raises_after_one_refresh(asc):

@@ -6,12 +6,17 @@ import re
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
+from fastapi import HTTPException, UploadFile
+from fastmcp.exceptions import ToolError
 
 from app.api.v1 import availability as availability_routes
+from app.api.v1 import pricing as pricing_routes
 from app.mcp.server import mcp
 from app.mcp.tools import availability as availability_tools
 from app.models.app import App
@@ -124,6 +129,28 @@ async def test_a_failed_screenshot_read_is_not_reported_as_no_screenshot(monkeyp
         await ASCPricingService(apple.client).get_iap_review_screenshot("IAP_1")
 
 
+async def test_a_screenshot_upload_whose_first_read_is_refused_uploads_nothing(monkeypatch):
+    apple = _Apple.replaying(monkeypatch, _error(401), _error(401))
+
+    async def resolve(*_args):
+        return SimpleNamespace(id=1, asc_iap_id="IAP_1")
+
+    async def get_client(*_args):
+        return apple.client
+
+    monkeypatch.setattr(pricing_routes, "_get_verified_app", resolve)
+    monkeypatch.setattr(pricing_routes, "_get_verified_iap", resolve)
+    monkeypatch.setattr(pricing_routes, "_get_asc_client_for_app", get_client)
+
+    with pytest.raises(HTTPException) as err:
+        await pricing_routes.upload_iap_review_screenshot(
+            app_id=1, iap_id=1, file=UploadFile(BytesIO(b"png"), filename="a.png"),
+            current_user={"user_id": "1"}, session=None,
+        )
+    assert (err.value.status_code, err.value.detail) == (502, ASC_KEY_REJECTED_DETAIL)
+    assert [r.method for r in apple.requests] == ["GET", "GET"]
+
+
 async def test_a_schedule_that_is_not_json_is_the_fixed_502(monkeypatch):
     apple = _Apple.replaying(monkeypatch, httpx.Response(200, text="<html>edge</html>"))
 
@@ -139,6 +166,7 @@ class _Store:
         self.ids = {_encode_territory_availability_id("APP_1", a3): a2 for a2, a3 in ALPHA3.items()}
         self.on_sale = dict.fromkeys(ALPHA3, True)
         self.failures = failures
+        self.applied_anyway: set[str] = set()
         self.unreachable_after_patch = False
         self.patched = False
 
@@ -146,9 +174,10 @@ class _Store:
         if request.method == "PATCH":
             self.patched = True
             code = self.ids[request.url.path.rsplit("/", 1)[1]]
+            if code not in self.failures or code in self.applied_anyway:
+                self.on_sale[code] = False
             if code in self.failures:
                 return self.failures[code]
-            self.on_sale[code] = False
             return httpx.Response(200, json={"data": {}})
         if self.patched and self.unreachable_after_patch:
             return httpx.ConnectError("down")
@@ -230,20 +259,37 @@ async def test_a_partial_availability_update_reports_every_failed_territory(
     }
 
 
-async def test_an_all_failed_availability_update_is_an_error(monkeypatch, disable):
-    apple = _Apple(monkeypatch, _Store(dict.fromkeys(ALPHA3, _error(409))))
+@pytest.mark.parametrize("codes", [["DE", "JP"], ["JP"]], ids=["partial", "all"])
+async def test_an_unreadable_answer_to_an_applied_change_is_not_a_failure(monkeypatch, disable, codes):
+    store = _Store(PARTIAL)
+    store.applied_anyway = {"JP"}
+    apple = _Apple(monkeypatch, store)
 
-    with pytest.raises(Exception, match="App Store Connect rejected|Apple rejected"):
+    result = await disable(apple.client, codes)
+
+    assert [f["territory_code"] for f in result["failed_territories"]] == [c for c in codes if c != "JP"]
+    assert {t["territory_code"]: t["available"] for t in result["territories"]}["JP"] is False
+
+
+async def test_an_all_failed_availability_update_raises_the_most_common_reason(monkeypatch, disable):
+    failures = {"US": _error(409, "Only US"), **dict.fromkeys(["DE", "FR", "JP"], _error(409, "Locked"))}
+    apple = _Apple(monkeypatch, _Store(failures))
+
+    with pytest.raises((HTTPException, ToolError), match="Locked"):
         await disable(apple.client, list(ALPHA3))
 
 
-async def test_an_outage_stops_the_update_instead_of_retrying_every_territory(monkeypatch):
+@pytest.mark.parametrize("failure, reason", [
+    (httpx.ConnectError("down"), ASC_UNREACHABLE_DETAIL),
+    (httpx.Response(503, text="<html>edge</html>"), "ASC API error 503"),
+], ids=["network", "5xx"])
+async def test_an_outage_stops_the_update_instead_of_retrying_every_territory(monkeypatch, failure, reason):
     monkeypatch.setattr("app.services.asc.availability._PATCH_CONCURRENCY", 1)
-    apple = _Apple(monkeypatch, _Store({"DE": httpx.ConnectError("down")}))
+    apple = _Apple(monkeypatch, _Store({"DE": failure}))
 
     update = await ASCAvailabilityService(apple.client).set_app_availability("APP_1", ["AE"], True)
 
-    assert update.failures == dict.fromkeys(["DE", "FR", "JP"], ASC_UNREACHABLE_DETAIL)
+    assert update.failures == dict.fromkeys(["DE", "FR", "JP"], reason)
     patched = {r.url.path for r in apple.requests if r.method == "PATCH"}
     assert len(patched) == 2
 

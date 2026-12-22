@@ -72,7 +72,7 @@ CHINA_COMPLIANCE_NOTICE = ChinaComplianceNotice(
 class AppAvailabilityResponse(BaseModel):
     available_in_new_territories: bool
     territories: list[TerritoryAvailability]
-    # Territories an update could not change; always empty on a read.
+    # Territories an update did not change or confirm; always empty on a read.
     failed_territories: list[TerritoryAvailabilityFailure] = []
 
     @computed_field

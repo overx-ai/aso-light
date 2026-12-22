@@ -523,7 +523,8 @@ async def test_resolve_app_target_territories_uses_app_availability():
                     # /v2/appAvailabilities/AV_1/territoryAvailabilities
                     # Two territoryAvailabilities encoded with payload
                     # {"s":"APP_1","t":"<alpha3>"}; only USA is available.
-                    import base64, json
+                    import base64
+                    import json
                     items = []
                     for alpha3, available in [("USA", True), ("DEU", False)]:
                         payload = json.dumps(

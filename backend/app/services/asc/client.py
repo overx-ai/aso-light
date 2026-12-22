@@ -46,7 +46,9 @@ def _error_body(response: httpx.Response) -> dict:
         body = None
     if isinstance(body, dict):
         return body
-    return {"errors": [{"detail": response.text[:500]}]}
+    # Logged, not returned: callers forward the error's message to users.
+    logger.warning("ASC API answered %d without a JSON object: %s", response.status_code, response.text[:500])
+    return {"errors": []}
 
 
 def _raise_for_status(response: httpx.Response) -> None:
@@ -101,6 +103,7 @@ class ASCClient:
         self.key_id = key_id
         self.private_key = private_key
         self._client: httpx.AsyncClient | None = None
+        self._authorization: str | None = None
         self._token_issued_at: float = 0.0
         self._rate_lock = asyncio.Lock()
         self._last_request_at: float = 0.0
@@ -153,24 +156,24 @@ class ASCClient:
     async def _get_client(self) -> httpx.AsyncClient:
         """Get or create an httpx async client with auth headers.
 
-        Recreates the client if the token has expired or the client is closed.
+        An expired token is replaced on the open client: closing it would drop
+        the requests other tasks have in flight, and a dropped POST is not retried.
         """
-        if (
-            self._client is None
-            or self._client.is_closed
-            or self._is_token_expired()
-        ):
-            await self.close()
-            token = self._generate_token()
+        if self._is_token_expired():
+            self._authorization = f"Bearer {self._generate_token()}"
+        if self._client is None or self._client.is_closed:
             self._client = httpx.AsyncClient(
                 base_url=self.BASE_URL,
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Content-Type": "application/json",
-                },
+                headers={"Content-Type": "application/json"},
                 timeout=30.0,
             )
+        self._client.headers["Authorization"] = self._authorization
         return self._client
+
+    def _expire_token(self, rejected: httpx.Request) -> None:
+        # A concurrent request may already have replaced the rejected token.
+        if rejected.headers.get("Authorization") == self._authorization:
+            self._token_issued_at = 0.0
 
     # ------------------------------------------------------------------
     # Core request method with retry logic
@@ -206,10 +209,12 @@ class ASCClient:
         Retried: 429 (global backoff, any method); 500/502/503/504 and
         timeouts or dropped connections on an idempotent method; a connect
         failure on any method. The first 401 refreshes the token when asked to.
+        A 404 on a DELETE whose earlier attempt may have landed is a 204.
         A network failure that is not retried, or outlasts the retries,
         raises :class:`ASCNetworkError`.
         """
         refreshed = False
+        may_have_landed = False
         for attempt in range(_MAX_RETRIES):
             last = attempt == _MAX_RETRIES - 1
             await self._throttle()
@@ -220,16 +225,19 @@ class ASCClient:
                     # The raised error carries fixed user-facing text; the cause is only logged.
                     logger.warning("ASC API %s unreachable: %s: %s", method, type(exc).__name__, exc)
                     raise ASCNetworkError(exc) from exc
+                may_have_landed |= not isinstance(exc, _NOT_SENT)
                 await _backoff(method, type(exc).__name__, attempt)
                 continue
 
+            status = response.status_code
+            if status == 404 and method == "DELETE" and may_have_landed:
+                return httpx.Response(204, request=response.request)
             if last:
                 return response
-            status = response.status_code
             if status == 401 and refresh_on_401 and not refreshed:
                 refreshed = True
                 logger.warning("ASC API returned 401, refreshing token")
-                await self.close()
+                self._expire_token(response.request)
                 continue
             if status == 429:
                 retry_after = _retry_after(response, attempt)
@@ -244,6 +252,7 @@ class ASCClient:
                 await asyncio.sleep(retry_after)
                 continue
             if status in _TRANSIENT_5XX and method in _IDEMPOTENT:
+                may_have_landed = True
                 await _backoff(method, str(status), attempt)
                 continue
             return response

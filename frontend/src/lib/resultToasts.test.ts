@@ -77,6 +77,6 @@ describe("availabilityUpdateToast", () => {
       china_compliance: null,
     });
     expect(toast.color).toBe("yellow");
-    expect(toast.message).toContain("1 not changed: Germany: Locked");
+    expect(toast.message).toContain("1 failed: Germany: Locked");
   });
 });
