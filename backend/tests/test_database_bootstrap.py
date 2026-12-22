@@ -7,7 +7,8 @@ from pathlib import Path
 
 from alembic import command
 import pytest
-from sqlalchemy import func, inspect, select
+from sqlalchemy import func, inspect, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.data.territories import TERRITORIES
@@ -92,6 +93,67 @@ def test_run_migrations_adds_personal_access_tokens_for_legacy_head():
 
     assert "personal_access_tokens" not in legacy_tables
     assert "personal_access_tokens" in head_tables
+
+
+def test_metric_grain_migration_keeps_the_newest_of_each_null_storefront_grain():
+    from app.db.bootstrap import _alembic_config
+
+    insert_metric = text(
+        "INSERT INTO asa_metric_daily"
+        " (id, dim_kind, dim_id, app_adam_id, date, storefront, impressions, spend_currency)"
+        " VALUES (:id, 'CAMPAIGN', :dim_id, '999', '2026-08-01', :storefront, :id, 'USD')"
+    )
+    seeded = [
+        (1, 1, None),
+        (2, 1, None),
+        (3, 1, None),
+        (4, 1, "USA"),
+        (5, 1, "DEU"),
+        (6, 2, None),
+    ]
+
+    async def go() -> tuple[list[int], list[int]]:
+        db_path, database_url = _temp_database_url("aso-light-metric-grain")
+        engine = create_async_engine(database_url)
+        config = _alembic_config(database_url)
+
+        async def insert(row_id: int, dim_id: int, storefront: str | None) -> None:
+            async with engine.begin() as conn:
+                await conn.execute(
+                    insert_metric,
+                    {"id": row_id, "dim_id": dim_id, "storefront": storefront},
+                )
+
+        async def ids() -> list[int]:
+            async with engine.connect() as conn:
+                rows = await conn.execute(text("SELECT id FROM asa_metric_daily ORDER BY id"))
+                return list(rows.scalars())
+
+        try:
+            await asyncio.to_thread(command.upgrade, config, "a7d3e9b1c5f4")
+            for row in seeded:
+                await insert(*row)
+
+            await asyncio.to_thread(command.upgrade, config, "head")
+            upgraded = await ids()
+            for storefront in (None, "USA"):
+                with pytest.raises(IntegrityError):
+                    await insert(7, 1, storefront)
+
+            await asyncio.to_thread(command.downgrade, config, "a7d3e9b1c5f4")
+            await insert(7, 1, None)
+            with pytest.raises(IntegrityError):
+                await insert(8, 1, "USA")
+            return upgraded, await ids()
+        finally:
+            await engine.dispose()
+            if db_path.exists():
+                db_path.unlink()
+
+    upgraded, downgraded = asyncio.run(go())
+
+    assert upgraded == [3, 4, 5, 6]
+    assert downgraded == [3, 4, 5, 6, 7]
 
 
 def test_bootstrap_database_rejects_database_url_override_without_session_factory():

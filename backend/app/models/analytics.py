@@ -13,10 +13,10 @@ Two invariants are deliberate, both learned from ``ASAMetricDaily``:
 credentials owned by the calling user. ASA originally scoped metrics by app
 identifier alone, which leaked across tenants advertising the same Apple app.
 
-**No nullable column in the unique grain.** ASA dedupes on
+**No nullable column in the unique grain.** ASA first deduped on
 ``(dim_kind, dim_id, date, storefront)`` where ``storefront`` is nullable —
 and NULL never equals NULL in a unique index, so its ``ON CONFLICT`` arbiter
-never matches and every re-sync silently duplicates rows (see
+never matched and every re-sync silently duplicated rows (see
 ``tests/test_asa_metric_upsert_dedupe.py``). Here every dimension is NOT NULL
 with an empty-string sentinel, and the grain keys off ``dim_hash`` so the index
 stays narrow while remaining total.

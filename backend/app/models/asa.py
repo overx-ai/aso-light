@@ -24,6 +24,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -317,6 +318,11 @@ class ASASearchTerm(TimestampMixin, Base):
     )
 
 
+# NULL storefronts never conflict in a unique index, so the grain coalesces them. The upsert must
+# target this exact expression, as raw SQL: a bound '' would not match the index on PostgreSQL.
+ASA_METRIC_GRAIN = ("dim_kind", "dim_id", "date", text("coalesce(storefront, '')"))
+
+
 class ASAMetricDaily(TimestampMixin, Base):
     """Polymorphic daily metric fact table.
 
@@ -356,13 +362,7 @@ class ASAMetricDaily(TimestampMixin, Base):
     conversion_rate: Mapped[Decimal | None] = mapped_column(Numeric(8, 6), nullable=True)
 
     __table_args__ = (
-        UniqueConstraint(
-            "dim_kind",
-            "dim_id",
-            "date",
-            "storefront",
-            name="uq_asa_metric_daily_grain",
-        ),
+        Index("uq_asa_metric_daily_grain", *ASA_METRIC_GRAIN, unique=True),
         Index("ix_asa_metric_daily_app_date", "app_adam_id", "date"),
     )
 

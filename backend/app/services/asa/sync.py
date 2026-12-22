@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.app import App
 from app.models.asa import (
+    ASA_METRIC_GRAIN,
     ASAAdGroup,
     ASACampaign,
     ASACredential,
@@ -119,6 +120,43 @@ def _record_metric(
     }
 
 
+_GRAIN_COLUMNS = ("dim_kind", "dim_id", "date", "storefront")
+_ADDITIVE_COLUMNS = (
+    "impressions",
+    "taps",
+    "installs",
+    "new_downloads",
+    "redownloads",
+    "spend_amount",
+)
+
+
+def _ratio(numerator: Decimal | int, denominator: int) -> Decimal | None:
+    return Decimal(numerator) / denominator if denominator else None
+
+
+def _merge_same_grain(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Sum rows that share a grain.
+
+    Apple's search-term report has one row per keyword that matched the term, but we store one
+    dimension per term text: upserting those rows as they come would keep only the last keyword.
+    """
+    merged: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for row in rows:
+        grain = tuple(row[c] for c in _GRAIN_COLUMNS)
+        total = merged.get(grain)
+        if total is None:
+            merged[grain] = dict(row)
+            continue
+        for column in _ADDITIVE_COLUMNS:
+            total[column] += row[column]
+        total["avg_cpa_amount"] = _ratio(total["spend_amount"], total["installs"])
+        total["avg_cpt_amount"] = _ratio(total["spend_amount"], total["taps"])
+        total["ttr"] = _ratio(total["taps"], total["impressions"])
+        total["conversion_rate"] = _ratio(total["installs"], total["taps"])
+    return list(merged.values())
+
+
 async def _upsert_metrics(
     session: AsyncSession, rows: list[dict[str, Any]],
 ) -> int:
@@ -136,10 +174,10 @@ async def _upsert_metrics(
         update_cols = {
             c: getattr(stmt.excluded, c)
             for c in chunk[0].keys()
-            if c not in {"dim_kind", "dim_id", "date", "storefront"}
+            if c not in _GRAIN_COLUMNS
         }
         stmt = stmt.on_conflict_do_update(
-            index_elements=["dim_kind", "dim_id", "date", "storefront"],
+            index_elements=ASA_METRIC_GRAIN,
             set_=update_cols,
         )
         await session.execute(stmt)
@@ -525,6 +563,7 @@ async def run_sync(
                             ad_group_id=ag.asa_ad_group_id,
                             start=start, end=end,
                         )
+                        payload = []
                         for r in srs:
                             meta = r.get("metadata") or {}
                             text = meta.get("searchTermText") or ""
@@ -549,7 +588,7 @@ async def run_sync(
                                 )
                                 session.add(existing)
                                 await session.flush()
-                            payload = [
+                            payload.extend(
                                 _record_metric(
                                     dim_kind="SEARCH_TERM",
                                     dim_id=existing.id,
@@ -558,8 +597,10 @@ async def run_sync(
                                     granularity_row=gp,
                                 )
                                 for gp in (r.get("granularity") or [])
-                            ]
-                            metrics_total += await _upsert_metrics(session, payload)
+                            )
+                        metrics_total += await _upsert_metrics(
+                            session, _merge_same_grain(payload)
+                        )
                     except Exception as exc:  # noqa: BLE001
                         errors.append(
                             f"search term report ag={ag.asa_ad_group_id}: {exc}",
