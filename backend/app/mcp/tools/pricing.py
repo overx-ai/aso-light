@@ -1098,7 +1098,7 @@ async def apply_subscription_prices(
                     requested=[item.territory_code for item in body.items],
                     stored=current_price_by_code,
                 )
-            except SubscriptionPricesUnsyncedError as exc:
+            except (ASCRequestInvalidError, SubscriptionPricesUnsyncedError) as exc:
                 raise ToolError(str(exc))
             except ASCAPIError as exc:
                 raise _asc_error(exc)

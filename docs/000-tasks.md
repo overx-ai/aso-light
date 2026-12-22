@@ -104,3 +104,4 @@ updated: 2026-12-22
 | B-044 | MCP auth writes last_used_at on every call; update only when older than ~5 min (mcp/auth.py:38) | Backend | low | audit 2026-11-28 |
 | B-045 | Backend dependency scan skipped: pip-audit not installed (uv.lock bc72256) | Backend | low | audit 2026-11-28 |
 | B-046 | Ads report parsing, check against a real response during the move to Apple's Platform API (v5 ends 2027-01-26): field names (`installs`, `newDownloads`, `conversionRate`), `searchTermType`, time zone `UTC` vs `ORTZ`, and the single page of 1000 rows (`asa/reports.py`, `asa/sync.py`) | Backend | medium | bug 005 review 2026-12-22; unverified, no Ads credential linked |
+| B-047 | Store accepted subscription prices locally after an apply, so a second apply to a new territory needs no sync. A changed price starts on the next Pacific day, so it is not in effect at once | Backend | low | bug 049 review 2026-12-22 |

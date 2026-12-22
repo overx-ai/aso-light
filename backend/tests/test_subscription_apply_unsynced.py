@@ -14,7 +14,7 @@ from app.mcp import context as mcp_context
 from app.mcp.server import mcp
 from app.mcp.tools import pricing as mcp_pricing
 from app.schemas.pricing import PriceApplyRequest
-from app.services.asc.errors import ASCAPIError
+from app.services.asc.errors import ASC_KEY_REJECTED_DETAIL, ASCAPIError
 from app.services.asc.price_point_cache import PricePointCache
 from tests._async_harness import run_async
 from tests.test_price_versions import _cache_sub_price, _seed_subscription
@@ -172,6 +172,10 @@ def _request(point: str, *codes: str, force: bool = False) -> dict:
     }
 
 
+def _text(error: Exception) -> str:
+    return getattr(error, "detail", None) or str(error)
+
+
 def _refusal(monkeypatch, surface, cached: list[str], request: dict) -> Exception:
     async def go():
         await surface.apply(await _seed(monkeypatch, cached), request)
@@ -190,7 +194,7 @@ def test_a_price_we_never_synced_refuses_the_whole_apply(
     error = _refusal(monkeypatch, surface, cached, _request("pp-far", "US", "DE", force=force))
     assert apple.writes == []
     assert apple.price_reads == 1
-    text = getattr(error, "detail", None) or str(error)
+    text = _text(error)
     assert "DE" in text and "Sync" in text
     assert ("US" in text) == (cached == [])
     if surface is _Rest:
@@ -243,11 +247,36 @@ def test_a_failed_read_writes_nothing(monkeypatch, apple, surface):
     apple.read_error = ASCAPIError(401, {"errors": [{"detail": "bad token"}]})
     error = _refusal(monkeypatch, surface, [], _request("pp-near", "US"))
     assert apple.writes == []
+    assert ASC_KEY_REJECTED_DETAIL in _text(error)
     if surface is _Rest:
         assert error.status_code == 502
 
 
+def test_a_failed_sync_reports_the_apple_error(monkeypatch, apple, surface):
+    apple.read_error = ASCAPIError(401, {"errors": [{"detail": "bad token"}]})
+
+    async def go():
+        await surface.sync(await _seed(monkeypatch, []))
+
+    with pytest.raises(surface.error) as caught:
+        run_async(go())
+    assert ASC_KEY_REJECTED_DETAIL in _text(caught.value)
+    if surface is _Rest:
+        assert caught.value.status_code == 502
+
+
+def test_an_unknown_territory_code_refuses_the_whole_apply(monkeypatch, apple, surface):
+    apple.priced = ["USA", "DEU"]
+    codes = ["de", "DEU", "D/E"]
+    error = _refusal(monkeypatch, surface, ["US"], _request("pp-near", "US", *codes))
+    assert apple.writes == []
+    assert all(code in _text(error) for code in codes)
+    if surface is _Rest:
+        assert error.status_code == 400
+
+
 def test_a_price_without_a_territory_refuses(monkeypatch, apple, surface):
     apple.priced = [None]
-    _refusal(monkeypatch, surface, [], _request("pp-near", "US"))
+    error = _refusal(monkeypatch, surface, [], _request("pp-near", "US"))
     assert apple.writes == []
+    assert "without its territory" in _text(error)

@@ -216,8 +216,8 @@ When applying prices, each territory is checked against current prices:
 
 | Direction | Threshold | Behavior |
 |-----------|-----------|----------|
-| Price increase | > +20% | Territory skipped |
-| Price decrease | > -25% | Territory skipped |
+| Price increase | > +50% | Territory skipped, unless the item has `force` |
+| Price decrease | > -50% | Territory skipped, unless the item has `force` |
 
 The safety check uses `nearest_apple_price` (or `suggested_price` as fallback when no Apple price tier is cached). Skipped territories are reported in the apply response with reason, current price, new price, and diff percent.
 
@@ -233,6 +233,7 @@ Apple's current prices once, before any write:
   message names up to five territories. Sync prices, check them, then apply again.
 - Apple holds none: the territory gets its opening price, with no sync needed.
 - The read fails: nothing is written, and the Apple error is returned.
+- A territory code we do not know: the whole apply is refused (400 / `ToolError`) before any call.
 
 An apply does not write subscription prices back to the local rows. A second apply to the same new territories
 therefore needs a sync first, and so does the first apply to a subscription created by a clone or swap.

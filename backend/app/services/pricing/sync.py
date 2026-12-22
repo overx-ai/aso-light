@@ -22,6 +22,7 @@ from app.models.territory import Territory
 from app.services.asc.client import ASCClient
 from app.services.asc.errors import (
     ASCAPIError,
+    ASCRequestInvalidError,
     IAPScheduleUnsyncedError,
     SubscriptionPricesUnsyncedError,
 )
@@ -51,6 +52,9 @@ SUBSCRIPTION_UNSYNCED_DETAIL = (
 )
 SUBSCRIPTION_PRICE_TERRITORY_MISSING_DETAIL = (
     "App Store Connect returned a subscription price without its territory."
+)
+TERRITORY_CODE_UNKNOWN_DETAIL = (
+    "Unknown territory codes: {territories}. Use two-letter codes such as US."
 )
 MAX_TERRITORIES_NAMED = 5
 
@@ -139,25 +143,35 @@ async def assert_subscription_prices_synced(
     """Refuse an apply to a territory whose price at Apple is not stored here.
 
     ``requested`` and ``stored`` are alpha-2 codes. Apple is read only when a
-    requested territory is not stored; one without a price there passes.
+    requested territory is not stored; one without a price there passes. A code
+    we do not know cannot be checked and raises :class:`ASCRequestInvalidError`.
     """
     missing = sorted(set(requested) - set(stored))
     if not missing:
         return
+    unknown = [code for code in missing if code not in ALPHA2_TO_ALPHA3]
+    if unknown:
+        raise ASCRequestInvalidError(
+            TERRITORY_CODE_UNKNOWN_DETAIL.format(territories=_named(unknown)),
+        )
     prices = await ASCPricingService(client).get_subscription_prices(
         subscription.asc_subscription_id,
     )
     priced = {price["territory_code"] for price in prices}
     if None in priced:
         raise _refused_schedule(SUBSCRIPTION_PRICE_TERRITORY_MISSING_DETAIL)
-    unsynced = [code for code in missing if ALPHA2_TO_ALPHA3.get(code) in priced]
+    unsynced = [code for code in missing if ALPHA2_TO_ALPHA3[code] in priced]
     if unsynced:
-        named = ", ".join(unsynced[:MAX_TERRITORIES_NAMED])
-        if len(unsynced) > MAX_TERRITORIES_NAMED:
-            named += f" and {len(unsynced) - MAX_TERRITORIES_NAMED} more"
         raise SubscriptionPricesUnsyncedError(
-            SUBSCRIPTION_UNSYNCED_DETAIL.format(territories=named),
+            SUBSCRIPTION_UNSYNCED_DETAIL.format(territories=_named(unsynced)),
         )
+
+
+def _named(codes: list[str]) -> str:
+    named = ", ".join(codes[:MAX_TERRITORIES_NAMED])
+    if len(codes) > MAX_TERRITORIES_NAMED:
+        named += f" and {len(codes) - MAX_TERRITORIES_NAMED} more"
+    return named
 
 
 async def store_applied_iap_prices(

@@ -1,7 +1,7 @@
 ---
 id: 049
 title: "Subscription price apply skips the safety band when prices were never synced"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-02
 updated: 2026-12-22
@@ -12,7 +12,7 @@ files: backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/
 
 # BUG 049 - Subscription price apply skips the safety band when prices were never synced
 
-> **TL;DR** — Subscription apply builds current prices from the DB cache only; with an empty cache every territory has `current_price=None`, which the ±50% band treats as "apply". IAP has a guard for this case, subscriptions do not.
+> **TL;DR** — A subscription apply took a price missing from the local cache for "no price at Apple" and skipped the ±50% band. It now asks Apple first and refuses the whole apply when a price there is not synced here. Nothing to do.
 
 ## Symptom
 
@@ -39,9 +39,12 @@ subscription side did not.
 - `SubscriptionPricesUnsyncedError` becomes 409 in REST and `ToolError` in MCP. `force` does not bypass it.
 - A territory with no price at Apple applies as before. When every requested territory has a row, nothing extra
   is read. A failed read, or a price Apple returns without its territory, stops the apply before any write.
+- An unknown territory code refuses the whole apply (400 / `ToolError`) before any call. It used to stop the loop
+  halfway, with earlier prices already at Apple and no saved version.
+- `POST .../sync` maps an Apple failure like its IAP twin; it was a raw 500.
 - The frontend apply toast shows the backend's message, which it used to replace with "please try again".
 
-Not covered: an apply with no items and only a free trial requests no territory, so it is not checked.
+Not covered: an apply with no items and only a free trial requests no territory, so it is not checked ([bug 076](076-free-trial-apply-deletes-live-offers.md)).
 
 ## Regression test
 

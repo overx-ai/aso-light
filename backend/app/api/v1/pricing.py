@@ -489,9 +489,12 @@ async def sync_subscription_prices(
     async with await _get_asc_client_for_app(app, session) as client:
         pricing_service = ASCPricingService(client)
 
-        prices_data = await pricing_service.get_subscription_prices(
-            subscription.asc_subscription_id
-        )
+        try:
+            prices_data = await pricing_service.get_subscription_prices(
+                subscription.asc_subscription_id
+            )
+        except ASCAPIError as exc:
+            raise asc_http_exception(exc)
         now = datetime.now(timezone.utc)
         prices_synced = 0
 
@@ -875,6 +878,10 @@ async def apply_subscription_prices(
                 client, subscription,
                 requested=[item.territory_code for item in body.items],
                 stored=current_price_by_code,
+            )
+        except ASCRequestInvalidError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc),
             )
         except SubscriptionPricesUnsyncedError as exc:
             raise HTTPException(

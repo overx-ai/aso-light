@@ -12,6 +12,11 @@ updated: 2026-12-22
 
 ## [Unreleased]
 
+### Fixed — a subscription price change never skips the safety check for unsynced prices (2026-12-22)
+- With no stored price for a territory, the apply behaved as if Apple had none: no ±50% check, and existing subscribers were not kept on their price even when asked ([bug 049](bugs/049-subscription-apply-unchecked-when-prices-never-synced.md), [docs/001](001-pricing-system.md)). It now asks Apple once and refuses the whole apply (409 / `ToolError`), naming the territories to sync.
+- After the first prices of a new, cloned or swapped subscription, sync once before changing them again.
+- An unknown territory code refuses the apply before anything is sent, and a failed price sync shows Apple's reason in the API instead of a 500.
+
 ### Fixed — in-app purchase and availability calls survive a temporary Apple error (2026-12-22)
 - These calls skipped the shared Apple client, so a rate limit, an expired token or a dropped connection failed them at once ([bug 045](bugs/045-iap-and-availability-calls-bypass-asc-client.md), [docs/002](002-asc-integration.md)). They now retry like every other call. Creating an IAP is still never repeated after an unclear failure.
 - An availability update that succeeds in part returns `failed_territories` with a reason for each (REST, MCP and the Availability page).
