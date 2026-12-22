@@ -1,0 +1,64 @@
+---
+id: 034
+title: "Rank tracking in each keyword's own country, with rivals and movers"
+status: approved
+priority: p1
+created: 2026-12-22
+updated: 2026-12-22
+repo: aso-light
+release:
+story:
+depends_on: []
+conflicts_with: []
+tasks: []
+---
+
+# 034 - Rank tracking in each keyword's own country, with rivals and movers
+
+> **TL;DR** — Will check each keyword in its own country instead of only the US, and save competitor ranks from the same search. The Keywords page gains a country filter, movers and a visibility score. Schedule it with spec 027.
+
+## Requirements
+
+- By default, refresh each keyword in its locale's home storefront. Explicit territories still work.
+- One search gives our rank, every registered competitor's rank, difficulty and audience.
+- When there are more jobs than the cap, check the longest-unchecked first. Today the same tail is always dropped.
+- Show rank, change, entered/left top 200, best rival, and filters by country.
+- Visibility score per country (0-100): popularity-weighted share of rank positions.
+- Rank change compares rows of the same territory. Today it can compare US with DE.
+
+## Architecture
+
+- `KeywordRankingTracker` groups jobs by (term, country), so duplicates cost one search.
+- New table `competitor_rankings (tracking_id, competitor_id, territory_id, rank, recorded_at)` with cascade deletes and an Alembic migration.
+- Pure `visibility_score()`; rank weight falls logarithmically to 0 beyond 200.
+- The competitor comparison reads stored rows instead of 50 live US searches.
+- Spec 027's job calls this same method. No scheduler here.
+- Keep existing pacing. The 2026-12-22 benchmark ran 70 searches 3.5 s apart without a refusal.
+
+## Edge Cases & Risks
+
+| Case | Impact | Mitigation | Source |
+|---|---|---|---|
+| Apple blocks bursts by IP | Missing ranks | Paced, sequential for large runs; stop after 5 failures in a row | spec 021 |
+| Search API order differs from the device | Rank off by a few places | State it in the UI; compare trends, not absolutes | live check: positions 2 and 3 swapped against Astro |
+| App not released yet | All ranks null | Show "not on the store yet" | your apps |
+| Old US rows for foreign terms | Confusing history | Keep them; filter by country | tracker.py |
+
+## Tasks
+
+| ID | Description | Agent | Depends On | Status | Files |
+|---|---|---|---|---|---|
+| T1 | Model and migration for `competitor_rankings` | dev | - | pending | backend/app/models/keyword.py, backend/app/models/competitor.py, backend/alembic/versions/ |
+| T2 | Tracker: home storefront, rotation, rivals from one search | dev | T1 | pending | backend/app/services/keywords/tracker.py, backend/app/services/listing/service.py |
+| T3 | Visibility score, per-territory change, REST and MCP | dev | T2 | pending | backend/app/services/keywords/visibility_score.py, backend/app/api/v1/keywords.py, backend/app/mcp/tools/keywords.py, backend/app/schemas/keyword.py |
+| T4 | Country filter, movers, rival column, score card | dev | T3 | pending | frontend/src/pages/KeywordsPage.tsx, frontend/src/lib/hooks.ts, frontend/src/types/index.ts |
+| T5 | Tests and docs/003 | test-writer | T3 | pending | backend/tests/test_rank_tracking.py, docs/003-keyword-analysis.md |
+
+## Acceptance Criteria
+
+- [ ] A `de-DE` keyword is searched in Germany by default
+- [ ] Three competitors add no extra searches
+- [ ] With 300 keywords and a cap of 250, two runs cover all 300
+- [ ] A failed search writes no row
+- [ ] All tests passing
+- [ ] Code review clean
