@@ -1,10 +1,10 @@
 ---
 id: 062
 title: "RevenueCat client request and response shapes do not match the v2 API"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-02
-updated: 2026-12-22
+updated: 2026-12-23
 source: bug 041 review
 repo: aso-light
 files: backend/app/services/revenuecat/client.py, backend/app/services/revenuecat/swap.py, backend/tests/test_revenuecat_client_shapes.py
@@ -12,7 +12,7 @@ files: backend/app/services/revenuecat/client.py, backend/app/services/revenueca
 
 # BUG 062 - RevenueCat client request and response shapes do not match the v2 API
 
-> **TL;DR** — `attach_products_to_package` posts `{"product_ids": [...]}`; RevenueCat's v2 API wants `{"products": [{"product_id", "eligibility_criteria"}]}`, so the swap's package re-point is most likely rejected every time. The swap also reads expanded `products` as a plain list, which v2 probably returns as `{"items": [...]}`. Confirm both against a sandbox project first, then fix the client.
+> **TL;DR** — Most RevenueCat writes used an address, method or body that its v2 API does not have, so a swap never finished its RevenueCat half. The client now follows the published document, and live packages move only after Apple approves the new product. Not tested against a live project: watch the first swap in RevenueCat.
 
 ## Symptom
 
@@ -54,7 +54,15 @@ The client was written without a recorded response, and the only swap test used 
 
 Not known from the document: whether one package may hold two App Store products at once. Attach still runs before detach (bug 041), so if RevenueCat refuses, the old product stays and the operation is `partial`.
 
-**Packages wait for Apple's approval.** With working requests the swap would have moved live packages to a product Apple had not approved, which nobody can buy. `finalize_swap` now reads the new product's state from Apple. Unless it is `APPROVED`, the entitlements gain the new product but both package steps are `skipped`, and the operation is `partial` with a warning. A retry of an operation whose Apple steps all completed runs only the RevenueCat part, because a second clone run writes to the product again (availability, screenshot, an IAP's whole price schedule). The clone window finds the unfinished operation again and offers the retry. `rc_swap_ok` is false while packages wait and when no RevenueCat swap was requested.
+**Packages wait for Apple's approval.** With working requests the swap would have moved live packages to a product Apple had not approved, which nobody can buy. `finalize_swap` now reads the new product's state from Apple. Unless it is `APPROVED`, the entitlements gain the new product but both package steps are `skipped`, and the operation is `partial` with a warning. A retry of an operation whose Apple steps all completed runs only the RevenueCat part, because a second clone run writes to the product again (availability, screenshot, an IAP's whole price schedule). The clone window finds the unfinished operation again and offers the retry. `rc_swap_ok` is false while packages wait, when no RevenueCat swap was requested, and when RevenueCat does not know the old product.
+
+Added in review:
+
+- **Access before sale:** packages also stay unless every entitlement with the old product carries the new one, and at least one entitlement carries the new one. Without any entitlement (consumables, for example) they never move by themselves; the operation says so.
+- **An approved product is never cloned onto.** Both cloners refuse a target that is past review. A retry then runs only what is safe: the RevenueCat part, or the archive of the old subscription. Any other unfinished step is a 409 that names it.
+- An IAP step skipped for missing prices or a missing screenshot file is repairable by a retry again.
+- The Apple result is committed before any RevenueCat call. An answer without an `id` is a `RevenueCatResponseError`.
+- An archived RevenueCat product with the new store id stops the swap before any write.
 
 ## Regression test
 

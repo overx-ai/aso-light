@@ -1,10 +1,10 @@
 ---
 id: 064
 title: "The RevenueCat swap re-points packages at a clone that failed at Apple"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-02
-updated: 2026-12-22
+updated: 2026-12-23
 source: bug 042 review
 repo: aso-light
 files: backend/app/api/v1/clone.py, backend/tests/test_swap_skips_revenuecat_after_asc_errors.py
@@ -12,7 +12,7 @@ files: backend/app/api/v1/clone.py, backend/tests/test_swap_skips_revenuecat_aft
 
 # BUG 064 - The RevenueCat swap re-points packages at a clone that failed at Apple
 
-> **TL;DR** — `finalize_swap` runs the RevenueCat swap whenever a target exists, even when the clone recorded ASC errors and the archive was skipped. Offering packages then point at an incomplete product (no prices or no territories), so offerings-driven apps stop selling the old one and cannot sell the new one. Skip the RevenueCat swap when `asc_errs` is non-empty.
+> **TL;DR** — The RevenueCat swap ran even when the clone had failed at Apple, which could point live packages at an incomplete product. After any Apple error nothing changes in RevenueCat now; a retry that completes the clone runs the swap. Nothing to do.
 
 ## Symptom
 

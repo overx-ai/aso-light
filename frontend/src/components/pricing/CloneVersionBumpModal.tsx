@@ -28,7 +28,7 @@ import {
 } from "@/lib/hooks";
 import {
   failedStepCount,
-  findWaitingOperation,
+  findUnfinishedOperation,
   packagesWaitingDetail,
 } from "@/lib/cloneOperation";
 import type {
@@ -154,9 +154,9 @@ export default function CloneVersionBumpModal({
 
   if (!target) return null;
 
-  const waitingOperation = operation
+  const unfinishedOperation = operation
     ? undefined
-    : findWaitingOperation(
+    : findUnfinishedOperation(
         operationsQuery.data ?? [],
         target.kind,
         target.kind === "subscription" ? target.subId : target.iapId,
@@ -220,20 +220,23 @@ export default function CloneVersionBumpModal({
           changes.
         </Alert>
 
-        {waitingOperation ? (
+        {unfinishedOperation ? (
           <Alert
             color="yellow"
             icon={<IconAlertCircle size={16} />}
             variant="light"
-            title={`Not finished: ${waitingOperation.target_product_id}`}
+            title={`Not finished: ${unfinishedOperation.target_product_id}`}
           >
             <Stack gap="xs" align="flex-start">
-              <Text size="sm">{packagesWaitingDetail(waitingOperation)}</Text>
+              <Text size="sm">
+                {packagesWaitingDetail(unfinishedOperation) ??
+                  `${failedStepCount(unfinishedOperation)} step(s) did not complete.`}
+              </Text>
               <Button
                 size="xs"
                 variant="light"
                 color="yellow"
-                onClick={() => setOperation(waitingOperation)}
+                onClick={() => setOperation(unfinishedOperation)}
               >
                 Open this operation
               </Button>
@@ -485,8 +488,8 @@ export default function CloneVersionBumpModal({
               color="yellow"
             >
               {failedSteps > 0
-                ? `Retry ${failedSteps} failed step(s)`
-                : "Retry after Apple's approval"}
+                ? `Retry ${failedSteps} unfinished step(s)`
+                : "Retry the package switch"}
             </Button>
           ) : (
             <Button onClick={handleClose} color="green">

@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # 000 - Changelog
@@ -11,6 +11,12 @@ updated: 2026-12-22
 > out. Nothing to do unless you are about to cut a release.
 
 ## [Unreleased]
+
+### Fixed — RevenueCat changes really reach RevenueCat, and a swap protects the live paywall (2026-12-23)
+- Attaching, detaching and deleting packages, updating entitlements and offerings, and every list over 50 items used requests that RevenueCat's v2 API does not have ([bug 062](bugs/062-revenuecat-client-shapes-do-not-match-the-v2-api.md), [docs/006](006-product-swap-ios-integration.md)). They follow the published document now. Not yet tested against a live project.
+- A swap moves live packages only after Apple has approved the new product and the entitlements grant it. Until then the operation is `partial`; retry it after the approval, from the clone window or with `clone_retry_operation`.
+- After any failed App Store Connect step a swap changes nothing in RevenueCat ([bug 064](bugs/064-revenuecat-swap-runs-after-a-failed-clone.md)).
+- A clone or retry never writes onto a product that Apple has already approved. A second clone of an IAP used to replace its live price schedule.
 
 ### Fixed — public replies and other irreversible actions ask first (2026-12-22)
 - Posting, updating and deleting a public review reply; submitting, stopping and deleting an experiment; deleting a treatment, a visibility watch or an introductory offer; revoking a token; archiving a RevenueCat entitlement or offering ([bug 054](bugs/054-irreversible-actions-have-no-confirm.md)). They ran on one click.

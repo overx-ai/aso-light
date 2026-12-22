@@ -6,14 +6,14 @@ export function failedStepCount(op: CloneOperationOut): number {
   ).length;
 }
 
-/** What to do while RevenueCat packages wait for Apple's approval, or null when none wait. */
+/** Why RevenueCat packages still point to the old product and what to do, or null when none do. */
 export function packagesWaitingDetail(op: CloneOperationOut): string | null {
   const step = op.revenuecat_steps.find((s) => s.name === "attach_to_packages");
   return step?.status === "skipped" ? (step.detail ?? null) : null;
 }
 
 /** `ops` is newest first: a retry replaces the older operations for the same new product. */
-export function findWaitingOperation(
+export function findUnfinishedOperation(
   ops: CloneOperationOut[],
   kind: CloneOperationOut["source_kind"],
   sourceId: string,
@@ -23,7 +23,7 @@ export function findWaitingOperation(
   );
   return own.find(
     (op, i) =>
-      packagesWaitingDetail(op) !== null &&
+      op.status === "partial" &&
       !own
         .slice(0, i)
         .some((newer) => newer.target_product_id === op.target_product_id),

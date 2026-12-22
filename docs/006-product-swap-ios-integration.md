@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-05-09
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # 006 — Product Swap & iOS Integration
@@ -55,8 +55,15 @@ with the number of waiting packages, and the operation is `partial`. Submit the
 new product, and after the approval retry the operation: `clone_retry_operation`,
 or reopen the clone window on the old product and open the unfinished operation.
 A retry of an operation whose App Store Connect steps all completed writes nothing
-at Apple. A retry after a failed App Store Connect step runs the clone again, also
-on a product that is approved by then.
+at Apple. A retry after a failed App Store Connect step runs the clone again, but
+never onto a product that is approved by then: only the archive of the old
+subscription can still run. Any other unfinished step gives a 409 that names it, and
+has to be finished in App Store Connect.
+
+**Packages also need an entitlement.** They move only if every entitlement that holds
+the old product also holds the new one, and at least one holds the new one. Otherwise
+buyers could pay without getting access. An app without entitlements (consumables, for
+example) has to move its packages by hand, once it accepts the new `productId`.
 
 With `auto_archive` the old product goes off sale at once, before the new one is
 approved, so new customers can buy neither until the approval.
@@ -105,7 +112,8 @@ After a finished swap (`status == "done"`; `partial` means a retry is still need
     `attach_to_entitlements` / `attach_to_packages` can report `0/0 done`.
   - Every entitlement and package is read before anything is written. If one cannot be
     read, or the old `productId` exists in several RevenueCat apps and the credential
-    has no `rc_app_id`, the swap stops with nothing changed.
+    has no `rc_app_id`, or the new `productId` exists only as an archived RevenueCat
+    product, the swap stops with nothing changed.
   - RevenueCat's document does not say whether one package may hold two App Store
     products at once, which the swap needs for a moment. If RevenueCat refuses, the
     package keeps the old product and the operation is `partial`.

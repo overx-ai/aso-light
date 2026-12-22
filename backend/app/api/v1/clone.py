@@ -37,6 +37,8 @@ from app.schemas.clone import (
     CloneStepStatus,
 )
 from app.services.asc.clone import (
+    ASC_PRODUCT_APPROVED,
+    REPAIRABLE_SKIP_DETAILS,
     IAPCloner,
     SubscriptionCloner,
     next_versioned_product_id,
@@ -181,11 +183,24 @@ RC_PACKAGES_WAITING_WARNING = (
 )
 OLD_OFF_SALE_WHILE_WAITING_WARNING = (
     "The old product is already off sale, so new customers can buy neither "
-    "product until the approval."
+    "product until the packages are switched."
 )
-
-# Apple's ``state`` of a subscription and of an in-app purchase once it may be sold.
-ASC_PRODUCT_APPROVED = "APPROVED"
+RC_NO_ENTITLEMENT_WARNING = (
+    "Not finished — RevenueCat packages still point to the old product, because "
+    "no entitlement carries it or the new one: buyers could pay without getting "
+    "access."
+)
+RC_NOTHING_SWITCHED_WARNING = (
+    "RevenueCat was not switched — it does not know the old product, or no "
+    "entitlement and no package carries it. Check the old product in RevenueCat "
+    "and rc_app_id on the credential."
+)
+APPROVED_CLONE_NOT_RERUN_DETAIL = (
+    "Apple has already approved the new product, so the clone was not run again "
+    "and nothing was changed. These steps never completed: {steps}. Check them in "
+    "App Store Connect. If RevenueCat still needs the new product, add it there by "
+    "hand: entitlements first, packages after that."
+)
 
 
 def _swap_warnings(
@@ -276,8 +291,13 @@ async def finalize_swap(
     shape its own response (REST ``CloneOperationOut`` vs MCP
     ``SwapResponse``).
     """
+    # The RevenueCat calls below may take minutes: the clone's result must survive them.
+    await session.commit()
+
     rc_errs: list[str] = []
     packages_waiting = 0
+    approved = False
+    old_product_linked = True
     rc_cred = await _get_rc_credential(app, user_id, session)
     rc_connected = rc_cred is not None
 
@@ -308,6 +328,7 @@ async def finalize_swap(
                 )
                 rc_errs = swap_result.get("errors") or []
                 packages_waiting = swap_result.get("packages_waiting", 0)
+                old_product_linked = swap_result.get("old_product_linked", False)
             except RevenueCatAPIError as exc:
                 rc_errs = [f"swap: {exc}"]
                 op.revenuecat_steps_json = [
@@ -321,10 +342,14 @@ async def finalize_swap(
     )
     if rc_swap_gated:
         warnings.append(RC_SWAP_GATED_WARNING)
-    if packages_waiting:
+    if packages_waiting and not approved:
         warnings.append(RC_PACKAGES_WAITING_WARNING)
-        if archive_status == "done":
-            warnings.append(OLD_OFF_SALE_WHILE_WAITING_WARNING)
+    elif packages_waiting and not rc_errs:
+        warnings.append(RC_NO_ENTITLEMENT_WARNING)
+    if packages_waiting and archive_status == "done":
+        warnings.append(OLD_OFF_SALE_WHILE_WAITING_WARNING)
+    if not old_product_linked and not rc_errs:
+        warnings.append(RC_NOTHING_SWITCHED_WARNING)
 
     if op.target_asc_id is None:
         op.status = "failed"
@@ -341,11 +366,13 @@ async def finalize_swap(
     # A-I1: ``rc_swap_ok`` must reflect ASC health, not just RC. If the
     # ASC archive failed, the OLD product is still on sale and the iOS
     # "no change required" path must NOT be claimed. Nor may it be while
-    # packages wait, or when nobody asked for the RevenueCat swap.
+    # packages wait, when nobody asked for the RevenueCat swap, or when
+    # RevenueCat had nothing to swap.
     rc_swap_ok = (
         rc_connected
         and swap_revenuecat
         and not packages_waiting
+        and old_product_linked
         and not rc_errs
         and not asc_errs
         and op.target_asc_id is not None
@@ -724,12 +751,42 @@ async def list_clone_operations(
     return [_row_to_out(r) for r in rows]
 
 
-def _is_apple_part_complete(op: CloneOperation) -> bool:
-    steps = op.asc_steps_json or []
-    return bool(
-        op.target_asc_id
-        and steps
-        and all(step["status"] in {"done", "skipped"} for step in steps)
+def _incomplete_apple_steps(op: CloneOperation) -> list[dict]:
+    return [
+        step for step in op.asc_steps_json or []
+        if step["status"] not in {"done", "skipped"}
+        or (
+            step["status"] == "skipped"
+            and step.get("detail") in REPAIRABLE_SKIP_DETAILS
+        )
+    ]
+
+
+async def _retry_scope(
+    op: CloneOperation, app: App, session: AsyncSession,
+) -> CloneScope | None:
+    """What the cloner must run again, or None when only RevenueCat is left."""
+    scope = CloneScope(**(op.scope_json or {}))
+    if not (op.target_asc_id and op.asc_steps_json):
+        return scope
+    incomplete = _incomplete_apple_steps(op)
+    if not incomplete:
+        return None
+    if not await _is_new_product_approved(
+        app, op.source_kind, op.target_asc_id, session,
+    ):
+        return scope
+    # Apple approves no product without a price and a review screenshot, so a copy
+    # that was only skipped has been made by hand since.
+    unfinished = [s["name"] for s in incomplete if s["status"] != "skipped"]
+    if not unfinished:
+        return None
+    if unfinished == ["archive_source"]:
+        nothing = dict.fromkeys(CloneScope.model_fields, False)
+        return CloneScope(**{**nothing, "auto_archive": True})
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=APPROVED_CLONE_NOT_RERUN_DETAIL.format(steps=", ".join(unfinished)),
     )
 
 
@@ -801,7 +858,8 @@ async def retry_clone_operation(
 
     When its App Store Connect steps all completed, only the RevenueCat part
     runs and nothing is written at Apple. Otherwise the clone runs again; the
-    cloners detect the created product and skip most of what exists.
+    cloners detect the created product and skip most of what exists. A product
+    Apple has already approved is never cloned onto again.
     """
     user_id = int(current_user["user_id"])
     # Ownership gate — raises 404 if the user does not own the app.
@@ -821,13 +879,14 @@ async def retry_clone_operation(
             detail="Clone operation not found",
         )
 
-    if _is_apple_part_complete(op):
+    scope = await _retry_scope(op, app, session)
+    if scope is None:
         return await _retry_revenuecat_part(op, app, user_id, session)
 
     body = CloneRequest(
         new_product_id=op.target_product_id,
         new_name=op.new_name,
-        scope=CloneScope(**(op.scope_json or {})),
+        scope=scope,
         swap_revenuecat=bool(op.swap_revenuecat),
     )
 

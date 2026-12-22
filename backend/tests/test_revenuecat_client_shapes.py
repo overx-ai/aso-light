@@ -58,6 +58,8 @@ class _RevenueCat:
         self.silent_paths: set[str] = set()
         self.without_products: set[str] = set()
         self.next_page: str | None = None
+        self.page_host = ""
+        self.created_answer: httpx.Response | None = None
         self.hosts: list[str] = []
         self.writes: list[tuple[str, str, Any]] = []
 
@@ -82,6 +84,8 @@ class _RevenueCat:
             )
         if request.method != "GET":
             self.writes.append((request.method, path, body))
+            if path == "products" and self.created_answer is not None:
+                return self.created_answer
         return httpx.Response(200, json=answer)
 
     def _route(self, method: str, path: str, query: dict[str, str], body: Any) -> dict:
@@ -125,7 +129,7 @@ class _RevenueCat:
         page = items[start:start + size]
         url = f"/v2/projects/proj1/{path}"
         more = start + size < len(items)
-        next_page = f"{url}?starting_after={id_of(page[-1])}" if more else None
+        next_page = f"{self.page_host}{url}?starting_after={id_of(page[-1])}" if more else None
         return {"object": "list", "items": page, "next_page": self.next_page or next_page, "url": url}
 
     def _by_id(self, product_id: str) -> dict:
@@ -274,8 +278,10 @@ def _ids(entities: list[dict]) -> list[str]:
     return [e["id"] for e in entities]
 
 
-async def test_every_page_of_a_list_is_read(connect):
+@pytest.mark.parametrize("page_host", ["", f"https://{API_HOST}"], ids=["relative", "absolute"])
+async def test_every_page_of_a_list_is_read(connect, page_host):
     server = _RevenueCat(page_size=2)
+    server.page_host = page_host
     server.products = [_product(f"prod{n}", f"com.app.{n}") for n in range(5)]
     server.products.insert(3, _product("prod_play", "com.app.play", PLAY_APP))
 
@@ -295,6 +301,17 @@ async def test_the_key_is_sent_only_to_revenuecat(connect, next_page):
         await connect(server).list_products()
 
     assert server.hosts == [API_HOST]
+
+
+@pytest.mark.parametrize(
+    ("header", "delay"),
+    [("7", 7.0), ("Wed, 23 Dec 2026 12:00:00 GMT", 2.0)],
+    ids=["seconds", "http-date"],
+)
+def test_the_wait_after_a_429(header, delay):
+    answer = httpx.Response(429, headers={"Retry-After": header})
+
+    assert RevenueCatClient._retry_delay(answer, attempt=1) == delay
 
 
 async def test_holders_expose_their_products_as_a_plain_list(connect):
@@ -406,6 +423,41 @@ async def test_a_full_swap(connect):
         "products", "entitlements/ent_pro/actions/attach_products",
         "packages/pkg_month/actions/attach_products", "packages/pkg_month/actions/detach_products",
     ]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [httpx.Response(204), httpx.Response(201), httpx.Response(201, json={"object": "product"})],
+    ids=["204", "empty-body", "no-id"],
+)
+async def test_a_created_product_without_an_id_stops_the_swap(connect, answer):
+    server = _RevenueCat()
+    server.created_answer = answer
+
+    result = await RevenueCatProductSwap(connect(server), IOS_APP).swap(
+        OLD_STORE_ID, NEW_STORE_ID, new_product_approved=True,
+    )
+
+    assert result["steps"]["create_new_product"]["status"] == "failed"
+    assert len(result["errors"]) == 1
+    assert [path for _, path, _ in server.writes] == ["products"]
+
+
+async def test_an_archived_new_product_is_not_reused(connect):
+    server = _RevenueCat()
+    archived = {**_product("prod_archived", NEW_STORE_ID), "state": "inactive"}
+    server.products.append(archived)
+    swap = RevenueCatProductSwap(connect(server), IOS_APP)
+
+    stopped = await swap.swap(OLD_STORE_ID, NEW_STORE_ID, new_product_approved=True)
+
+    assert "prod_archived is archived" in stopped["steps"]["create_new_product"]["detail"]
+    assert server.writes == []
+
+    server.products.append(_product("prod_new", NEW_STORE_ID))
+    await swap.swap(OLD_STORE_ID, NEW_STORE_ID, new_product_approved=True)
+
+    assert server.packages["pkg_month"] == ["prod_new"]
 
 
 def _packages_unreadable(server: _RevenueCat) -> None:

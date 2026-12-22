@@ -4,10 +4,10 @@ title: "The Experiments page has no Start button and offers Stop too early"
 status: open
 priority: p2
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 source: bug 054 review
 repo: aso-light
-files: frontend/src/pages/Experiments.tsx, frontend/src/lib/experiment-hooks.ts, backend/app/api/v1/experiment.py, backend/app/schemas/experiment.py, backend/tests/test_experiments.py
+files: frontend/src/pages/Experiments.tsx, frontend/src/lib/experiment-hooks.ts, backend/app/api/v1/experiment.py, backend/app/schemas/experiment.py, backend/tests/test_experiment.py
 release:
 ---
 

@@ -7,7 +7,8 @@ offering and package identifiers stay the same. The old RevenueCat product is
 left active.
 
 The entitlements can gain the new product at any time. Packages feed live
-paywalls, so they wait until Apple has approved it.
+paywalls, so they wait until Apple has approved it and an entitlement grants it:
+otherwise people would pay without getting access.
 
 Everything is read before the first write, and any read that fails stops the
 swap: a holder that could not be read must not be taken for one that does not
@@ -17,6 +18,7 @@ carry the old product.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
 from typing import Any
 
 from app.services.revenuecat.client import RevenueCatClient
@@ -35,6 +37,33 @@ PACKAGES_WAITING_DETAIL = (
     "{count} package(s) still point to the old product: submit the new product "
     "for review, and once Apple has approved it run the retry for this operation"
 )
+PACKAGES_WITHOUT_ACCESS_DETAIL = (
+    "{count} package(s) still point to the old product: an entitlement could not "
+    "gain the new product, so buyers would pay without getting access. Run the "
+    "retry for this operation"
+)
+PACKAGES_WITHOUT_ENTITLEMENT_DETAIL = (
+    "{count} package(s) still point to the old product: no entitlement carries "
+    "either product, so an app that knows only the old productId would take the "
+    "payment and give nothing. Attach the new product to an entitlement and run "
+    "the retry, or move the packages by hand once the app accepts the new productId"
+)
+
+
+@dataclass
+class _Entitlements:
+    with_old: list[str] = field(default_factory=list)
+    with_old_only: list[str] = field(default_factory=list)
+    new_is_granted: bool = False
+
+
+@dataclass
+class _OldProductPackages:
+    """``(offering_id, package_id)`` of every package that carries the old product."""
+
+    all: list[tuple[str, str]] = field(default_factory=list)
+    without_new: list[tuple[str, str]] = field(default_factory=list)
+    with_new: list[tuple[str, str]] = field(default_factory=list)
 
 
 class RevenueCatProductSwap:
@@ -64,6 +93,57 @@ class RevenueCatProductSwap:
         step["status"] = (
             "done" if step["completed"] == step["total"] else "partial"
         )
+
+    @staticmethod
+    def _stopped_at(
+        name: str, reason: object, steps: dict[str, Any], errors: list[str],
+    ) -> dict[str, Any]:
+        steps[name].update(status="failed", detail=str(reason))
+        errors.append(f"{name}: {reason}")
+        return {"steps": steps, "errors": errors}
+
+    async def _read_entitlements(
+        self, old_product_id: str, new_product_id: str | None,
+    ) -> _Entitlements:
+        entitlements = _Entitlements()
+        for ent in await self.client.list_entitlements():
+            carries_new = self._carries(ent, new_product_id)
+            entitlements.new_is_granted |= carries_new
+            if not self._carries(ent, old_product_id):
+                continue
+            entitlements.with_old.append(ent["id"])
+            if not carries_new:
+                entitlements.with_old_only.append(ent["id"])
+        return entitlements
+
+    @staticmethod
+    def _packages_held_detail(
+        *, approved: bool, attach_failed: bool, new_is_granted: bool,
+    ) -> str | None:
+        """Why the packages must stay as they are, or None when they may move."""
+        if not approved:
+            return PACKAGES_WAITING_DETAIL
+        if attach_failed:
+            return PACKAGES_WITHOUT_ACCESS_DETAIL
+        if not new_is_granted:
+            return PACKAGES_WITHOUT_ENTITLEMENT_DETAIL
+        return None
+
+    async def _read_packages(
+        self, old_product_id: str, new_product_id: str | None,
+    ) -> _OldProductPackages:
+        packages = _OldProductPackages()
+        for off in await self.client.list_offerings():
+            for pkg in await self.client.list_packages(off["id"]):
+                if not self._carries(pkg, old_product_id):
+                    continue
+                package = (off["id"], pkg["id"])
+                packages.all.append(package)
+                if self._carries(pkg, new_product_id):
+                    packages.with_new.append(package)
+                else:
+                    packages.without_new.append(package)
+        return packages
 
     async def swap(
         self,
@@ -97,9 +177,7 @@ class RevenueCatProductSwap:
                 old_store_id, self.rc_app_id,
             )
         except RevenueCatAPIError as exc:
-            steps["find_old_product"].update(status="failed", detail=str(exc))
-            errors.append(f"find_old_product: {exc}")
-            return {"steps": steps, "errors": errors}
+            return self._stopped_at("find_old_product", exc, steps, errors)
         if not old_products:
             steps["find_old_product"].update(
                 status="skipped",
@@ -111,9 +189,7 @@ class RevenueCatProductSwap:
                 f"{len(old_products)} RC products match store_id={old_store_id!r}; "
                 f"set rc_app_id on the credential"
             )
-            steps["find_old_product"].update(status="failed", detail=detail)
-            errors.append(f"find_old_product: {detail}")
-            return {"steps": steps, "errors": errors}
+            return self._stopped_at("find_old_product", detail, steps, errors)
         [old_product] = old_products
         steps["find_old_product"].update(
             status="done", detail=f"product_id={old_product['id']}",
@@ -133,42 +209,31 @@ class RevenueCatProductSwap:
         # A holder that already carries the new product is not attached again:
         # a retry after a partial run must not depend on RevenueCat accepting a
         # repeated attach.
-        attached_entitlement_ids: list[str] = []
-        entitlements_to_attach: list[str] = []
-        attached_packages: list[tuple[str, str]] = []  # (offering_id, package_id)
-        packages_to_attach: list[tuple[str, str]] = []
-        repointed_packages: list[tuple[str, str]] = []
         reading = "create_new_product"
         try:
-            new_product = next(
-                iter(await self.find_products_by_store_id(new_store_id, old_app_id)),
-                None,
+            new_products = await self.find_products_by_store_id(
+                new_store_id, old_app_id,
             )
+            new_product = next(
+                (p for p in new_products if not p.get("is_archived")), None,
+            )
+            if new_products and new_product is None:
+                detail = (
+                    f"product_id={new_products[0]['id']} is archived in RevenueCat; "
+                    f"unarchive it and retry"
+                )
+                return self._stopped_at(reading, detail, steps, errors)
             existing_new_id = new_product["id"] if new_product else None
 
             reading = "attach_to_entitlements"
-            for ent in await self.client.list_entitlements():
-                if not self._carries(ent, old_product_id):
-                    continue
-                attached_entitlement_ids.append(ent["id"])
-                if not self._carries(ent, existing_new_id):
-                    entitlements_to_attach.append(ent["id"])
+            entitlements = await self._read_entitlements(
+                old_product_id, existing_new_id,
+            )
 
             reading = "attach_to_packages"
-            for off in await self.client.list_offerings():
-                for pkg in await self.client.list_packages(off["id"]):
-                    if not self._carries(pkg, old_product_id):
-                        continue
-                    package = (off["id"], pkg["id"])
-                    attached_packages.append(package)
-                    if self._carries(pkg, existing_new_id):
-                        repointed_packages.append(package)
-                    else:
-                        packages_to_attach.append(package)
+            packages = await self._read_packages(old_product_id, existing_new_id)
         except RevenueCatAPIError as exc:
-            steps[reading].update(status="failed", detail=str(exc))
-            errors.append(f"{reading}: {exc}")
-            return {"steps": steps, "errors": errors}
+            return self._stopped_at(reading, exc, steps, errors)
 
         # 3. Create new product mirror
         steps["create_new_product"]["status"] = "running"
@@ -189,9 +254,7 @@ class RevenueCatProductSwap:
                     display_name=display_name or old_product.get("display_name"),
                 )
             except RevenueCatAPIError as exc:
-                steps["create_new_product"].update(status="failed", detail=str(exc))
-                errors.append(f"create_new_product: {exc}")
-                return {"steps": steps, "errors": errors}
+                return self._stopped_at("create_new_product", exc, steps, errors)
             steps["create_new_product"].update(
                 status="done", detail=f"product_id={new_product['id']}",
             )
@@ -199,9 +262,9 @@ class RevenueCatProductSwap:
 
         # 4. Attach new product to those entitlements
         steps["attach_to_entitlements"].update(
-            total=len(entitlements_to_attach), status="running",
+            total=len(entitlements.with_old_only), status="running",
         )
-        for ent_id in entitlements_to_attach:
+        for ent_id in entitlements.with_old_only:
             try:
                 await self.client.attach_products_to_entitlement(
                     ent_id, [new_product_id],
@@ -214,17 +277,22 @@ class RevenueCatProductSwap:
         self._close_counted_step(steps["attach_to_entitlements"])
 
         # 5. Move the packages, or leave every one of them as it is
-        packages_waiting = 0 if new_product_approved else len(attached_packages)
-        if packages_waiting:
+        attached = steps["attach_to_entitlements"]["completed"]
+        held_detail = self._packages_held_detail(
+            approved=new_product_approved,
+            attach_failed=attached < len(entitlements.with_old_only),
+            new_is_granted=entitlements.new_is_granted or attached > 0,
+        )
+        packages_waiting = len(packages.all) if held_detail else 0
+        if held_detail and packages_waiting:
             for name in ("attach_to_packages", "detach_old_from_packages"):
                 steps[name].update(
                     status="skipped", total=packages_waiting,
-                    detail=PACKAGES_WAITING_DETAIL.format(count=packages_waiting),
+                    detail=held_detail.format(count=packages_waiting),
                 )
         else:
             await self._repoint_packages(
-                old_product_id, new_product_id, packages_to_attach,
-                repointed_packages, steps, errors,
+                old_product_id, new_product_id, packages, steps, errors,
             )
 
         # The old product is never archived here: it is what maps existing
@@ -240,10 +308,11 @@ class RevenueCatProductSwap:
             "old_product_id": old_product_id,
             "new_product_id": new_product_id,
             "packages_waiting": packages_waiting,
-            "attached_entitlements": attached_entitlement_ids,
+            "old_product_linked": bool(entitlements.with_old or packages.all),
+            "attached_entitlements": entitlements.with_old,
             "attached_packages": [
                 {"offering_id": off, "package_id": pkg}
-                for off, pkg in attached_packages
+                for off, pkg in packages.all
             ],
         }
 
@@ -251,15 +320,17 @@ class RevenueCatProductSwap:
         self,
         old_product_id: str,
         new_product_id: str,
-        packages_to_attach: list[tuple[str, str]],
-        repointed_packages: list[tuple[str, str]],
+        packages: _OldProductPackages,
         steps: dict[str, Any],
         errors: list[str],
     ) -> None:
+        # Only packages that carry the new product may lose the old one.
+        repointed_packages = list(packages.with_new)
+
         steps["attach_to_packages"].update(
-            total=len(packages_to_attach), status="running",
+            total=len(packages.without_new), status="running",
         )
-        for off_id, pkg_id in packages_to_attach:
+        for off_id, pkg_id in packages.without_new:
             try:
                 await self.client.attach_products_to_package(
                     off_id, pkg_id, [new_product_id],
@@ -272,7 +343,6 @@ class RevenueCatProductSwap:
                 )
         self._close_counted_step(steps["attach_to_packages"])
 
-        # Detach the old product, only from packages that now carry the new one
         steps["detach_old_from_packages"].update(
             total=len(repointed_packages), status="running",
         )

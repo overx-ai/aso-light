@@ -6,18 +6,33 @@ from functools import partial
 
 import httpx
 import pytest
+from fastapi import HTTPException
+from sqlalchemy import select
 
 from app.api.v1 import clone as clone_api
 from app.mcp import context as mcp_context
 from app.mcp.tools import swap as swap_tools
+from app.models.clone_operation import CloneOperation
 from app.models.iap import InAppPurchase
 from app.models.subscription import Subscription
-from app.schemas.clone import CloneOperationOut, CloneRequest
+from app.schemas.clone import CloneOperationOut, CloneRequest, CloneScope
+from app.services.asc.clone import (
+    IAP_PRICES_NOT_CACHED_DETAIL,
+    IAP_SCREENSHOT_NOT_COPIED_DETAIL,
+    IAPCloner,
+    SubscriptionCloner,
+)
 from app.services.asc.errors import ASCAPIError
 from app.services.revenuecat import client as rc_client_module
 from app.services.revenuecat.client import RevenueCatClient
 from tests._async_harness import run_async
-from tests.test_clone_operation_committed_first import _seed
+from tests.test_clone_archive_gating import (
+    ARCHIVE_ONLY_SCOPE,
+    SOURCE_ASC_ID,
+    _Pricing,
+    _Session,
+)
+from tests.test_clone_operation_committed_first import _ProcessKilled, _seed
 from tests.test_revenuecat_client_shapes import _product, _RevenueCat
 
 NEW_PRODUCT_ID = "com.example.waiting.v2"
@@ -35,7 +50,9 @@ class _Apple:
 
     def __init__(self) -> None:
         self.state: str | None = "WAITING_FOR_REVIEW"
-        self.clones = 0
+        self.scopes: list[dict] = []
+        self.steps = [{"name": "prices", "status": "done"}]
+        self.errors: list[str] = []
         self.writes: list[str] = []
 
     async def _get(self, path: str, params: dict | None = None) -> dict:
@@ -56,12 +73,25 @@ class _Apple:
     def cloner(self, **_: object) -> _Apple:
         return self
 
-    async def clone(self, **_: object) -> dict:
-        self.clones += 1
+    @property
+    def clones(self) -> int:
+        return len(self.scopes)
+
+    async def clone(self, *, scope: dict, **_: object) -> dict:
+        self.scopes.append(scope)
         return {
-            "target_asc_id": TARGET_ASC_ID, "errors": [],
-            "steps": [{"name": "prices", "status": "done"}],
+            "target_asc_id": TARGET_ASC_ID, "errors": list(self.errors),
+            "steps": list(self.steps),
         }
+
+    def fail(self, step: str) -> None:
+        self.steps = [{"name": "prices", "status": "done"}, {"name": step, "status": "failed"}]
+        self.errors = [f"{step}: 500"]
+
+    def recover(self) -> None:
+        self.state = APPROVED
+        self.steps = [{"name": "prices", "status": "done"}]
+        self.errors = []
 
 
 class _World:
@@ -205,3 +235,149 @@ def test_the_checklist_does_not_claim_a_swap_nobody_asked_for(world):
     assert NO_IOS_CHANGE not in checklist
     assert "RevenueCat was not updated" in checklist
     assert "reported errors" not in checklist
+
+
+@pytest.mark.parametrize("break_link", ["unknown-to-revenuecat", "nothing-carries-it"])
+def test_the_checklist_does_not_claim_a_swap_revenuecat_could_not_make(world, break_link):
+    world.apple.state = APPROVED
+    if break_link == "unknown-to-revenuecat":
+        world.rc.products = []
+    else:
+        world.rc.entitlements["ent_pro"] = []
+        world.rc.packages["pkg_sub"] = []
+
+    checklist = "\n".join(world.mcp_swap(swap_revenuecat=True).ios_checklist)
+
+    assert NO_IOS_CHANGE not in checklist
+    assert clone_api.RC_NOTHING_SWITCHED_WARNING in checklist
+
+
+def test_a_product_without_an_entitlement_is_reported_as_unfinished(world):
+    world.apple.state = APPROVED
+    world.rc.entitlements["ent_pro"] = []
+
+    result = world.mcp_swap(swap_revenuecat=True)
+
+    assert result.status == "partial"
+    assert world.rc.packages["pkg_sub"] == ["prod_sub"]
+    assert clone_api.RC_NO_ENTITLEMENT_WARNING in result.error_log
+    assert clone_api.RC_PACKAGES_WAITING_WARNING not in result.error_log
+    assert NO_IOS_CHANGE not in "\n".join(result.ios_checklist)
+
+
+def test_the_clone_result_is_saved_before_revenuecat_is_called(world, monkeypatch):
+    async def _die(self, **_: object) -> None:
+        raise _ProcessKilled
+
+    async def _saved_target() -> str | None:
+        from app.db.session import async_session_factory
+
+        async with async_session_factory() as session:
+            return (await session.execute(
+                select(CloneOperation.target_asc_id)
+                .where(CloneOperation.app_id == world.ids["app"])
+            )).scalar_one()
+
+    monkeypatch.setattr(clone_api.RevenueCatProductSwap, "swap", _die)
+
+    with pytest.raises(_ProcessKilled):
+        world.clone()
+
+    assert run_async(_saved_target()) == TARGET_ASC_ID
+
+
+@pytest.mark.parametrize(
+    ("step", "detail", "clones"),
+    [
+        ("price_schedule", IAP_PRICES_NOT_CACHED_DETAIL, 2),
+        ("screenshot", IAP_SCREENSHOT_NOT_COPIED_DETAIL, 2),
+        ("screenshot", "no source screenshot", 1),
+    ],
+)
+def test_a_retry_repeats_the_clone_only_for_a_repairable_skip(world, step, detail, clones):
+    world.apple.steps = [{"name": step, "status": "skipped", "detail": detail}]
+
+    world.retry(world.clone("iap"))
+
+    assert world.apple.clones == clones
+
+
+def test_a_copy_skipped_before_the_approval_does_not_run_after_it(world):
+    world.apple.steps = [
+        {"name": "price_schedule", "status": "skipped", "detail": IAP_PRICES_NOT_CACHED_DETAIL},
+    ]
+    waiting = world.clone("iap")
+    world.apple.state = APPROVED
+
+    op = world.retry(waiting)
+
+    assert world.apple.clones == 1
+    assert world.rc.packages["pkg_iap"] == ["prod_new"]
+    assert op.status == "done"
+
+
+def test_a_failed_copy_onto_an_approved_product_is_named_and_not_repeated(world):
+    world.apple.fail("localizations")
+    failed = world.clone()
+    world.apple.recover()
+
+    with pytest.raises(HTTPException) as refused:
+        world.retry(failed)
+
+    assert refused.value.status_code == 409
+    assert "never completed: localizations." in refused.value.detail
+    assert world.apple.clones == 1
+    assert world.rc.writes == []
+
+
+def test_a_failed_archive_is_repeated_alone_after_the_approval(world):
+    world.apple.fail("archive_source")
+    failed = world.clone()
+    world.apple.recover()
+
+    op = world.retry(failed)
+
+    assert [name for name, on in world.apple.scopes[-1].items() if on] == ["auto_archive"]
+    assert world.rc.packages["pkg_sub"] == ["prod_new"]
+    assert op.status == "done"
+
+
+class _ApprovedTarget(_Pricing):
+    """Has no write but the availability one, so any other write is an AttributeError."""
+
+    async def list_subscriptions(self, group_id: str) -> list[dict]:
+        return [{
+            "id": TARGET_ASC_ID, "attributes": {"productId": NEW_PRODUCT_ID, "state": APPROVED},
+        }]
+
+    list_iaps = list_subscriptions
+    get_iap_detail = _Pricing.get_subscription_detail
+
+
+@pytest.mark.parametrize("kind", ["sub", "iap"])
+async def test_a_clone_never_writes_to_an_approved_product(kind):
+    pricing = _ApprovedTarget()
+    cloner, source = {
+        "sub": (SubscriptionCloner, Subscription(asc_subscription_id=SOURCE_ASC_ID, group_id=1)),
+        "iap": (IAPCloner, InAppPurchase(asc_iap_id=SOURCE_ASC_ID)),
+    }[kind]
+
+    result = await cloner(pricing, _Session(), app_id=1, app_asc_id="a").clone(
+        source, NEW_PRODUCT_ID, None, scope=CloneScope(auto_archive=True).model_dump(),
+    )
+
+    assert pricing.availability_posts == []
+    assert len(result["errors"]) == 1
+    assert "past Apple's review" in result["errors"][0]
+
+
+async def test_the_old_product_can_still_be_archived_after_the_approval():
+    pricing = _ApprovedTarget()
+    source = Subscription(asc_subscription_id=SOURCE_ASC_ID, group_id=1)
+
+    result = await SubscriptionCloner(pricing, _Session(), app_id=1, app_asc_id="a").clone(
+        source, NEW_PRODUCT_ID, None, scope={**ARCHIVE_ONLY_SCOPE, "group_availability": False},
+    )
+
+    assert result["errors"] == []
+    assert pricing.availability_posts == [(SOURCE_ASC_ID, [])]

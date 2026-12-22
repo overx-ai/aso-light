@@ -17,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1._deps import _get_asc_client_for_app
 from app.api.v1.clone import (
     _IAP_TYPE_TO_RC,
+    RC_NO_ENTITLEMENT_WARNING,
+    RC_NOTHING_SWITCHED_WARNING,
     RC_PACKAGES_WAITING_WARNING,
     RC_SWAP_GATED_WARNING,
     _row_to_out,
@@ -117,12 +119,21 @@ def _ios_checklist(
             "the old one now, and to the packages only after Apple approves it. "
             f"Then follow Path 1 / Path 2 in {IOS_DOC_PATH}.",
         )
-    elif rc_connected and not rc_swap_ok:
+    elif {RC_NO_ENTITLEMENT_WARNING, RC_NOTHING_SWITCHED_WARNING} & set(warnings):
+        items.append(
+            "Offerings do not return the new productId (see the warning above). Fix "
+            "the setup in RevenueCat and run clone_retry_operation before any iOS "
+            "change. If your app grants purchases by productId in its own code, ship "
+            "a version that accepts BOTH productIds before a package is moved. "
+            f"Path 1 / Path 2 guidance: {IOS_DOC_PATH}.",
+        )
+    elif rc_connected:
         items += [
             "RevenueCat swap reported errors — fix RC linkage before any iOS "
             "work: retry the operation (clone_retry_operation), or attach the "
-            "new productId to the entitlements + offering packages that hold "
-            "the old productId. Do NOT detach the old productId from an "
+            "new productId by hand: first to the entitlements that hold the old "
+            "productId and, once that worked and Apple has approved it, to the "
+            "offering packages. Do NOT detach the old productId from an "
             "entitlement — existing subscribers still bill on it.",
             f"Once RC is reconciled, follow Path 1 / Path 2 guidance in {IOS_DOC_PATH}.",
         ]
@@ -241,8 +252,8 @@ async def swap_subscription_product(
     then adds the new productId to RevenueCat entitlements (the old one stays
     attached) and re-points offering packages to it (if ``swap_revenuecat`` and
     RC is configured). Packages move only once Apple has approved the new
-    product: until then the operation is ``partial``, and
-    ``clone_retry_operation`` after the approval finishes it.
+    product and an entitlement grants it: until then the operation is
+    ``partial``, and ``clone_retry_operation`` after the approval finishes it.
 
     Returns a SwapResponse including an iOS-side checklist tailored to the
     actual outcome.

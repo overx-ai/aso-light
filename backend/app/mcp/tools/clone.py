@@ -61,8 +61,10 @@ async def clone_retry_operation(app_id: int, op_id: int) -> CloneOperationOut:
 
     Run it after Apple approves the new product to move the RevenueCat packages:
     when the App Store Connect steps all completed, nothing is written at Apple.
-    After a failed step the clone runs again and skips most of what exists. Ungated by
-    design: it resumes an operation the user already consented to.
+    After a failed step the clone runs again and skips most of what exists, unless
+    Apple has already approved the new product: then the call is refused and names the
+    unfinished steps. Ungated by design: it resumes an operation the user already
+    consented to.
     """
     async with session_scope() as session:
         app = await resolve_app(app_id, session)

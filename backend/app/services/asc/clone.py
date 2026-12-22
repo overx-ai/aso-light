@@ -82,12 +82,58 @@ PRICES_UNSYNCED_DETAIL = (
     "sync its prices and retry"
 )
 SCREENSHOT_NOT_COPIED_DETAIL = "source screenshot could not be downloaded"
+IAP_PRICES_NOT_CACHED_DETAIL = "source has no priced territories"
+IAP_SCREENSHOT_NOT_COPIED_DETAIL = "no downloadable URL on source"
+# Skips that a later run can turn into a copy. Every other skip is final: there was
+# nothing to copy, or Apple cannot do it.
+REPAIRABLE_SKIP_DETAILS = frozenset({
+    ARCHIVE_SKIPPED_DETAIL,
+    IAP_PRICES_NOT_CACHED_DETAIL,
+    IAP_SCREENSHOT_NOT_COPIED_DETAIL,
+})
+
+# Apple's ``state`` of a subscription and of an in-app purchase once it may be sold.
+ASC_PRODUCT_APPROVED = "APPROVED"
+_PAST_REVIEW_STATES = frozenset({
+    ASC_PRODUCT_APPROVED,
+    "PENDING_BINARY_APPROVAL",
+    "DEVELOPER_REMOVED_FROM_SALE",
+    "REMOVED_FROM_SALE",
+})
+_TARGET_SCOPES = (
+    "group_availability", "localizations", "price_schedule", "intro_offers", "screenshot",
+)
 
 
 def _step(name: str, status: str = "pending", **extra: Any) -> dict:
     out = {"name": name, "status": status}
     out.update(extra)
     return out
+
+
+def _refuse_past_review(
+    existing: dict, scope: dict, steps: list[dict], errors: list[str],
+) -> dict | None:
+    """The clone result that stops a run onto a product Apple has already approved.
+
+    The copy steps replace its availability, screenshot and an IAP's whole price
+    schedule, which would hit a live product.
+    """
+    state = (existing.get("attributes") or {}).get("state")
+    if state not in _PAST_REVIEW_STATES or not any(
+        scope.get(name, True) for name in _TARGET_SCOPES
+    ):
+        return None
+    detail = (
+        f"already exists and is past Apple's review ({state}), so nothing on it was "
+        f"changed; to finish an earlier swap, retry that operation"
+    )
+    steps[-1] = _step(steps[-1]["name"], "failed", detail=detail)
+    errors.append(f"{steps[-1]['name']}: {detail}")
+    return {
+        "steps": steps, "errors": errors, "target_asc_id": existing["id"],
+        "archive_status": "skipped",
+    }
 
 
 def _decode_offer_id(offer_id: str) -> dict[str, Any]:
@@ -251,6 +297,8 @@ class SubscriptionCloner:
         existing = await self.pricing.list_subscriptions(group.asc_group_id)
         for s in existing:
             if s.get("attributes", {}).get("productId") == new_product_id:
+                if refused := _refuse_past_review(s, scope, steps, errors):
+                    return refused
                 new_asc_id = s["id"]
                 steps[-1] = _step(
                     "create_subscription", "done",
@@ -775,6 +823,8 @@ class IAPCloner:
         all_iaps = await self.pricing.list_iaps(self.app_asc_id)
         for entry in all_iaps:
             if entry.get("attributes", {}).get("productId") == new_product_id:
+                if refused := _refuse_past_review(entry, scope, steps, errors):
+                    return refused
                 new_asc_id = entry["id"]
                 steps[-1] = _step(
                     "create_iap", "done",
@@ -889,7 +939,7 @@ class IAPCloner:
             if not price_entries:
                 steps[-1] = _step(
                     "price_schedule", "skipped",
-                    detail="source has no priced territories",
+                    detail=IAP_PRICES_NOT_CACHED_DETAIL,
                 )
             else:
                 # Pick base territory: USA if priced, else first
@@ -933,7 +983,7 @@ class IAPCloner:
                     if file_bytes is None:
                         steps[-1] = _step(
                             "screenshot", "skipped",
-                            detail="no downloadable URL on source",
+                            detail=IAP_SCREENSHOT_NOT_COPIED_DETAIL,
                         )
                     else:
                         # Always derive a clean filename from the new

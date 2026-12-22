@@ -4,10 +4,10 @@ title: "A large Retry-After from Apple blocks a request without limit"
 status: open
 priority: p2
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 source: bug 045 review
 repo: aso-light
-files: backend/app/services/asc/client.py, backend/tests/test_asc_client.py
+files: backend/app/services/asc/client.py, backend/app/services/revenuecat/client.py, backend/tests/test_asc_client.py, backend/tests/test_revenuecat_client_shapes.py
 release:
 ---
 
@@ -18,6 +18,8 @@ release:
 ## Symptom
 
 Fake a 429 with `Retry-After: 3600`. Expected: a clear "rate limited, try again later" error within a reasonable time. Actual: the request sleeps for an hour.
+
+The RevenueCat client has the same gap: up to 6 attempts, each waiting as long as the server asks (bug 062 review).
 
 ## Root cause
 

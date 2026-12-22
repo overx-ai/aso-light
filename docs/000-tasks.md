@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-12-22
+updated: 2026-12-23
 ---
 
 # 000 - Tasks
@@ -108,3 +108,4 @@ updated: 2026-12-22
 | B-048 | Consent text of `pricing_apply_subscription_prices` (mcp/consent.py) does not say that a free trial can delete and replace live offers; do with spec 022 | Backend | low | bug 076 review 2026-12-22 |
 | B-049 | Metadata editor: warn before a locale switch, or a new version after a sync, discards unsaved text | Frontend | medium | bug 051 review 2026-12-22 |
 | B-050 | Metadata editor: a second field saved on a new locale before the first create is refetched sends another create, which Apple probably rejects (text stays, a retry works) | Frontend | low | bug 051 review 2026-12-22 |
+| B-051 | Clone preview counts RevenueCat entitlements and packages by store id, the swap matches by product id: the preview can count too many (api/v1/clone.py) | Backend | low | bug 062 review 2026-12-23 |

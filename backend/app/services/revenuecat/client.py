@@ -73,6 +73,14 @@ class RevenueCatClient:
                 await asyncio.sleep(_MIN_REQUEST_INTERVAL - elapsed)
             self._last_request_at = time.time()
 
+    @staticmethod
+    def _retry_delay(response: httpx.Response, attempt: int) -> float:
+        default = _BACKOFF_BASE * (2 ** attempt)
+        try:
+            return float(response.headers.get("Retry-After", default))
+        except ValueError:  # HTTP also allows a date here
+            return default
+
     async def _request(
         self, method: str, path: str, **kwargs: Any
     ) -> dict:
@@ -87,11 +95,7 @@ class RevenueCatClient:
                 ) from exc
 
             if response.status_code == 429:
-                retry_after = float(
-                    response.headers.get(
-                        "Retry-After", _BACKOFF_BASE * (2 ** attempt),
-                    )
-                )
+                retry_after = self._retry_delay(response, attempt)
                 self._backoff_until = time.time() + retry_after
                 logger.warning(
                     "RevenueCat rate limited, backing off %.1fs (attempt %d/%d)",
@@ -140,8 +144,14 @@ class RevenueCatClient:
         return [
             {**item, "is_archived": item["state"] == "inactive"}
             if "state" in item else item
-            for item in items
+            for item in map(self._require_id, items)
         ]
+
+    @staticmethod
+    def _require_id(entity: dict) -> dict:
+        if not entity.get("id"):
+            raise RevenueCatResponseError("an answer came without its id")
+        return entity
 
     async def _read_pages(self, page: dict, query: dict[str, Any]) -> list[dict]:
         """Items of a RevenueCat list object and of every page after it."""
@@ -247,9 +257,9 @@ class RevenueCatClient:
         }
         if display_name is not None:
             body["display_name"] = display_name
-        return await self._post(
+        return self._require_id(await self._post(
             f"/projects/{self.project_id}/products", json=body,
-        )
+        ))
 
     async def archive_product(self, product_id: str) -> dict:
         return await self._post(
@@ -344,9 +354,9 @@ class RevenueCatClient:
         }
         if metadata:
             body["metadata"] = metadata
-        offering = await self._post(
+        offering = self._require_id(await self._post(
             f"/projects/{self.project_id}/offerings", json=body,
-        )
+        ))
         if not is_current:
             return offering
         # RevenueCat takes ``is_current`` only on update. The offering exists by now, so

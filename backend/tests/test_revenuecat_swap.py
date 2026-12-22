@@ -4,7 +4,11 @@ from __future__ import annotations
 from typing import Any
 
 from app.services.revenuecat.errors import RevenueCatAPIError
-from app.services.revenuecat.swap import RevenueCatProductSwap
+from app.services.revenuecat.swap import (
+    PACKAGES_WITHOUT_ACCESS_DETAIL,
+    PACKAGES_WITHOUT_ENTITLEMENT_DETAIL,
+    RevenueCatProductSwap,
+)
 from tests._async_harness import run_async
 
 OLD_STORE_ID = "com.app.old"
@@ -102,6 +106,43 @@ def test_failed_package_attach_keeps_the_old_product_there():
 
     assert len(result["errors"]) == 1
     assert [c[1] for c in client.calls if c[0] == "detach_package"] == ["pkg_monthly"]
+
+
+def _package_calls(client: _FakeClient) -> list[tuple[str, str]]:
+    return [c for c in client.calls if c[0].endswith("_package")]
+
+
+def _assert_packages_held(result: dict[str, Any], detail: str) -> None:
+    for name in ("attach_to_packages", "detach_old_from_packages"):
+        assert result["steps"][name]["status"] == "skipped"
+        assert result["steps"][name]["detail"] == detail.format(count=len(PACKAGES))
+    assert result["packages_waiting"] == len(PACKAGES)
+
+
+def test_packages_stay_until_every_entitlement_grants_the_new_product():
+    client = _FakeClient(failing_call=("attach_entitlement", ENTITLEMENT))
+
+    held = _swap(client)
+
+    assert _package_calls(client) == []
+    _assert_packages_held(held, PACKAGES_WITHOUT_ACCESS_DETAIL)
+    assert len(held["errors"]) == 1
+
+    client.failing_call = None
+    retried = _swap(client)
+
+    assert retried["errors"] == []
+    assert [client.attached[pkg] for pkg in PACKAGES] == [[NEW_PRODUCT], [NEW_PRODUCT]]
+
+
+def test_packages_stay_when_no_entitlement_grants_either_product():
+    client = _FakeClient()
+    client.attached[ENTITLEMENT] = []
+
+    result = _swap(client)
+
+    assert _package_calls(client) == []
+    _assert_packages_held(result, PACKAGES_WITHOUT_ENTITLEMENT_DETAIL)
 
 
 def test_retry_after_a_partial_swap_finishes_it_without_repeating_an_attach():

@@ -2329,7 +2329,7 @@ export function useCloneSubOrIAP() {
       } else if (data.status === "partial") {
         notifications.show({
           title: "Clone partially completed",
-          message: `${failedSteps} step(s) failed. Use Retry to re-run them.`,
+          message: `${failedSteps} step(s) did not complete. Use Retry to finish them.`,
           color: "yellow",
         });
       } else {
@@ -2393,6 +2393,7 @@ export function useRetryCloneOperation() {
         queryKey: queryKeys.cloneOperations(variables.appId),
       });
     },
+    onError: errorToast("Retry failed", "Could not retry the clone."),
   });
 }
 
