@@ -42,6 +42,7 @@ from app.services.asc.clone import (
     IAPCloner,
     SubscriptionCloner,
     next_versioned_product_id,
+    offers_to_copy,
 )
 from app.services.asc.errors import ASCAPIError
 from app.services.asc.pricing import ASCPricingService
@@ -487,7 +488,7 @@ async def preview_clone_subscription(
         source_product_id=sub.product_id,
         locale_count=len(locales),
         priced_territory_count=prices_count,
-        intro_offer_count=len(offers),
+        intro_offer_count=len(offers_to_copy(offers)[0]),
         has_screenshot=shot is not None,
         revenuecat_connected=rc_cred is not None,
         revenuecat_old_product_found=rc_old_found,

@@ -23,7 +23,11 @@ from app.schemas.pricing import (
     IntroOfferMode,
 )
 from app.services.asc.availability import ALPHA3_TO_ALPHA2, UPDATE_UNCONFIRMED_DETAIL
-from app.services.asc.clone import _decode_offer_id
+from app.services.asc.clone import (
+    _decode_offer_id,
+    is_on_standard_plan,
+    offer_has_ended,
+)
 from app.services.asc.errors import ASCAPIError, asc_error_detail
 from app.services.asc.pricing import APPLE_PRICING_TZ, ASCPricingService
 from app.services.pricing.sync import (
@@ -35,8 +39,6 @@ logger = logging.getLogger(__name__)
 
 FREE_TRIAL: IntroOfferMode = "FREE_TRIAL"
 OFFER_WRITE_CONCURRENCY = 2
-# An offer for the monthly-with-commitment plan is separate from the one we create.
-STANDARD_PLAN_TYPES = frozenset({None, "UPFRONT"})
 
 OFFER_TERRITORY_MISSING_DETAIL = (
     "App Store Connect returned an introductory offer without its territory. "
@@ -119,7 +121,7 @@ async def apply_free_trial(
     offers: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for entry in listed:
         offer = entry["resource"]
-        if _day(offer, "endDate", default=today) < today:
+        if offer_has_ended(offer, today):
             continue
         territory = _territory(offer) or _territory_in_id(offer)
         if territory is None:
@@ -159,7 +161,7 @@ def _plan(
     for territory in sorted(targets | offers.keys()):
         found = offers.get(territory, [])
         sole_offer = found[0] if len(found) == 1 else None
-        standard = [offer for offer in found if _is_on_standard_plan(offer)]
+        standard = [offer for offer in found if is_on_standard_plan(offer)]
         priced = territory in targets or territory in priced_at_apple
         deletable = sole_offer is not None and _is_understood(sole_offer, today)
         if territory not in ALPHA3_TO_ALPHA2:
@@ -283,8 +285,8 @@ def _name(territory: str) -> str:
     return ALPHA3_TO_ALPHA2.get(territory, territory)
 
 
-def _day(offer: dict[str, Any], attribute: str, default: str = "") -> str:
-    return (offer.get("attributes") or {}).get(attribute) or default
+def _day(offer: dict[str, Any], attribute: str) -> str:
+    return (offer.get("attributes") or {}).get(attribute) or ""
 
 
 def _territory(offer: dict[str, Any]) -> str | None:
@@ -298,13 +300,8 @@ def _territory_in_id(offer: dict[str, Any]) -> str | None:
     return ALPHA2_TO_ALPHA3.get(decoded.get("i")) if isinstance(decoded, dict) else None
 
 
-def _is_on_standard_plan(offer: dict[str, Any]) -> bool:
-    plan_type = (offer.get("attributes") or {}).get("targetSubscriptionPlanType")
-    return plan_type in STANDARD_PLAN_TYPES
-
-
 def _is_live_on_standard_plan(offer: dict[str, Any], today: str) -> bool:
-    return _day(offer, "startDate") <= today and _is_on_standard_plan(offer)
+    return _day(offer, "startDate") <= today and is_on_standard_plan(offer)
 
 
 def _is_wanted(

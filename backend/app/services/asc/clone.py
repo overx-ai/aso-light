@@ -18,8 +18,8 @@ import base64
 import json
 import logging
 import re
-from datetime import date
-from typing import TYPE_CHECKING, Any
+from datetime import datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,9 +33,7 @@ from app.models.subscription import (
 )
 from app.models.territory import Territory
 from app.services.asc.errors import ASCAPIError, ASCNetworkError, asc_error_detail
-
-if TYPE_CHECKING:
-    from app.services.asc.pricing import ASCPricingService
+from app.services.asc.pricing import APPLE_PRICING_TZ, ASCPricingService
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +80,11 @@ PRICES_UNSYNCED_DETAIL = (
     "sync its prices and retry"
 )
 SCREENSHOT_NOT_COPIED_DETAIL = "source screenshot could not be downloaded"
+OFFERS_ENDED_NOTE = "{count} ended offer(s) not copied."
+OFFERS_OTHER_PLAN_NOTE = (
+    "Offers for the monthly plan are not copied; create them in App Store Connect: "
+    "{territories}."
+)
 IAP_PRICES_NOT_CACHED_DETAIL = "source has no priced territories"
 IAP_SCREENSHOT_NOT_COPIED_DETAIL = "no downloadable URL on source"
 # Skips that a later run can turn into a copy. Every other skip is final: there was
@@ -152,22 +155,42 @@ def _decode_offer_id(offer_id: str) -> dict[str, Any]:
         return {}
 
 
-def _sanitize_offer_date(value: str | None) -> str | None:
-    """Return ``value`` only if it parses to today or a future date.
+# An offer for the monthly-with-commitment plan is separate from a standard one.
+STANDARD_PLAN_TYPES = frozenset({None, "UPFRONT"})
 
-    Apple rejects past startDate/endDate on intro offers and tells the
-    caller to pass ``null`` for "effective immediately". Source offers
-    cloned from a long-running sub usually have past dates.
-    """
-    if not value:
-        return None
-    try:
-        parsed = date.fromisoformat(value[:10])
-    except ValueError:
-        return None
-    if parsed < date.today():
-        return None
-    return parsed.isoformat()
+
+def _offer_attribute(offer: dict[str, Any], name: str) -> Any:
+    return (offer.get("attributes") or {}).get(name)
+
+
+def is_on_standard_plan(offer: dict[str, Any]) -> bool:
+    return _offer_attribute(offer, "targetSubscriptionPlanType") in STANDARD_PLAN_TYPES
+
+
+def offer_has_ended(offer: dict[str, Any], today: str) -> bool:
+    """``today`` is the ISO day on Apple's pricing calendar; the end date itself still counts."""
+    return (_offer_attribute(offer, "endDate") or today) < today
+
+
+def _apple_today() -> str:
+    return datetime.now(APPLE_PRICING_TZ).date().isoformat()
+
+
+def offers_to_copy(listed: list[dict]) -> tuple[list[dict], str | None]:
+    """The offers a clone can recreate, and a note on those it leaves out."""
+    today = _apple_today()
+    current = [entry for entry in listed if not offer_has_ended(entry["resource"], today)]
+    copied = [entry for entry in current if is_on_standard_plan(entry["resource"])]
+    notes = []
+    if ended := len(listed) - len(current):
+        notes.append(OFFERS_ENDED_NOTE.format(count=ended))
+    other_plan = sorted({
+        _decode_offer_id(entry["resource"].get("id", "")).get("i") or "?"
+        for entry in current if not is_on_standard_plan(entry["resource"])
+    })
+    if other_plan:
+        notes.append(OFFERS_OTHER_PLAN_NOTE.format(territories=", ".join(other_plan)))
+    return copied, " ".join(notes) or None
 
 
 async def _find_target_price_point_id(
@@ -537,15 +560,17 @@ class SubscriptionCloner:
         # Same price-point remap as Step 5. Source startDate is often
         # in the past on long-running subs — Apple rejects past dates,
         # so we null those out (Apple treats null as "effective now").
+        # Never do that to an end date: null there means "never ends".
         # Idempotent: skip alpha-2 territories that already have an
         # intro offer of the same mode on the target sub.
         if scope.get("intro_offers", True):
             try:
-                offers = await (
-                    self.pricing.list_subscription_introductory_offers(
+                offers, left_out = offers_to_copy(
+                    await self.pricing.list_subscription_introductory_offers(
                         source.asc_subscription_id,
                     )
                 )
+                today = _apple_today()
                 target_offer_keys: set[tuple[str, str]] = set()
                 try:
                     target_offers = await (
@@ -572,11 +597,13 @@ class SubscriptionCloner:
                 steps.append(_step(
                     "intro_offers", "running",
                     completed=0, total=len(offers),
+                    **({"detail": left_out} if left_out else {}),
                 ))
                 for entry in offers:
                     res = entry["resource"]
                     a = res.get("attributes", {})
                     offer_mode = a.get("offerMode")
+                    start = a.get("startDate")
 
                     # Apple omits relationships on most intro-offer list
                     # responses; the id itself encodes the territory
@@ -639,12 +666,8 @@ class SubscriptionCloner:
                                 ),
                                 territory_id=territory_alpha3,
                                 price_point_id=target_pp_id,
-                                start_date=_sanitize_offer_date(
-                                    a.get("startDate"),
-                                ),
-                                end_date=_sanitize_offer_date(
-                                    a.get("endDate"),
-                                ),
+                                start_date=start if start and start >= today else None,
+                                end_date=a.get("endDate"),
                             )
                         )
                         steps[-1]["completed"] += 1
