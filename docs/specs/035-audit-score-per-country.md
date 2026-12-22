@@ -34,6 +34,8 @@ tasks: []
 - `aso_check/audit.py` stays pure. Add `aso_check/score.py` for scores; the route loads the inputs.
 - Reuse `pack_storefront`, `covered_popularity`, the locale map, and spec 034's `visibility_score`.
 - Growth recommendations gain one evaluator that surfaces the top fixes. That page returned 0 items for Refresher.
+- Popularity and difficulty come from `keyword_intel_cache` for that country (the `serp` rows from spec 034), through `pick_popularity`. A term without a row is left out and counted as "not checked yet".
+- Competition = 100 minus the popularity-weighted mean difficulty of the tracked terms.
 - No Apple or AI calls: opening the page must be instant and free.
 
 ## Edge Cases & Risks
@@ -50,7 +52,7 @@ tasks: []
 | ID | Description | Agent | Depends On | Status | Files |
 |---|---|---|---|---|---|
 | T1 | New rules and top fixes | dev | - | pending | backend/app/services/aso_check/audit.py |
-| T2 | Score module, REST and MCP output | dev | T1 | pending | backend/app/services/aso_check/score.py, backend/app/api/v1/aso_check.py, backend/app/mcp/tools/ |
+| T2 | Score module, REST and MCP output | dev | T1 | pending | backend/app/services/aso_check/score.py, backend/app/schemas/aso_check.py, backend/app/api/v1/aso_check.py, backend/app/mcp/tools/aso.py |
 | T3 | Growth evaluator for top fixes | dev | T2 | pending | backend/app/services/growth/recommendations.py |
 | T4 | Score cards and fixes on the audit page | dev | T2 | pending | frontend/src/pages/AsoCheckPage.tsx, frontend/src/types/index.ts |
 | T5 | Tests and docs | test-writer | T2 | pending | backend/tests/test_aso_score.py, docs/012-growth-recommendations.md |

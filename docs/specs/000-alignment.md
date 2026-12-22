@@ -2,7 +2,7 @@
 status: current
 created: 2026-09-29
 updated: 2026-12-22
-fingerprint: cc2b28f6099a
+fingerprint: 38407fef570b
 specs_open: 17
 ---
 
@@ -16,9 +16,10 @@ What to run next is computed live, never stored here: `uv run --no-project ~/.cl
 | Wave | Specs | Waiting on |
 |------|-------|------------|
 | 1 | 018, 022, 023, 024, 025, 026, 030, 032, 037 (approved); 011 (draft); 004 (superseded) | — |
-| 2 | 033, 034, 036 | 032 |
+| 2 | 033, 034 | 032 |
 | 2 | 027, 028 | 037 |
 | 3 | 035 | 034 |
+| 3 | 036 | 027, 032 |
 
 ## Blocked — needs a decision
 
@@ -39,7 +40,7 @@ Nothing here is picked up by `/tick` or `/dash` until that happens.
 | 018, 022 | `backend/app/services/asc/asset_sync.py` | 022 gates on the `apply` argument; 018 generalises the upload |
 | 026, 030 | `App.tsx`, `Layout.tsx` | one route and one nav entry each |
 | 025, 026, 032-036 | `hooks.ts`, `types/index.ts` | additive hooks and types |
-| 035 with 011, 018, 028, 030, 033, 034, 036, 037 | `backend/app/mcp/tools/` (directory entry on 035) | prefix match only; 035 changes the audit tool |
+| 033, 034 | `keyword_intel/free.py`, `base.py`, `listing/service.py`, `api/v1/keywords.py` | separate functions; both work in either order after 032 |
 | 011, 018 with others | `docs/` (018) and `backend/tests/` directory entries | prefix match only |
 | 004, 011 with others | pricing files, `hooks.ts` | 004 is superseded; 011 is a draft |
 
@@ -58,4 +59,5 @@ Only `draft` stories wait for a human (their `needs_approval:` says why): set `s
 - Specs with no `Files` column: none.
 - Dangling `depends_on` targets dropped: none.
 - Open bugs these specs rely on (`depends_on` holds specs only): 032 → 068; 033 → 069; 034 → 068, 069; 035 → 069, 070; 028 → 044, 049.
-- Incomplete `Files`: 018 (`mcp/consent.py`), 032 (`mcp/tools/keywords.py`), 033 (`listing/service.py`), 034 (`keyword_intel/`), 035 (`schemas/aso_check.py`; the tools directory should be `mcp/tools/aso.py`), 036 (`free.py`, `api/v1`, `schemas`, `mcp/consent.py`).
+- Incomplete `Files`: 018 (`mcp/consent.py`).
+- 030 T1 and 036 T1 need a credential from the owner before they can finish.

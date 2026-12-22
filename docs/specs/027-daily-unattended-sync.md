@@ -16,12 +16,13 @@ tasks: []
 
 # 027 - Daily unattended sync job
 
-> **TL;DR** — Will add one command that refreshes every app's local data once a day (prices, reviews, keyword rankings, analytics, visibility watches) and a launchd plist to run it, so the dashboard and growth rules stop depending on someone pressing Sync.
+> **TL;DR** — Will add one command that refreshes every app's local data once a day (prices, keyword rankings, analytics, visibility watches) and a launchd plist to run it, so the dashboard and growth rules stop depending on someone pressing Sync.
 
 ## Requirements
 
-- `uv run python -m app.jobs.daily_sync` syncs each credential's apps in sequence, one domain at a time, by calling the existing service-level sync functions.
-- A failure in one app or domain is logged and does not stop the rest; the exit code is non-zero if anything failed.
+- `uv run python -m app.jobs.daily_sync` syncs each credential's apps in sequence, one domain at a time, by calling service-level sync functions. Price sync comes from spec 037.
+- Reviews are not synced: the Reviews page reads them live from Apple and no review text is stored.
+- A failure in one app or domain is logged and does not stop the rest; the exit code is non-zero if anything failed, including failed searches in the ranking refresh (the `failed` count from bug 068).
 - Keyword-ranking and visibility polling keep the existing Apple `/search` pacing — the job never runs those concurrently.
 - `ops/ai.overx.aso-sync.plist` runs it daily; paths are placeholders filled by `make install-sync`.
 - No emojis in logs; one summary line per app.

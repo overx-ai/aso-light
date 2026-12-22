@@ -29,8 +29,10 @@ tasks: []
 
 - `FreeKeywordIntel.top_results` already searches each term. Raise its limit from 10 to 50; difficulty keeps using the first 10.
 - Pure function `audience_score(results, term, exclude_app_id)` in `free.py`, reusing `core_words`, `covers_core` and `rating_count`. Ceiling is a named constant.
+- `score_terms` takes an optional `exclude_app_id`; its callers in `listing/service.py` and the `keyword_intel_score_free` MCP tool pass the app. Update that tool's docstring.
+- `pick_popularity(rows, now)` in `base.py` is the only place that orders cached sources: `asa_recommendations` above the floor, then `audience`. Specs 033 and 036 add their source there.
 - `build_pack` takes popularity and difficulty from the same search result.
-- **Niche finder and idea digest keep hints.** They look for searched terms with weak supply; an audience score would hide exactly those.
+- **Niche finder and idea digest keep hints.** They look for searched terms with weak supply; an audience score would hide exactly those. `NicheFinder` cuts `top_results` to the first `DIFFICULTY_TOP_N` (10), so its supply counts do not change.
 - Variant picking keeps hints, because it needs many cheap lookups.
 - `Keyword.popularity` is shared by all apps, so it stores the score without own-app exclusion.
 
@@ -48,15 +50,15 @@ tasks: []
 
 | ID | Description | Agent | Depends On | Status | Files |
 |---|---|---|---|---|---|
-| T1 | `audience_score`, top-50 search, blend order, `underserved` flag, schemas | dev | - | pending | backend/app/services/keyword_intel/free.py, backend/app/schemas/keyword_intel.py, backend/app/schemas/listing.py |
-| T2 | Use it in brainstorm, packing and the provider; keep niche on hints | dev | T1 | pending | backend/app/services/listing/service.py, backend/app/services/keyword_intel/niche.py |
+| T1 | `audience_score`, top-50 search, blend order, `underserved` flag, schemas | dev | - | pending | backend/app/services/keyword_intel/free.py, backend/app/services/keyword_intel/base.py, backend/app/schemas/keyword_intel.py, backend/app/schemas/listing.py |
+| T2 | Use it in brainstorm, packing and the provider; keep niche on hints | dev | T1 | pending | backend/app/services/listing/service.py, backend/app/services/keyword_intel/niche.py, backend/app/mcp/tools/keywords.py |
 | T3 | Source label and `underserved` badge | dev | T1 | pending | frontend/src/pages/ListingOptimizer.tsx, frontend/src/types/index.ts |
 | T4 | Tests; update docs/010 and docs/003 with method and limits | test-writer | T1, T2 | pending | backend/tests/test_free_keyword_intel.py, docs/010-keyword-intelligence.md, docs/003-keyword-analysis.md |
 
 ## Acceptance Criteria
 
-- [ ] On 40+ fresh terms from another niche (flights or lunar calendar in Astro), correlation is at least 0.75 and beats hints
+- [ ] On 40+ fresh terms from another niche (flights or lunar calendar in Astro), correlation is at least 0.75 and beats hints. Needs the Astro MCP; a run without it ships the change and records this check as open in docs/010
 - [ ] Scoring a term makes no more `/search` calls than today
-- [ ] Niche scan results do not change
+- [ ] Niche scan results do not change when a search returns 50 results instead of 10
 - [ ] All tests passing
 - [ ] Code review clean
