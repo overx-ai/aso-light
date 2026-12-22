@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-12-02
+updated: 2026-12-22
 ---
 
 # 001 - Pricing System
@@ -223,6 +223,20 @@ The safety check uses `nearest_apple_price` (or `suggested_price` as fallback wh
 
 **File**: `backend/app/api/v1/pricing.py` — `apply_subscription_prices()`, `apply_iap_prices()`
 
+### Prices that were never synced
+
+The check needs a stored current price. When a subscription apply requests a territory with no local price
+row, `assert_subscription_prices_synced` (`backend/app/services/pricing/sync.py`, shared by REST and MCP) reads
+Apple's current prices once, before any write:
+
+- Apple holds a price for such a territory: the whole apply is refused (409 / `ToolError`), `force` or not. The
+  message names up to five territories. Sync prices, check them, then apply again.
+- Apple holds none: the territory gets its opening price, with no sync needed.
+- The read fails: nothing is written, and the Apple error is returned.
+
+An apply does not write subscription prices back to the local rows. A second apply to the same new territories
+therefore needs a sync first, and so does the first apply to a subscription created by a clone or swap.
+
 ## Manual Price Pins
 
 Users can pin specific territories for manual price management. Pinned territories are excluded from bulk price calculations and instead use a per-territory price entered by the user.
@@ -255,14 +269,14 @@ IAPs share the same pricing workflow as subscriptions: sync, preview, apply, man
 
 IAP price IDs are base64-encoded and contain `{s: iap_id, t: territory_alpha3, p: price_point_num}`. The service decodes these, matches against paginated v2 price points to resolve actual `customer_price` and `proceeds`.
 
-A failed price-point page, or a price point found on no page, fails the whole read with `ASCAPIError` and nothing is stored; a 0.00 price is never written for an unresolved row. On apply, a stored current price `<= 0` is skipped with `current price unknown — sync first` (only a territory with no stored price stays unchecked).
+A failed price-point page, or a price point found on no page, fails the whole read with `ASCAPIError` and nothing is stored; a 0.00 price is never written for an unresolved row. On apply, a stored current price `<= 0` is skipped with `current price unknown — sync first` (a territory with no stored price stays unchecked; for subscriptions, only if Apple has no price there either).
 
 **File**: `backend/app/services/asc/pricing.py` — `get_iap_price_schedule()`
 
 An IAP that has never been priced has **no schedule at all** and Apple 404s, with a body identical to
 the one for a nonexistent IAP. `get_iap_price_schedule()` probes `get_iap_detail()` to tell them apart
-and returns `[]` for the former. This is also why the IAP apply path carries a guard the subscription
-path does not — Apple replaces the whole schedule on every apply. Full detail:
+and returns `[]` for the former. The IAP apply guard is stricter than the subscription one: it reads
+Apple on every apply, because Apple replaces the whole schedule each time. Full detail:
 [017 - IAP Lifecycle + Price Schedule Semantics](017-iap-lifecycle-and-price-schedules.md).
 
 ## API Endpoints

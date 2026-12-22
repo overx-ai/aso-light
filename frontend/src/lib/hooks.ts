@@ -519,13 +519,10 @@ export function useApplyPrices() {
       }
       notifications.show(priceApplyToast(result));
     },
-    onError: () => {
-      notifications.show({
-        title: "Apply failed",
-        message: "Could not apply prices to App Store Connect. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Apply failed",
+      "Could not apply prices to App Store Connect. Please try again.",
+    ),
   });
 }
 

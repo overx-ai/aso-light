@@ -79,6 +79,7 @@ from app.services.asc.errors import (
     ASCRequestInvalidError,
     ChildResourceNotFoundError,
     IAPScheduleUnsyncedError,
+    SubscriptionPricesUnsyncedError,
 )
 from app.services.asc.price_point_cache import PricePointCache
 from app.services.asc.pricing import (
@@ -93,6 +94,7 @@ from app.services.pricing.safety import (
     safety_skip_item,
 )
 from app.services.pricing.sync import (
+    assert_subscription_prices_synced,
     get_territory_map as _get_territory_map,
     refresh_iap_prices_for_apply,
     store_applied_iap_prices,
@@ -868,6 +870,19 @@ async def apply_subscription_prices(
     )
 
     async with await _get_asc_client_for_app(app, session) as client:
+        try:
+            await assert_subscription_prices_synced(
+                client, subscription,
+                requested=[item.territory_code for item in body.items],
+                stored=current_price_by_code,
+            )
+        except SubscriptionPricesUnsyncedError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=str(exc),
+            )
+        except ASCAPIError as exc:
+            raise asc_http_exception(exc)
+
         pricing_service = ASCPricingService(client)
 
         for item in body.items:

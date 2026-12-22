@@ -39,6 +39,16 @@ class IAPScheduleUnsyncedError(Exception):
     """
 
 
+class SubscriptionPricesUnsyncedError(Exception):
+    """Applying a price where Apple holds one that is not stored locally.
+
+    Without the current price the safety band, ``preserveCurrentPrice`` and
+    the start date would all be chosen as if the territory had no price.
+
+    REST maps this to 409; MCP maps it to ``ToolError``.
+    """
+
+
 class ChildResourceNotFoundError(Exception):
     """A child resource id does not belong to its verified parent.
 

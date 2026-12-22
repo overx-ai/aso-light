@@ -7,6 +7,7 @@ Callers own the ownership check, the ASC client and the error mapping;
 from __future__ import annotations
 
 import logging
+from collections.abc import Collection, Iterable
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -16,9 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.data.territories import ALPHA2_TO_ALPHA3
 from app.models.iap import IAPPrice, InAppPurchase
+from app.models.subscription import Subscription
 from app.models.territory import Territory
 from app.services.asc.client import ASCClient
-from app.services.asc.errors import ASCAPIError, IAPScheduleUnsyncedError
+from app.services.asc.errors import (
+    ASCAPIError,
+    IAPScheduleUnsyncedError,
+    SubscriptionPricesUnsyncedError,
+)
 from app.services.asc.pricing import APPLE_PRICING_TZ, ASCPricingService
 
 logger = logging.getLogger(__name__)
@@ -39,6 +45,14 @@ IAP_PRICES_GONE_DETAIL = (
     "App Store Connect reports no current prices for this in-app purchase, but "
     "prices are stored here. Sync IAP prices and check them before applying."
 )
+SUBSCRIPTION_UNSYNCED_DETAIL = (
+    "App Store Connect has prices for this subscription that are not synced here "
+    "({territories}). Sync prices and check them before applying."
+)
+SUBSCRIPTION_PRICE_TERRITORY_MISSING_DETAIL = (
+    "App Store Connect returned a subscription price without its territory."
+)
+MAX_TERRITORIES_NAMED = 5
 
 
 async def get_territory_map(session: AsyncSession) -> dict[str, Territory]:
@@ -114,6 +128,36 @@ async def refresh_iap_prices_for_apply(
     # Release the write lock before the caller's slow write to Apple.
     await session.commit()
     return refreshed
+
+
+async def assert_subscription_prices_synced(
+    client: ASCClient,
+    subscription: Subscription,
+    requested: Iterable[str],
+    stored: Collection[str],
+) -> None:
+    """Refuse an apply to a territory whose price at Apple is not stored here.
+
+    ``requested`` and ``stored`` are alpha-2 codes. Apple is read only when a
+    requested territory is not stored; one without a price there passes.
+    """
+    missing = sorted(set(requested) - set(stored))
+    if not missing:
+        return
+    prices = await ASCPricingService(client).get_subscription_prices(
+        subscription.asc_subscription_id,
+    )
+    priced = {price["territory_code"] for price in prices}
+    if None in priced:
+        raise _refused_schedule(SUBSCRIPTION_PRICE_TERRITORY_MISSING_DETAIL)
+    unsynced = [code for code in missing if ALPHA2_TO_ALPHA3.get(code) in priced]
+    if unsynced:
+        named = ", ".join(unsynced[:MAX_TERRITORIES_NAMED])
+        if len(unsynced) > MAX_TERRITORIES_NAMED:
+            named += f" and {len(unsynced) - MAX_TERRITORIES_NAMED} more"
+        raise SubscriptionPricesUnsyncedError(
+            SUBSCRIPTION_UNSYNCED_DETAIL.format(territories=named),
+        )
 
 
 async def store_applied_iap_prices(

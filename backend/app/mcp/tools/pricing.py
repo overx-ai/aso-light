@@ -97,6 +97,7 @@ from app.services.asc.errors import (
     ASCRequestInvalidError,
     ChildResourceNotFoundError,
     IAPScheduleUnsyncedError,
+    SubscriptionPricesUnsyncedError,
 )
 from app.services.asc.price_point_cache import PricePointCache
 from app.services.asc.pricing import (
@@ -109,6 +110,7 @@ from app.services.pricing.currency import effective_currency
 from app.services.pricing.preview import build_preview_items
 from app.services.pricing.safety import keeps_current_price, safety_skip_item
 from app.services.pricing.sync import (
+    assert_subscription_prices_synced,
     refresh_iap_prices_for_apply,
     store_applied_iap_prices,
     sync_iap_prices as sync_iap_price_rows,
@@ -1051,6 +1053,10 @@ async def apply_subscription_prices(
     ``preserve_current_price_on_increase: true`` to keep existing
     subscribers on their price wherever this apply raises it; a decrease
     always reaches every subscriber.
+
+    Refused before any write, even with ``force``, when Apple holds a price
+    for a requested territory that is not synced here: call
+    ``pricing_sync_subscription_prices`` first.
     """
     body = PriceApplyRequest.model_validate(request)
     async with session_scope() as session:
@@ -1086,6 +1092,17 @@ async def apply_subscription_prices(
         kept_price_alpha2: list[str] = []
 
         async with await _get_asc_client_for_app(app, session) as client:
+            try:
+                await assert_subscription_prices_synced(
+                    client, subscription,
+                    requested=[item.territory_code for item in body.items],
+                    stored=current_price_by_code,
+                )
+            except SubscriptionPricesUnsyncedError as exc:
+                raise ToolError(str(exc))
+            except ASCAPIError as exc:
+                raise _asc_error(exc)
+
             pricing_service = ASCPricingService(client)
 
             for item in body.items:

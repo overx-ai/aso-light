@@ -151,6 +151,7 @@ Local guard failures use dedicated exception types in `backend/app/services/asc/
 |-----------|-----------|------|-----|
 | `ASCRequestInvalidError` | `update_iap` with no fields | 400 | `ToolError` |
 | `IAPScheduleUnsyncedError` | `refresh_iap_prices_for_apply` | 409 | `ToolError` |
+| `SubscriptionPricesUnsyncedError` | `assert_subscription_prices_synced` ([001](001-pricing-system.md#prices-that-were-never-synced)) | 409 | `ToolError` |
 | `ChildResourceNotFoundError` | `assert_iap_localization` | 404 | `ToolError` |
 
 The reason is specific: `json.JSONDecodeError` **is** a `ValueError`, and these service methods parse

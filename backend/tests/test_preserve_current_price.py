@@ -68,6 +68,7 @@ def _run(monkeypatch, path: str, request: dict, *,
     Returns the ``preserveCurrentPrice`` sent per call, in item order, and
     the saved version's items by territory.
     """
+    from app.data.territories import ALPHA2_TO_ALPHA3
     from app.mcp.tools import pricing as mcp_pricing
     from app.services.asc.errors import ASCAPIError
     from app.services.asc.pricing import ASCPricingService
@@ -85,9 +86,13 @@ def _run(monkeypatch, path: str, request: dict, *,
             raise ASCAPIError(409, {"errors": [{"detail": "rejected"}]})
         return {}
 
+    async def _live(self, subscription_id):
+        return [{"territory_code": ALPHA2_TO_ALPHA3[code]} for code in current]
+
     async def _client(app, session):
         return _StubClient()
 
+    monkeypatch.setattr(ASCPricingService, "get_subscription_prices", _live)
     monkeypatch.setattr(ASCPricingService, "create_subscription_price", _create)
     monkeypatch.setattr(mcp_pricing, "_get_asc_client_for_app", _client)
 
