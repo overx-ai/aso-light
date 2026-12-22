@@ -24,6 +24,7 @@ import {
   IconStarFilled,
   IconTrash,
 } from "@tabler/icons-react";
+import { confirmAction } from "@/lib/confirm";
 import {
   useCreateReply,
   useDeleteReply,
@@ -160,24 +161,47 @@ export default function ReviewDrawer({
   const overLimit = reply.length > RESPONSE_BODY_MAX_LEN;
   const dirty = (existingResponse?.body ?? "") !== reply;
 
+  const reviewLabel = review.reviewer_nickname
+    ? `the review by ${review.reviewer_nickname}`
+    : "this review";
+
   const onSave = () => {
     if (!dirty || overLimit || reply.length === 0) return;
     if (existingResponse) {
-      updateReply.mutate({
-        reviewId: review.id,
-        responseId: existingResponse.id,
-        body: reply,
+      confirmAction({
+        title: "Update reply",
+        message: `Replace your reply to ${reviewLabel}? The new text is public on the App Store.`,
+        confirmLabel: "Update reply",
+        onConfirm: () =>
+          updateReply.mutate({
+            reviewId: review.id,
+            responseId: existingResponse.id,
+            body: reply,
+          }),
       });
     } else {
-      createReply.mutate({ reviewId: review.id, body: reply });
+      confirmAction({
+        title: "Post reply",
+        message: `Post your reply to ${reviewLabel}? It is public on the App Store.`,
+        confirmLabel: "Post reply",
+        onConfirm: () =>
+          createReply.mutate({ reviewId: review.id, body: reply }),
+      });
     }
   };
 
   const onDelete = () => {
     if (!existingResponse) return;
-    deleteReply.mutate({
-      reviewId: review.id,
-      responseId: existingResponse.id,
+    confirmAction({
+      title: "Delete reply",
+      message: `Delete your reply to ${reviewLabel}? The public reply is removed from the App Store.`,
+      confirmLabel: "Delete reply",
+      destructive: true,
+      onConfirm: () =>
+        deleteReply.mutate({
+          reviewId: review.id,
+          responseId: existingResponse.id,
+        }),
     });
   };
 

@@ -38,6 +38,7 @@ import {
   IconTrash,
   IconUpload,
 } from "@tabler/icons-react";
+import { confirmAction } from "@/lib/confirm";
 import { useApp } from "@/lib/hooks";
 import {
   type Experiment,
@@ -237,7 +238,15 @@ function ManageTreatments({
               leftSection={<IconTrash size={14} />}
               loading={deleteTreatment.isPending}
               disabled={!editable}
-              onClick={() => deleteTreatment.mutate(t.id)}
+              onClick={() =>
+                confirmAction({
+                  title: "Delete treatment",
+                  message: `Delete "${t.name ?? t.id}"? Its screenshots are deleted from App Store Connect too.`,
+                  confirmLabel: "Delete treatment",
+                  destructive: true,
+                  onConfirm: () => deleteTreatment.mutate(t.id),
+                })
+              }
             >
               Delete
             </Button>
@@ -428,9 +437,15 @@ export default function ExperimentsPage() {
                           color="yellow"
                           loading={updateExperiment.isPending}
                           onClick={() =>
-                            updateExperiment.mutate({
-                              experimentId: exp.id,
-                              body: { state: "WAITING_FOR_REVIEW" },
+                            confirmAction({
+                              title: "Submit experiment",
+                              message: `Submit "${exp.name ?? exp.id}" to App Review? Its treatments cannot be changed while Apple reviews it.`,
+                              confirmLabel: "Submit for review",
+                              onConfirm: () =>
+                                updateExperiment.mutate({
+                                  experimentId: exp.id,
+                                  body: { state: "WAITING_FOR_REVIEW" },
+                                }),
                             })
                           }
                         >
@@ -444,9 +459,15 @@ export default function ExperimentsPage() {
                           color="gray"
                           loading={updateExperiment.isPending}
                           onClick={() =>
-                            updateExperiment.mutate({
-                              experimentId: exp.id,
-                              body: { state: "STOPPED" },
+                            confirmAction({
+                              title: "Stop experiment",
+                              message: `Stop "${exp.name ?? exp.id}"? The test ends for all App Store visitors and cannot be resumed.`,
+                              confirmLabel: "Stop experiment",
+                              onConfirm: () =>
+                                updateExperiment.mutate({
+                                  experimentId: exp.id,
+                                  body: { state: "STOPPED" },
+                                }),
                             })
                           }
                         >
@@ -460,7 +481,15 @@ export default function ExperimentsPage() {
                           color="red"
                           leftSection={<IconTrash size={14} />}
                           loading={deleteExperiment.isPending}
-                          onClick={() => deleteExperiment.mutate(exp.id)}
+                          onClick={() =>
+                            confirmAction({
+                              title: "Delete experiment",
+                              message: `Delete "${exp.name ?? exp.id}"? Its treatments and screenshots are deleted from App Store Connect too.`,
+                              confirmLabel: "Delete experiment",
+                              destructive: true,
+                              onConfirm: () => deleteExperiment.mutate(exp.id),
+                            })
+                          }
                         >
                           Delete
                         </Button>

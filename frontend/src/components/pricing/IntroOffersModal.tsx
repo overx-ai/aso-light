@@ -23,6 +23,7 @@ import {
 } from "@/lib/hooks";
 import { notifications } from "@mantine/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { confirmAction } from "@/lib/confirm";
 import { freeTrialToast } from "@/lib/resultToasts";
 import api from "@/lib/api";
 import { INTRO_DURATION_OPTIONS } from "@/components/pricing/subscriptionConstants";
@@ -189,7 +190,15 @@ export default function IntroOffersModal({
                       <ActionIcon
                         variant="subtle"
                         color="red"
-                        onClick={() => deleteMutation.mutate(o.id)}
+                        onClick={() =>
+                          confirmAction({
+                            title: "Delete introductory offer",
+                            message: `Delete the offer in ${o.territory_code ?? "every territory"}? It is live there, and new subscribers stop getting it.`,
+                            confirmLabel: "Delete offer",
+                            destructive: true,
+                            onConfirm: () => deleteMutation.mutate(o.id),
+                          })
+                        }
                         loading={deleteMutation.isPending}
                       >
                         <IconTrash size={14} />

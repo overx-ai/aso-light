@@ -23,6 +23,7 @@ import {
   IconKey,
   IconTrash,
 } from "@tabler/icons-react";
+import { confirmAction } from "@/lib/confirm";
 import {
   useRevenueCatCredential,
   useSaveRevenueCatCredential,
@@ -72,18 +73,24 @@ export default function RevenueCatSettingsPage() {
   const handleTest = () => testMutation.mutate({ appId });
 
   const handleDisconnect = () => {
-    if (!confirm("Disconnect RevenueCat from this app?")) return;
-    deleteMutation.mutate(
-      { appId },
-      {
-        onSuccess: () => {
-          setName("");
-          setProjectId("");
-          setRcAppId(null);
-          setSecretKey("");
-        },
-      },
-    );
+    confirmAction({
+      title: "Disconnect RevenueCat",
+      message: `Disconnect "${credQuery.data?.name}" from this app? The saved API key is deleted, and clones no longer update RevenueCat.`,
+      confirmLabel: "Disconnect",
+      destructive: true,
+      onConfirm: () =>
+        deleteMutation.mutate(
+          { appId },
+          {
+            onSuccess: () => {
+              setName("");
+              setProjectId("");
+              setRcAppId(null);
+              setSecretKey("");
+            },
+          },
+        ),
+    });
   };
 
   const isConnected = !!credQuery.data;

@@ -31,6 +31,7 @@ import {
   IconTargetArrow,
 } from "@tabler/icons-react";
 import { notifications } from "@mantine/notifications";
+import { confirmAction } from "@/lib/confirm";
 import {
   useIndexStatus,
   useRefreshIndices,
@@ -188,14 +189,13 @@ function ASACredentialsSection() {
   };
 
   const handleDelete = (cred: ASACredentialOut) => {
-    if (
-      !confirm(
-        `Delete ASA credential "${cred.name}"? This will also remove all linked orgs, campaigns, and ad groups.`,
-      )
-    ) {
-      return;
-    }
-    deleteMutation.mutate(cred.id);
+    confirmAction({
+      title: "Delete ASA credential",
+      message: `Delete "${cred.name}"? This also removes all linked orgs, campaigns, and ad groups from ASO Light. Nothing changes in Apple Search Ads.`,
+      confirmLabel: "Delete credential",
+      destructive: true,
+      onConfirm: () => deleteMutation.mutate(cred.id),
+    });
   };
 
   return (
@@ -588,7 +588,15 @@ function PersonalAccessTokensSection() {
                     <ActionIcon
                       variant="subtle"
                       color="red"
-                      onClick={() => revokeMutation.mutate(t.id)}
+                      onClick={() =>
+                        confirmAction({
+                          title: "Revoke token",
+                          message: `Revoke "${t.name}"? Every client that uses it loses access at once, and it cannot be restored.`,
+                          confirmLabel: "Revoke token",
+                          destructive: true,
+                          onConfirm: () => revokeMutation.mutate(t.id),
+                        })
+                      }
                       loading={revokeMutation.isPending}
                       aria-label="Revoke token"
                     >

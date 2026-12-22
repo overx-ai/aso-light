@@ -26,6 +26,7 @@ import {
   IconPlus,
   IconTrash,
 } from "@tabler/icons-react";
+import { confirmAction } from "@/lib/confirm";
 import {
   useAddVisibilityWatch,
   useApp,
@@ -334,7 +335,13 @@ export default function VisibilityPage() {
                       color="red"
                       onClick={(e) => {
                         e.stopPropagation();
-                        deleteMutation.mutate(r.id);
+                        confirmAction({
+                          title: "Stop watching",
+                          message: `Stop watching "${r.text}" (${r.country.toUpperCase()})? All its saved snapshots are deleted.`,
+                          confirmLabel: "Stop watching",
+                          destructive: true,
+                          onConfirm: () => deleteMutation.mutate(r.id),
+                        });
                       }}
                       loading={
                         deleteMutation.isPending &&

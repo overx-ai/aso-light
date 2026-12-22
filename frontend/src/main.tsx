@@ -5,6 +5,7 @@ import { MantineProvider, createTheme } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "@/lib/auth";
+import { ConfirmDialog } from "@/lib/confirm";
 import App from "@/App";
 import ErrorBoundary from "@/components/ErrorBoundary";
 
@@ -31,6 +32,7 @@ createRoot(document.getElementById("root")!).render(
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
           <BrowserRouter>
+            <ConfirmDialog />
             <AuthProvider>
               <App />
             </AuthProvider>
