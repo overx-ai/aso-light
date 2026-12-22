@@ -1,20 +1,20 @@
 """Re-sync must not duplicate metric rows (NULL-storefront grain).
 
-``ASAMetricDaily`` is deduped by the unique grain
-``(dim_kind, dim_id, date, storefront)`` and ``_upsert_metrics`` uses that
+``ASAMetricDaily`` was deduped by the unique grain
+``(dim_kind, dim_id, date, storefront)`` and ``_upsert_metrics`` used that
 tuple as its ON CONFLICT arbiter. But ``storefront`` is nullable, and in
 standard SQL (SQLite and PostgreSQL both) NULL is never equal to NULL inside a
-unique index -- so two NULL-storefront rows at the same grain do NOT conflict.
-The upsert silently degrades to a plain INSERT and every re-sync appends a
-duplicate.
+unique index -- so two NULL-storefront rows at the same grain did NOT conflict.
+The upsert silently degraded to a plain INSERT and every re-sync appended a
+duplicate (bug 005). The grain now coalesces NULL to ''.
 
 That is not an edge case: ``reports._selector`` sends no ``groupBy``, so Apple
 never returns ``countryOrRegion`` and ``_metric_row`` stores
-``storefront = None`` for EVERY row. So this hits 100% of metric rows, and the
-analytics rollups (which ``func.sum`` over them) multiply impressions, taps,
+``storefront = None`` for EVERY row. So this hit 100% of metric rows, and the
+analytics rollups (which ``func.sum`` over them) multiplied impressions, taps,
 installs and spend by the number of syncs.
 
-This test MUST fail while the grain treats NULL storefront as distinct.
+This test fails whenever the grain treats NULL storefront as distinct.
 """
 from __future__ import annotations
 

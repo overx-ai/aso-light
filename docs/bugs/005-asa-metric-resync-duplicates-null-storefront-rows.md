@@ -1,7 +1,7 @@
 ---
 id: 005
 title: "ASA sync: every re-sync duplicates metric rows, because a NULL storefront never conflicts"
-status: open
+status: fixed
 severity: high
 priority: p1
 created: 2026-09-29
@@ -13,10 +13,9 @@ files: backend/app/services/asa/sync.py, backend/app/models/asa.py, backend/alem
 
 # BUG 005 - ASA metric re-sync duplicates NULL-storefront rows
 
-> **TL;DR** — `ASAMetricDaily`'s upsert conflicts on `(dim_kind, dim_id, date, storefront)`,
-> but every row stores `storefront = NULL`, and NULL never equals NULL in a unique index. The
-> upsert therefore degrades to an INSERT, and each sync multiplies impressions, taps, installs and
-> spend in the rollups. The reproduction has been committed (red) since d6850ab.
+> **TL;DR** — Every Ads sync inserted a second copy of each daily metric row, because a NULL `storefront` never
+> conflicts in a unique index, so impressions, installs and spend grew with each sync. Fixed with an index on
+> `coalesce(storefront, '')`. Run one `full_backfill` sync per Ads credential after deploying.
 
 ## Symptom
 

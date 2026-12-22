@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-12-19
+updated: 2026-12-22
 ---
 
 # 000 - Changelog
@@ -11,6 +11,10 @@ updated: 2026-12-19
 > out. Nothing to do unless you are about to cut a release.
 
 ## [Unreleased]
+
+### Fixed — a repeated Ads sync no longer multiplies the metrics (2026-12-22)
+- Every sync inserted a second copy of each daily metric row, so impressions, taps, installs and spend grew with the number of syncs ([bug 005](bugs/005-asa-metric-resync-duplicates-null-storefront-rows.md)). A search term matched by several keywords is now summed instead of stored once per keyword.
+- Migration `b5e2c8d4f6a1` removes the existing copies and keeps the newest. Run one sync with `full_backfill` per Ads credential afterwards: it restores correct search-term sums for the last 90 days.
 
 ### Added — China mainland compliance reminder (2026-12-19)
 - While an app is on sale in China, the Availability page and the MCP `availability_get` / `availability_update` tools list the two App Compliance declarations Apple requires (Security Assessment, AI Generated or Synthetic Content), what each needs and the January 31, 2027 deadline, as `china_compliance` ([docs/002](002-asc-integration.md)). Apple's API does not expose the declarations, so they are completed in App Store Connect and the reminder does not clear itself.
