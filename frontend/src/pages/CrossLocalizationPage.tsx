@@ -127,19 +127,18 @@ export default function CrossLocalizationPage() {
             multiline
             w={320}
             label={
-              "Apple indexes secondary-language content into related App Store " +
-              "territories. Filling es-MX, for example, surfaces those keywords " +
-              "in BR/AR/CL/CO/PE storefronts as well. This data is " +
-              "community-derived and last verified 2026-05."
+              "The languages Apple lists for each storefront, from its App Store " +
+              "localizations table (2026-12-23). Apple calls them supported " +
+              "languages and does not say that keywords are indexed for each one."
             }
           >
-            <Badge color="yellow" variant="light" style={{ cursor: "help" }}>
-              Community-derived data
+            <Badge color="blue" variant="light" style={{ cursor: "help" }}>
+              Apple's language table
             </Badge>
           </Tooltip>
         </Group>
         <Text c="dimmed" size="sm" mt={4}>
-          Territories x indexed locales. Use this to plan which locales unlock
+          Territories x supported locales. Use this to plan which locales unlock
           the most storefronts before writing metadata.
         </Text>
       </div>
@@ -188,7 +187,7 @@ export default function CrossLocalizationPage() {
                       }}
                     />
                     <Text size="xs" c="dimmed">
-                      indexed, no metadata
+                      supported, no metadata
                     </Text>
                   </Group>
                 </Group>
@@ -226,8 +225,8 @@ export default function CrossLocalizationPage() {
           )}
 
           <Card withBorder padding={0} radius="md">
-            <Box style={{ overflowX: "auto" }}>
-              <Table striped withTableBorder={false} highlightOnHover>
+            <Box style={{ overflow: "auto", maxHeight: "75vh" }}>
+              <Table striped withTableBorder={false} highlightOnHover stickyHeader>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th style={{ minWidth: 80 }}>Territory</Table.Th>
@@ -275,10 +274,10 @@ export default function CrossLocalizationPage() {
                         }
                         const hasMeta = localesWithMetadata.has(loc);
                         const tooltipLabel = inAppContext
-                          ? `${loc} indexed in ${code} - ${
+                          ? `${loc} supported in ${code} - ${
                               hasMeta ? "metadata filled" : "no metadata yet"
                             }`
-                          : `${loc} indexed in ${code}`;
+                          : `${loc} supported in ${code}`;
                         const dotColor =
                           inAppContext && hasMeta
                             ? "var(--mantine-color-green-6)"

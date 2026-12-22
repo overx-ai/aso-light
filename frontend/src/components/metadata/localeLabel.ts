@@ -1,7 +1,5 @@
-// Static map of Apple BCP-47 locale codes to human-readable display names.
-// Apple uses non-standard codes (zh-Hans, nb, el) — Intl.DisplayNames handles
-// most but not all, so we keep a curated map for the locales we actually
-// support (mirrors the canonical set used by cross_localization.py).
+// Display names for Apple's 50 App Store locales. A backend test fails when this
+// set differs from cross_localization.py.
 
 const LOCALE_LABELS: Record<string, string> = {
   "en-US": "English (US)",
@@ -20,17 +18,17 @@ const LOCALE_LABELS: Record<string, string> = {
   "pt-BR": "Portuguese (Brazil)",
   "pt-PT": "Portuguese (Portugal)",
   "it": "Italian",
-  "nl": "Dutch",
+  "nl-NL": "Dutch",
   "sv": "Swedish",
   "pl": "Polish",
-  "nb": "Norwegian",
+  "no": "Norwegian",
   "da": "Danish",
   "fi": "Finnish",
   "el": "Greek",
   "ru": "Russian",
   "hi": "Hindi",
   "tr": "Turkish",
-  "ar": "Arabic",
+  "ar-SA": "Arabic",
   "he": "Hebrew",
   "ms": "Malay",
   "vi": "Vietnamese",
@@ -43,7 +41,23 @@ const LOCALE_LABELS: Record<string, string> = {
   "ca": "Catalan",
   "hr": "Croatian",
   "sk": "Slovak",
+  "sl-SI": "Slovenian",
+  "bn-BD": "Bengali",
+  "gu-IN": "Gujarati",
+  "kn-IN": "Kannada",
+  "ml-IN": "Malayalam",
+  "mr-IN": "Marathi",
+  "or-IN": "Odia",
+  "pa-IN": "Punjabi",
+  "ta-IN": "Tamil",
+  "te-IN": "Telugu",
+  "ur-PK": "Urdu",
 };
+
+export const LOCALE_OPTIONS = Object.keys(LOCALE_LABELS).map((value) => ({
+  value,
+  label: localeWithCode(value),
+}));
 
 let displayNames: Intl.DisplayNames | null = null;
 function getDisplayNames(): Intl.DisplayNames | null {

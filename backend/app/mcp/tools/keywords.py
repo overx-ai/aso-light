@@ -56,6 +56,7 @@ from app.services.keyword_intel.free import (
     FreeKeywordIntel,
     asa_popularity_by_term,
     brand_token,
+    default_pack_locales,
 )
 from app.services.keyword_intel.niche import NicheFinder
 from app.services.keyword_intel.service import (
@@ -68,8 +69,10 @@ from app.services.keyword_intel.service import (
     run_providers,
 )
 from app.services.keywords.cross_localization import (
+    canonical_locale,
     get_cross_localization_table,
     get_indexed_locales_for_territory,
+    locale_spellings,
 )
 from app.services.keywords.itunes_search import (
     ITunesSearchService,
@@ -123,7 +126,11 @@ async def keyword_search(
 
 @mcp.tool(name="keywords_cross_localization")
 async def keyword_cross_localization() -> list[CrossLocalizationEntry]:
-    """Get the static (territory, locale, indexed) mapping table."""
+    """Which locales Apple lists for each of its 175 storefronts, the default language first.
+
+    Apple calls these supported languages; it does not say that the keyword field is
+    indexed for every one, so ``is_indexed`` is an assumption.
+    """
     data = get_cross_localization_table()
     return [CrossLocalizationEntry(**entry) for entry in data]
 
@@ -186,7 +193,7 @@ async def add_tracked_keyword(
     locale: str = "en-US",
 ) -> KeywordTrackingResponse:
     """Start tracking a keyword for an app."""
-    body = KeywordCreate(text=text, locale=locale)
+    body = KeywordCreate(text=text, locale=canonical_locale(locale))
     async with session_scope() as session:
         await resolve_app(app_id, session)
 
@@ -204,12 +211,13 @@ async def add_tracked_keyword(
             await session.flush()
 
         existing = await session.execute(
-            select(KeywordTracking).where(
+            select(KeywordTracking).join(Keyword, Keyword.id == KeywordTracking.keyword_id).where(
                 KeywordTracking.app_id == app_id,
-                KeywordTracking.keyword_id == keyword.id,
+                Keyword.text == body.text,
+                Keyword.locale.in_(locale_spellings(body.locale)),
             )
         )
-        if existing.scalar_one_or_none() is not None:
+        if existing.scalars().first() is not None:
             raise ToolError("Keyword is already being tracked for this app")
 
         tracking = KeywordTracking(app_id=app_id, keyword_id=keyword.id)
@@ -450,27 +458,33 @@ async def pack_keyword_fields(
 ) -> PackFieldsOut:
     """Validate native terms and pack keyword fields for one storefront. Never applies.
 
-    For each target locale (default: up to 4 of the storefront's indexed locales the
-    app has metadata for, else the first one) every term is translated into up to 3 native
+    Target locales must be ones Apple lists for the storefront: Germany lists de-DE and
+    en-GB, so en-US text does not count there. Apple does not say that the keyword field is
+    indexed for every listed locale. Default: up to 4 listed locales the app has metadata
+    for, else the one in the source language. For US, IN, ES, RU and EG only the main ones
+    are taken unasked, because every foreign locale costs one paid translation per term;
+    ``warnings`` names the rest. Every term is translated into up to 3 native
     variants, each scored by search hints; the best wins, a term whose variants all
     miss is ``not_searched_here``. Hints for the top validated terms add
     ``expansion`` candidates. Fields are packed greedily by
     popularity x (1 - difficulty/100) per char into <=100 chars, skipping words in
     any name/subtitle and never repeating a word across the storefront's locales.
     ``name``/``subtitle`` add a planned name/subtitle to that exclusion. Pass
-    ``bulk_preview`` to ``metadata_bulk_preview`` to review the diff. ``warnings`` names
-    terms packed untranslated because no translation could be had, and terms left out
-    because their App Store search failed.
+    ``bulk_preview`` to ``metadata_bulk_preview`` to review the diff. ``warnings`` also
+    names target locales the app does not have yet, terms packed untranslated because no
+    translation could be had, and terms left out because their App Store search failed.
     """
     cleaned = _clean_terms(terms, MAX_PACK_TERMS)
     storefront = _clean_storefront(storefront)
+    source_locale = canonical_locale(source_locale)
+    locales = [canonical_locale(loc) for loc in locales or []]
     indexed = get_indexed_locales_for_territory(storefront)
     if not indexed:
         raise ToolError(f"No indexed locales are known for storefront {storefront}")
-    unknown = [loc for loc in locales or [] if loc not in indexed]
+    unknown = [loc for loc in locales if loc not in indexed]
     if unknown:
         raise ToolError(
-            f"Locales {unknown} are not indexed in {storefront}; expected some of {indexed}"
+            f"Locales {unknown} are not listed for {storefront}; expected some of {indexed}"
         )
 
     async with session_scope() as session:
@@ -479,17 +493,17 @@ async def pack_keyword_fields(
             select(AppMetadataLocalization).where(
                 AppMetadataLocalization.app_id == app_id,
                 AppMetadataLocalization.kind == "app_info",
-                AppMetadataLocalization.locale.in_(indexed),
+                AppMetadataLocalization.locale.in_([*indexed, source_locale]),
             )
         )).scalars().all()
-        info_by_locale = {r.locale: r for r in info_rows}
+        info_by_locale = {r.locale: r for r in info_rows if r.locale in indexed}
+        source_info = next((r for r in info_rows if r.locale == source_locale), None)
         if locales:
             chosen = list(dict.fromkeys(locales))
             if len(chosen) > MAX_PACK_LOCALES:
                 raise ToolError(f"At most {MAX_PACK_LOCALES} locales per call")
         else:
-            with_metadata = [loc for loc in indexed if loc in info_by_locale]
-            chosen = (with_metadata or indexed[:1])[:MAX_PACK_LOCALES]
+            chosen = default_pack_locales(storefront, info_by_locale, source_locale)
 
         has_source = await session.scalar(
             select(AppMetadataLocalization.id).where(
@@ -503,6 +517,17 @@ async def pack_keyword_fields(
                 "pass one of its locales or run metadata_sync first"
             )
 
+        warnings = [
+            f"{loc}: the app has no metadata in this locale yet; add it before using this field"
+            for loc in chosen if loc not in info_by_locale
+        ]
+        spent = [name, subtitle]
+        if warnings and source_info:
+            spent += [source_info.name, source_info.subtitle]
+        skipped = [loc for loc in info_by_locale if loc not in chosen]
+        if skipped and not locales:
+            warnings.append(f"Not packed: {', '.join(skipped)}; pass them in locales to include them")
+
         names: dict[str, str | None] = {loc: r.name for loc, r in info_by_locale.items()}
         subtitles: dict[str, str | None] = {loc: r.subtitle for loc, r in info_by_locale.items()}
 
@@ -513,7 +538,7 @@ async def pack_keyword_fields(
                 translator, session, app_id, term, source_locale, locale,
             )
 
-        return await FreeKeywordIntel().build_pack(
+        out = await FreeKeywordIntel().build_pack(
             terms=cleaned,
             storefront=storefront,
             source_locale=source_locale,
@@ -521,8 +546,10 @@ async def pack_keyword_fields(
             variants_for=variants_for,
             names_by_locale=names,
             subtitles_by_locale=subtitles,
-            spent_texts=[name, subtitle],
+            spent_texts=spent,
         )
+        out.warnings[:0] = warnings
+        return out
 
 
 # ---------------------------------------------------------------------------

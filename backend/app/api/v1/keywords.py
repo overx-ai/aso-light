@@ -30,7 +30,11 @@ from app.schemas.keyword import (
     RankDataPoint,
     SearchResult,
 )
-from app.services.keywords.cross_localization import get_cross_localization_table
+from app.services.keywords.cross_localization import (
+    canonical_locale,
+    get_cross_localization_table,
+    locale_spellings,
+)
 from app.services.keywords.itunes_search import (
     ITunesSearchError,
     ITunesSearchService,
@@ -191,28 +195,31 @@ async def add_tracked_keyword(
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
 
+    locale = canonical_locale(body.locale)
+
     # Find or create the keyword
     keyword_result = await session.execute(
         select(Keyword).where(
             Keyword.text == body.text,
-            Keyword.locale == body.locale,
+            Keyword.locale == locale,
         )
     )
     keyword = keyword_result.scalar_one_or_none()
 
     if keyword is None:
-        keyword = Keyword(text=body.text, locale=body.locale)
+        keyword = Keyword(text=body.text, locale=locale)
         session.add(keyword)
         await session.flush()
 
     # Check if already tracked
     existing = await session.execute(
-        select(KeywordTracking).where(
+        select(KeywordTracking).join(Keyword, Keyword.id == KeywordTracking.keyword_id).where(
             KeywordTracking.app_id == app_id,
-            KeywordTracking.keyword_id == keyword.id,
+            Keyword.text == body.text,
+            Keyword.locale.in_(locale_spellings(locale)),
         )
     )
-    if existing.scalar_one_or_none() is not None:
+    if existing.scalars().first() is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Keyword is already being tracked for this app",

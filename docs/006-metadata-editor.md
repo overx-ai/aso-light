@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-05-05
-updated: 2026-08-26
+updated: 2026-12-23
 ---
 
 # 006 - Metadata Editor + Cross-Localization + AI Translation
@@ -17,7 +17,7 @@ updated: 2026-08-26
 
 ## Overview
 
-Edit App Store metadata (title, subtitle, keywords, description, promotional text, what's new, marketing/support/privacy URLs) per-locale without leaving ASO-Light. Bulk fan-out a field across many locales with diff preview. Optional one-click translation via Anthropic Claude. Cross-Localization grid surfaces Apple's secondary-language indexing (e.g. `es-MX` content surfaces in BR/AR/CL/CO/PE App Stores). Color-coded keyword coverage on the existing Keywords page shows where each tracked keyword lives across locales.
+Edit App Store metadata (title, subtitle, keywords, description, promotional text, what's new, marketing/support/privacy URLs) per-locale without leaving ASO-Light. Bulk fan-out a field across many locales with diff preview. Optional one-click translation via Anthropic Claude. Cross-Localization grid shows which languages Apple lists for each storefront. Color-coded keyword coverage on the existing Keywords page shows where each tracked keyword lives across locales.
 
 This complements [004 - Localization Management](004-localization-management.md) (which covers subscription/IAP display-name localizations) by handling **app-level** metadata.
 
@@ -124,7 +124,7 @@ Error mapping:
 | `KeywordCoverageBadge.tsx` | Shows colored dots per tracked keyword present in current locale |
 | `KeywordCoverageDots.tsx` | Used on KeywordsPage Coverage column — per-keyword dots across all locales, hover popover lists locale + placement |
 | `EmptyState.tsx` | First-run prompt with sync button |
-| `localeLabel.ts` | `localeLabel(locale)` → display name (e.g. `'zh-Hans' → 'Chinese (Simplified)'`). ~40-locale static map matching `cross_localization.py`'s set, with `Intl.DisplayNames` fallback. |
+| `localeLabel.ts` | `localeLabel(locale)` → display name (e.g. `'zh-Hans' → 'Chinese (Simplified)'`). Apple's 50 locales, the same set as `cross_localization.py`; `LOCALE_OPTIONS` feeds every locale dropdown. |
 | `fieldConfig.ts` | Char limits + relative-time helpers |
 
 ### Hooks — appended to `frontend/src/lib/hooks.ts`
@@ -194,9 +194,11 @@ Translations are **never auto-applied**. The router has no path that writes a tr
 
 ## Cross-Localization (secondary indexing)
 
-`CROSS_LOCALIZATION_DATA` in `backend/app/services/keywords/cross_localization.py` encodes which locales Apple indexes into which storefronts (e.g. `es-MX` indexes into `BR/AR/CL/CO/PE/MX`). This is **community-derived** — Apple has never published a formal table. The `CrossLocalizationPage` surfaces a disclaimer chip and links to the source file.
+The grid shows Apple's table of supported languages per storefront; source, rules and limits are in
+[003](003-keyword-analysis.md#cross-localization). For example `es-MX` is listed in the US, Mexico and most of Latin
+America, `en-GB` in nearly every storefront, `en-US` only in the US and Japan.
 
-For an indie growing from zero downloads: filling secondary locales is high-leverage. Adding `es-MX` content surfaces those keywords in 6 storefronts; adding `en-US` surfaces in ~50.
+"Fix missing locales" translates into at most 30 locales a run and shows the highest number of AI translations first.
 
 ## Settings
 
@@ -211,7 +213,7 @@ For an indie growing from zero downloads: filling secondary locales is high-leve
 5. Bulk fan-out: subtitle, source `en-US`, targets `en-GB,en-AU,en-CA` → Preview → Apply → 3 successes
 6. On empty `de-DE` row, click "Translate from en-US" → Claude suggestion appears as chip → accept → save
 7. Keywords page → for a keyword in your `en-US` title, confirm green dot under "en-US" column
-8. Cross-Localization page → confirm `es-MX` chip on BR/US/CO/AR/CL/PE rows
+8. Cross-Localization page → confirm `es-MX` chip on US/MX/CO/AR/CL/PE rows
 9. Negative test: edit `description` while version state is `READY_FOR_DISTRIBUTION` → field is greyed out + tooltip explains
 
 ## Known Limitations / Backlog

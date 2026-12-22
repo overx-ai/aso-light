@@ -20,7 +20,7 @@ A self-hosted App Store Optimization tool — a focused, open alternative to aso
 - **Metadata editor** — edit title, subtitle, keywords, description, promotional text, and what's-new per locale
 - **Bulk fan-out** — broadcast one field across N locales with diff preview, with same value or per-locale translated values
 - **AI translation** (optional) — one-click Claude-backed translation suggestions (never auto-applied)
-- **Cross-localization grid** — surfaces Apple's secondary-indexing pattern (e.g. `es-MX` content surfaces in US/BR/AR/CL/CO/PE)
+- **Cross-localization grid** — shows the languages Apple lists for each storefront (e.g. `es-MX` in the US, Mexico and most of Latin America)
 - **Localization management** — subscription and IAP display names and descriptions, bulk sync, JSON import/export
 
 ### Keywords & Growth

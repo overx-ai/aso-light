@@ -21,48 +21,8 @@ import {
   IconDeviceFloppy,
   IconCode,
 } from "@tabler/icons-react";
+import { LOCALE_OPTIONS } from "@/components/metadata/localeLabel";
 import type { Localization, LocalizationCreate } from "@/types";
-
-const COMMON_LOCALES = [
-  { value: "en-US", label: "en-US (English)" },
-  { value: "es-ES", label: "es-ES (Spanish)" },
-  { value: "ru", label: "ru (Russian)" },
-  { value: "de-DE", label: "de-DE (German)" },
-  { value: "pt-BR", label: "pt-BR (Portuguese)" },
-  { value: "fr-FR", label: "fr-FR (French)" },
-  { value: "ja", label: "ja (Japanese)" },
-  { value: "ko", label: "ko (Korean)" },
-  { value: "zh-Hans", label: "zh-Hans (Chinese Simplified)" },
-  { value: "zh-Hant", label: "zh-Hant (Chinese Traditional)" },
-  { value: "it", label: "it (Italian)" },
-  { value: "nl-NL", label: "nl-NL (Dutch)" },
-  { value: "tr", label: "tr (Turkish)" },
-  { value: "ar-SA", label: "ar-SA (Arabic)" },
-  { value: "hi", label: "hi (Hindi)" },
-  { value: "th", label: "th (Thai)" },
-  { value: "vi", label: "vi (Vietnamese)" },
-  { value: "id", label: "id (Indonesian)" },
-  { value: "ms", label: "ms (Malay)" },
-  { value: "pl", label: "pl (Polish)" },
-  { value: "uk", label: "uk (Ukrainian)" },
-  { value: "sv", label: "sv (Swedish)" },
-  { value: "da", label: "da (Danish)" },
-  { value: "fi", label: "fi (Finnish)" },
-  { value: "no", label: "no (Norwegian)" },
-  { value: "cs", label: "cs (Czech)" },
-  { value: "el", label: "el (Greek)" },
-  { value: "he", label: "he (Hebrew)" },
-  { value: "ro", label: "ro (Romanian)" },
-  { value: "hu", label: "hu (Hungarian)" },
-  { value: "sk", label: "sk (Slovak)" },
-  { value: "ca", label: "ca (Catalan)" },
-  { value: "hr", label: "hr (Croatian)" },
-  { value: "en-GB", label: "en-GB (English UK)" },
-  { value: "en-AU", label: "en-AU (English AU)" },
-  { value: "es-MX", label: "es-MX (Spanish MX)" },
-  { value: "pt-PT", label: "pt-PT (Portuguese PT)" },
-  { value: "fr-CA", label: "fr-CA (French CA)" },
-];
 
 interface EditableRow {
   locale: string;
@@ -101,7 +61,7 @@ export default function LocalizationEditor({
   }, [localizations]);
 
   const usedLocales = new Set(rows.map((r) => r.locale));
-  const availableLocales = COMMON_LOCALES.filter(
+  const availableLocales = LOCALE_OPTIONS.filter(
     (l) => !usedLocales.has(l.value),
   );
 

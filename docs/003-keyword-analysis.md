@@ -15,7 +15,7 @@ updated: 2026-12-23
 
 ## Overview
 
-The keyword analysis feature lets users track app rankings for search terms, discover new keywords via autocomplete, understand cross-localization (which locales are indexed in which territories), and monitor competitor keyword strategies.
+The keyword analysis feature lets users track app rankings for search terms, discover new keywords via autocomplete, understand cross-localization (which locales Apple lists for which territories), and monitor competitor keyword strategies.
 
 ## Data Sources
 
@@ -23,7 +23,7 @@ The keyword analysis feature lets users track app rankings for search terms, dis
 |---------|--------|-----|-------|
 | Keyword suggestions | iTunes Search Hints | `search.itunes.apple.com/WebObjects/MZSearchHints.woa/wa/hints` | Unofficial but stable |
 | Keyword ranking | iTunes Search API | `itunes.apple.com/search` | Position in results = rank |
-| Cross-localization | Static data | None | Community knowledge, hardcoded |
+| Cross-localization | Static data | None | Apple's table of supported languages, hardcoded |
 | Keyword popularity (0-100) | Apple Search Ads API | OAuth2 required | Needs separate account — **not yet implemented** |
 
 ## iTunes Search Hints (Autocomplete)
@@ -84,16 +84,29 @@ Rank change = `previous_rank - latest_rank` (positive = improved, negative = dro
 
 **File**: `backend/app/services/keywords/cross_localization.py`
 
-Static data — 114 entries mapping (territory_code, locale) pairs.
-
-**Key concept**: In the US App Store, Apple indexes keywords from multiple locales (en-US, es-MX, fr-FR, pt-BR, zh-Hans, ko, vi, ar, ru). By filling metadata in secondary locales, developers effectively double or triple their keyword slots.
+Apple's own table, taken on 2026-12-23: 175 storefronts, 50 locales, 311 pairs, the default language first
+([languages per storefront](https://developer.apple.com/help/app-store-connect/reference/app-information/app-store-localizations/),
+[locale codes](https://developer.apple.com/documentation/appstoreconnectapi/managing-metadata-in-your-app-by-using-locale-shortcodes)).
+`STOREFRONT_LOCALES` holds it; the REST and MCP list is derived from it.
 
 ```
-US App Store indexed locales:
-  en-US, es-MX, ar, fr-FR, ko, pt-BR, ru, vi, zh-Hans, zh-Hant
+US: en-US, ar-SA, zh-Hans, zh-Hant, fr-FR, ko, pt-BR, ru, es-MX, vi
+DE: de-DE, en-GB        GB: en-GB        JP: ja, en-US
 ```
 
-The cross-localization matrix UI shows a grid of territory × locale with green cells for indexed combinations.
+**Known limit.** Apple calls these "supported languages". It does not say that the keyword field is indexed for each
+one. That a storefront also reads the keywords of its additional languages is ASO practice, not an Apple statement.
+
+`en-US` is listed only for the US and Japan. An app with `en-US` but no `en-GB` has no listed English text in Germany.
+
+| Lookup | Rule |
+|---|---|
+| `storefront_for_locale` | Home storefront: `HOME_STOREFRONT` (`vi → VN`, `uk → UA`, `bn-BD → IN`), else the region in the code |
+| `main_locale` | The language a storefront is about: `tr` for Turkey, although Apple's default there is `en-GB` |
+| `canonical_locale` | Our old codes `nl`, `ar`, `nb` mean `nl-NL`, `ar-SA`, `no`. New keywords are stored with Apple's code; old rows stay, and count as duplicates |
+
+The matrix UI shows storefront × locale. Columns come from the API, the most widely listed locale first. A search
+narrows rows and columns.
 
 ## Data Model
 

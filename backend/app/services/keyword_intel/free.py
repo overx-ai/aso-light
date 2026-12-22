@@ -44,7 +44,7 @@ from app.services.keyword_intel.tokenize import core_words, covers_core, ngrams,
 from app.services.keywords.concurrency import gather_bounded
 from app.services.keywords.cross_localization import (
     get_indexed_locales_for_territory,
-    get_territories_for_locale,
+    storefront_for_locale,
 )
 from app.services.keywords.itunes_search import ITunesSearchError, ITunesSearchService
 from app.services.keywords.suggestions import ITunesSuggestionsService
@@ -62,7 +62,6 @@ ASA_POPULARITY_FLOOR = 5
 MAX_FREE_TERMS = 25
 MAX_PACK_TERMS = 10
 MAX_PACK_LOCALES = 4
-MAX_VARIANT_STOREFRONTS = 2
 # Hard bound on hint calls per term: tracked keywords may be up to 255 chars, and a match
 # this deep would score near the floor anyway.
 MAX_PREFIX_PROBES = 20
@@ -82,6 +81,18 @@ HINT_CACHE_TTL_SECONDS = 24 * 3600
 HINT_CACHE_MAX_ENTRIES = 5000
 
 DEFAULT_STOREFRONT = DEFAULT_COUNTRY.upper()
+
+# Every packed foreign locale is a paid translation per term. Where Apple lists more languages than
+# a default pack should pay for, only these are packed unasked, most useful first.
+AUTO_PACK_LOCALES: dict[str, tuple[str, ...]] = {
+    "US": (
+        "en-US", "es-MX", "fr-FR", "pt-BR", "zh-Hans", "zh-Hant", "ko", "vi", "ar-SA", "ru",
+    ),
+    "EG": ("en-GB", "ar-SA"),
+    "ES": ("es-ES", "en-GB"),
+    "IN": ("en-GB", "hi"),
+    "RU": ("ru", "en-GB"),
+}
 
 
 class _Suggestions(Protocol):
@@ -189,19 +200,20 @@ def brand_token(app_name: str | None) -> str | None:
     return tokens[0] if tokens else None
 
 
-def storefront_for_locale(locale: str) -> str:
-    """The storefront a locale is primarily written for: its region subtag when that
-    storefront indexes it, else a storefront whose first indexed locale it is."""
-    territories = get_territories_for_locale(locale)
-    region = locale.replace("_", "-").split("-")[-1].upper()
-    if region in territories:
-        return region
-    primary = [t for t in territories if get_indexed_locales_for_territory(t)[:1] == [locale]]
-    return (primary or territories or [DEFAULT_STOREFRONT])[0]
-
-
 def storefront_stopwords(storefront: str) -> frozenset[str]:
     return stopwords_for_locales(get_indexed_locales_for_territory(storefront))
+
+
+def default_pack_locales(storefront: str, live: Iterable[str], source_locale: str) -> list[str]:
+    """The app's live locales that Apple lists for the storefront. Without any: the listed locale in
+    the source language (en-GB for an en-US app in Germany), which needs no paid translation."""
+    listed = get_indexed_locales_for_territory(storefront)
+    live = set(live)
+    chosen = [loc for loc in AUTO_PACK_LOCALES.get(storefront, listed) if loc in live]
+    if chosen:
+        return chosen[:MAX_PACK_LOCALES]
+    same_language = [loc for loc in listed if language_of(loc) == language_of(source_locale)]
+    return (same_language or listed)[:1]
 
 
 class FreeKeywordIntel:
@@ -299,8 +311,7 @@ class FreeKeywordIntel:
         )
 
     async def pick_best_variant(self, variants: Sequence[str], locale: str, storefront: str) -> VariantPick:
-        storefronts = list(dict.fromkeys([storefront, *get_territories_for_locale(locale)]))
-        storefronts = storefronts[:MAX_VARIANT_STOREFRONTS]
+        storefronts = list(dict.fromkeys([storefront, storefront_for_locale(locale)]))
 
         async def mean_score(variant: str) -> int:
             scores = [await self.popularity(variant, s) for s in storefronts]

@@ -52,6 +52,7 @@ import {
   useUpdateExperiment,
   useUploadTreatmentScreenshots,
 } from "@/lib/experiment-hooks";
+import { LOCALE_OPTIONS } from "@/components/metadata/localeLabel";
 
 // App Store Connect ``screenshotDisplayType`` values keyed by device family.
 // Mirrors the list on the Compare page (the standard appScreenshotSets model).
@@ -61,16 +62,6 @@ const DISPLAY_TYPES = [
   { value: "APP_IPHONE_61", label: 'iPhone 6.1" (1179x2556)' },
   { value: "APP_IPHONE_58", label: 'iPhone 5.8" (1125x2436)' },
   { value: "APP_IPAD_PRO_3GEN_129", label: 'iPad Pro 12.9" (2048x2732)' },
-];
-
-const COMMON_LOCALES = [
-  { value: "en-US", label: "en-US (English)" },
-  { value: "es-ES", label: "es-ES (Spanish)" },
-  { value: "de-DE", label: "de-DE (German)" },
-  { value: "fr-FR", label: "fr-FR (French)" },
-  { value: "pt-BR", label: "pt-BR (Portuguese)" },
-  { value: "ja", label: "ja (Japanese)" },
-  { value: "zh-Hans", label: "zh-Hans (Chinese Simplified)" },
 ];
 
 // Apple allows at most this many treatments (variants) per experiment.
@@ -116,7 +107,7 @@ function TreatmentUploader({
   experimentId: string;
   treatmentId: string;
 }) {
-  const [locale, setLocale] = useState<string>(COMMON_LOCALES[0].value);
+  const [locale, setLocale] = useState<string>(LOCALE_OPTIONS[0].value);
   const [displayType, setDisplayType] = useState<string>(DISPLAY_TYPES[0].value);
   const [files, setFiles] = useState<File[]>([]);
   const upload = useUploadTreatmentScreenshots(appId, experimentId);
@@ -134,7 +125,7 @@ function TreatmentUploader({
       <Group grow>
         <Select
           label="Locale"
-          data={COMMON_LOCALES}
+          data={LOCALE_OPTIONS}
           value={locale}
           onChange={(v) => v && setLocale(v)}
           size="xs"

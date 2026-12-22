@@ -51,11 +51,14 @@ from app.services.keyword_intel.free import (
     brand_token,
     listing_terms_from_lookup,
     own_listing_terms,
-    storefront_for_locale,
 )
 from app.services.keyword_intel.packer import PackCandidate
 from app.services.keywords.concurrency import gather_bounded
-from app.services.keywords.cross_localization import get_indexed_locales_for_territory
+from app.services.keywords.cross_localization import (
+    get_indexed_locales_for_territory,
+    main_locale,
+    storefront_for_locale,
+)
 from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.keywords.tracker import REFRESH_CONCURRENCY, KeywordRankingTracker
 from app.services.listing.errors import (
@@ -205,8 +208,16 @@ class ListingOptimizerService:
         indexed = get_indexed_locales_for_territory(storefront)
         if not indexed:
             raise UnknownStorefrontError(f"No indexed locales are known for storefront {storefront}")
-        live = set(await self.live_locales())
-        return next((loc for loc in indexed if loc in live), indexed[0])
+        wanted = list(dict.fromkeys([main_locale(storefront) or indexed[0], *indexed]))
+        live = await self.live_locales()
+        for locale in wanted:
+            if locale in live:
+                return locale
+            # An en-US app has no en-GB text for Germany, but its own English is still the source.
+            sibling = next((loc for loc in live if language_of(loc) == language_of(locale)), None)
+            if sibling:
+                return sibling
+        return wanted[0]
 
     async def _editable_fields(self) -> set[str]:
         fields = (await self.session.execute(
@@ -414,7 +425,9 @@ class ListingOptimizerService:
     # ---- market gaps --------------------------------------------------
 
     async def live_storefronts(self) -> list[str]:
-        return list(dict.fromkeys(storefront_for_locale(loc) for loc in await self.live_locales()))
+        """Home storefront of every live locale. The US leads: a rank refresh cuts the tail."""
+        homes = dict.fromkeys(storefront_for_locale(loc) for loc in await self.live_locales())
+        return sorted(homes, key=lambda home: home != DEFAULT_LISTING_STOREFRONT)
 
     async def refresh_rankings(self) -> RankingsRefreshOut:
         territories = await self.live_storefronts()

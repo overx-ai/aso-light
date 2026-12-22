@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useDeferredValue, useMemo, useState } from "react";
 import {
   Paper,
   Text,
@@ -11,6 +11,7 @@ import {
   Loader,
 } from "@mantine/core";
 import { IconSearch, IconCheck } from "@tabler/icons-react";
+import { useTerritories } from "@/lib/hooks";
 import type { CrossLocalizationEntry } from "@/types";
 
 interface CrossLocalizationMatrixProps {
@@ -18,99 +19,97 @@ interface CrossLocalizationMatrixProps {
   isLoading: boolean;
 }
 
-// Ordered locales for columns
-const LOCALE_ORDER = [
-  "en-US",
-  "en-GB",
-  "en-AU",
-  "en-CA",
-  "es-MX",
-  "es-ES",
-  "fr-FR",
-  "fr-CA",
-  "de-DE",
-  "it",
-  "pt-BR",
-  "pt-PT",
-  "ja",
-  "zh-Hans",
-  "zh-Hant",
-  "ko",
-  "ru",
-  "ar",
-  "nl",
-  "sv",
-  "pl",
-  "tr",
-  "th",
-  "vi",
-  "id",
-  "ms",
-  "hi",
-  "he",
-  "nb",
-  "da",
-  "fi",
-  "cs",
-  "ro",
-  "hu",
-  "el",
-  "uk",
-];
+interface TerritoryRow {
+  code: string;
+  name: string;
+  locales: Set<string>;
+}
 
-const TERRITORY_NAMES: Record<string, string> = {
-  US: "United States",
-  GB: "United Kingdom",
-  DE: "Germany",
-  FR: "France",
-  JP: "Japan",
-  CN: "China",
-  KR: "South Korea",
-  RU: "Russia",
-  BR: "Brazil",
-  MX: "Mexico",
-  IT: "Italy",
-  ES: "Spain",
-  AU: "Australia",
-  CA: "Canada",
-  IN: "India",
-  TR: "Turkey",
-  NL: "Netherlands",
-  SE: "Sweden",
-  PL: "Poland",
-  TW: "Taiwan",
-  SA: "Saudi Arabia",
-  AE: "UAE",
-  TH: "Thailand",
-  VN: "Vietnam",
-  ID: "Indonesia",
-  PT: "Portugal",
-  NO: "Norway",
-  DK: "Denmark",
-  FI: "Finland",
-  AT: "Austria",
-  CH: "Switzerland",
-  BE: "Belgium",
-  IL: "Israel",
-  SG: "Singapore",
-  HK: "Hong Kong",
-  MY: "Malaysia",
-  PH: "Philippines",
-  CO: "Colombia",
-  AR: "Argentina",
-  CL: "Chile",
-  PE: "Peru",
-  EG: "Egypt",
-  ZA: "South Africa",
-  NG: "Nigeria",
-  NZ: "New Zealand",
-  IE: "Ireland",
-  CZ: "Czech Republic",
-  RO: "Romania",
-  HU: "Hungary",
-  GR: "Greece",
-  UA: "Ukraine",
-};
+// Thousands of cells: memoized so that typing in the search field stays fast.
+const MatrixTable = memo(function MatrixTable({
+  rows,
+  columns,
+}: {
+  rows: TerritoryRow[];
+  columns: string[];
+}) {
+  return (
+    <Table striped highlightOnHover withTableBorder stickyHeader>
+      <Table.Thead>
+        <Table.Tr>
+          <Table.Th
+            style={{
+              position: "sticky",
+              left: 0,
+              background: "var(--mantine-color-body)",
+              zIndex: 1,
+              minWidth: 160,
+            }}
+          >
+            Territory
+          </Table.Th>
+          {columns.map((locale) => (
+            <Table.Th
+              key={locale}
+              style={{
+                textAlign: "center",
+                minWidth: 70,
+                fontSize: "var(--mantine-font-size-xs)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {locale}
+            </Table.Th>
+          ))}
+        </Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>
+        {rows.map((row) => (
+          <Table.Tr key={row.code}>
+            <Table.Td
+              style={{
+                position: "sticky",
+                left: 0,
+                background: "var(--mantine-color-body)",
+                zIndex: 1,
+              }}
+            >
+              <Group gap={6}>
+                <Text fw={600} size="sm">
+                  {row.code}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {row.name}
+                </Text>
+              </Group>
+            </Table.Td>
+            {columns.map((locale) => {
+              const isIndexed = row.locales.has(locale);
+              return (
+                <Table.Td
+                  key={locale}
+                  style={{
+                    textAlign: "center",
+                    background: isIndexed
+                      ? "var(--mantine-color-green-0)"
+                      : undefined,
+                  }}
+                >
+                  {isIndexed && (
+                    <IconCheck
+                      size={14}
+                      color="var(--mantine-color-green-6)"
+                    />
+                  )}
+                </Table.Td>
+              );
+            })}
+          </Table.Tr>
+        ))}
+      </Table.Tbody>
+    </Table>
+  );
+});
 
 export default function CrossLocalizationMatrix({
   data,
@@ -118,49 +117,47 @@ export default function CrossLocalizationMatrix({
 }: CrossLocalizationMatrixProps) {
   const [search, setSearch] = useState("");
 
-  const { territories, locales, indexMap } = useMemo(() => {
-    // Build a set of territories and locales present in data
-    const territorySet = new Set<string>();
-    const localeSet = new Set<string>();
-    const iMap = new Map<string, boolean>();
+  const deferredSearch = useDeferredValue(search);
+  const { data: territoryList } = useTerritories();
 
-    for (const entry of data) {
-      territorySet.add(entry.territory_code);
-      localeSet.add(entry.locale);
-      if (entry.is_indexed) {
-        iMap.set(`${entry.territory_code}:${entry.locale}`, true);
-      }
+  const { rows, columns } = useMemo(() => {
+    const localesByTerritory = new Map<string, Set<string>>();
+    const storefrontCount = new Map<string, number>();
+    for (const { territory_code, locale, is_indexed } of data) {
+      if (!is_indexed) continue;
+      const listed = localesByTerritory.get(territory_code) ?? new Set();
+      localesByTerritory.set(territory_code, listed.add(locale));
+      storefrontCount.set(locale, (storefrontCount.get(locale) ?? 0) + 1);
     }
-
-    // Sort territories alphabetically
-    const sortedTerritories = Array.from(territorySet).sort();
-
-    // Sort locales using predefined order
-    const sortedLocales = LOCALE_ORDER.filter((l) => localeSet.has(l));
-    // Add any locales not in LOCALE_ORDER
-    for (const l of localeSet) {
-      if (!sortedLocales.includes(l)) {
-        sortedLocales.push(l);
-      }
-    }
-
+    const names = new Map(territoryList?.map((t) => [t.code, t.name]));
     return {
-      territories: sortedTerritories,
-      locales: sortedLocales,
-      indexMap: iMap,
+      rows: Array.from(localesByTerritory, ([code, locales]) => ({
+        code,
+        name: names.get(code) ?? "",
+        locales,
+      })).sort((a, b) => a.code.localeCompare(b.code)),
+      columns: Array.from(storefrontCount)
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .map(([locale]) => locale),
     };
-  }, [data]);
+  }, [data, territoryList]);
 
-  const filteredTerritories = useMemo(() => {
-    if (!search.trim()) return territories;
-    const lower = search.toLowerCase();
-    return territories.filter((tc) => {
-      const name = TERRITORY_NAMES[tc] ?? tc;
-      return (
-        tc.toLowerCase().includes(lower) || name.toLowerCase().includes(lower)
-      );
-    });
-  }, [territories, search]);
+  const { visibleRows, visibleColumns } = useMemo(() => {
+    const query = deferredSearch.trim().toLowerCase();
+    if (!query) return { visibleRows: rows, visibleColumns: columns };
+    const matching = rows.filter(
+      (r) =>
+        r.code.toLowerCase().includes(query) ||
+        r.name.toLowerCase().includes(query) ||
+        Array.from(r.locales).some((l) => l.toLowerCase() === query),
+    );
+    return {
+      visibleRows: matching,
+      visibleColumns: columns.filter((l) =>
+        matching.some((r) => r.locales.has(l)),
+      ),
+    };
+  }, [rows, columns, deferredSearch]);
 
   if (isLoading) {
     return (
@@ -184,7 +181,7 @@ export default function CrossLocalizationMatrix({
     <Stack gap="md">
       <Group justify="space-between">
         <TextInput
-          placeholder="Search territory..."
+          placeholder="Search territory or locale..."
           leftSection={<IconSearch size={16} />}
           value={search}
           onChange={(e) => setSearch(e.currentTarget.value)}
@@ -196,92 +193,21 @@ export default function CrossLocalizationMatrix({
             <IconCheck size={10} />
           </Badge>
           <Text size="xs" c="dimmed">
-            = locale is indexed in territory
+            = Apple lists the language for this storefront
           </Text>
         </Group>
       </Group>
 
       <Paper withBorder radius="md">
-        <ScrollArea>
-          <Table striped highlightOnHover withTableBorder>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th
-                  style={{
-                    position: "sticky",
-                    left: 0,
-                    background: "var(--mantine-color-body)",
-                    zIndex: 1,
-                    minWidth: 160,
-                  }}
-                >
-                  Territory
-                </Table.Th>
-                {locales.map((locale) => (
-                  <Table.Th
-                    key={locale}
-                    style={{
-                      textAlign: "center",
-                      minWidth: 70,
-                      fontSize: "var(--mantine-font-size-xs)",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {locale}
-                  </Table.Th>
-                ))}
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {filteredTerritories.map((tc) => (
-                <Table.Tr key={tc}>
-                  <Table.Td
-                    style={{
-                      position: "sticky",
-                      left: 0,
-                      background: "var(--mantine-color-body)",
-                      zIndex: 1,
-                    }}
-                  >
-                    <Group gap={6}>
-                      <Text fw={600} size="sm">
-                        {tc}
-                      </Text>
-                      <Text size="xs" c="dimmed">
-                        {TERRITORY_NAMES[tc] ?? ""}
-                      </Text>
-                    </Group>
-                  </Table.Td>
-                  {locales.map((locale) => {
-                    const isIndexed = indexMap.has(`${tc}:${locale}`);
-                    return (
-                      <Table.Td
-                        key={locale}
-                        style={{
-                          textAlign: "center",
-                          background: isIndexed
-                            ? "var(--mantine-color-green-0)"
-                            : undefined,
-                        }}
-                      >
-                        {isIndexed && (
-                          <IconCheck
-                            size={14}
-                            color="var(--mantine-color-green-6)"
-                          />
-                        )}
-                      </Table.Td>
-                    );
-                  })}
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </ScrollArea>
+        <ScrollArea.Autosize mah="70vh">
+          <MatrixTable rows={visibleRows} columns={visibleColumns} />
+        </ScrollArea.Autosize>
       </Paper>
 
       <Text size="xs" c="dimmed">
-        {filteredTerritories.length} territories, {locales.length} locales
+        {visibleRows.length} territories, {visibleColumns.length} locales.
+        Apple calls these supported languages. It does not say that keywords are
+        indexed for each one.
       </Text>
     </Stack>
   );

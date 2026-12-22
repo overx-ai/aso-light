@@ -12,6 +12,11 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — the locale map follows Apple's own table (2026-12-23)
+- Germany, France and most other storefronts list `en-GB`, not `en-US`, and Dutch, Arabic and Norwegian keywords were scored in the US store ([bug 069](bugs/069-cross-localization-map-is-wrong.md), [docs/003](003-keyword-analysis.md)). The map now covers 175 storefronts and 50 locales.
+- Packing a storefront whose languages the app does not have names the locale to add. A default pack translates the same languages as before, plus Dutch, Arabic and Norwegian where the app has them, and names those it left out.
+- Every locale dropdown offers Apple's 50 codes. A keyword tracked from the Search tab gets the country's real locale.
+
 ### Fixed — a failed App Store search is reported, not saved as "not ranked" (2026-12-23)
 - An outage or refusal looked like an empty result: rankings dropped to "not ranked", difficulty became 0 and visibility stored an empty snapshot ([bug 068](bugs/068-failed-itunes-search-saved-as-unranked.md), [docs/003](003-keyword-analysis.md)). Nothing is stored for a failed search now, and rows saved by past failures stay.
 - A ranking refresh returns `failed` beside `recorded`, a comparison row has `search_failed`, a brainstorm has `unscored`, and `difficulty` can be null.

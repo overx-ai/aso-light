@@ -52,6 +52,7 @@ import RankHistoryChart from "@/components/keywords/RankHistoryChart";
 import CrossLocalizationMatrix from "@/components/keywords/CrossLocalizationMatrix";
 import KeywordIntelBadge from "@/components/keywords/keywordIntel";
 import TrackedKeywordIntelPanel from "@/components/keywords/TrackedKeywordIntelPanel";
+import { LOCALE_OPTIONS } from "@/components/metadata/localeLabel";
 import KeywordCoverageDots from "@/components/metadata/KeywordCoverageDots";
 import type {
   KeywordTrackingResponse,
@@ -468,23 +469,8 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
           />
           <Select
             label="Locale"
-            data={[
-              { value: "en-US", label: "English (US)" },
-              { value: "en-GB", label: "English (UK)" },
-              { value: "de-DE", label: "German" },
-              { value: "fr-FR", label: "French" },
-              { value: "es-ES", label: "Spanish (Spain)" },
-              { value: "es-MX", label: "Spanish (Mexico)" },
-              { value: "pt-BR", label: "Portuguese (Brazil)" },
-              { value: "ja", label: "Japanese" },
-              { value: "zh-Hans", label: "Chinese (Simplified)" },
-              { value: "zh-Hant", label: "Chinese (Traditional)" },
-              { value: "ko", label: "Korean" },
-              { value: "ru", label: "Russian" },
-              { value: "it", label: "Italian" },
-              { value: "nl", label: "Dutch" },
-              { value: "ar", label: "Arabic" },
-            ]}
+            data={LOCALE_OPTIONS}
+            searchable
             value={newKeywordLocale}
             onChange={(v) => setNewKeywordLocale(v ?? "en-US")}
           />
@@ -534,6 +520,11 @@ function SearchTab({ appId }: { appId: string }) {
   const [searchCountry, setSearchCountry] = useState("us");
   const addKeywordMutation = useAddKeyword();
   const searchMutation = useKeywordSearch();
+  const { data: storefrontLocales } = useCrossLocalization();
+  // A storefront's first entry is its default language.
+  const trackLocale = storefrontLocales?.find(
+    (e) => e.territory_code === searchCountry.toUpperCase(),
+  )?.locale;
   const { data: suggestions } = useKeywordSuggestions(
     debouncedTerm,
     searchLocale,
@@ -546,14 +537,10 @@ function SearchTab({ appId }: { appId: string }) {
 
   const handleTrackKeyword = useCallback(
     (text: string) => {
-      // Convert locale from "en_us" to "en-US" format
-      const locale = searchLocale
-        .split("_")
-        .map((p, i) => (i === 0 ? p.toLowerCase() : p.toUpperCase()))
-        .join("-");
-      addKeywordMutation.mutate({ appId, text, locale });
+      if (!trackLocale) return;
+      addKeywordMutation.mutate({ appId, text, locale: trackLocale });
     },
-    [addKeywordMutation, appId, searchLocale],
+    [addKeywordMutation, appId, trackLocale],
   );
 
   return (
@@ -700,6 +687,7 @@ function SearchTab({ appId }: { appId: string }) {
             variant="light"
             leftSection={<IconPlus size={14} />}
             onClick={() => handleTrackKeyword(searchTerm.trim())}
+            disabled={!trackLocale}
             loading={addKeywordMutation.isPending}
           >
             Track &quot;{searchTerm.trim()}&quot;

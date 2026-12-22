@@ -333,7 +333,7 @@ export default function FixMissingLocalesModal({
     >
       {missingLocales.length === 0 ? (
         <Alert color="green" icon={<IconCheck size={16} />}>
-          Every indexed locale already has metadata. Nothing to fix.
+          Every supported locale already has metadata. Nothing to fix.
         </Alert>
       ) : step === "configure" ? (
         <Stack gap="sm">
@@ -363,7 +363,7 @@ export default function FixMissingLocalesModal({
 
           <MultiSelect
             label={`Target locales (${filteredTargets.length}/${Math.min(missingLocales.length, MAX_TARGETS)})`}
-            description={`Indexed locales without metadata. Capped at ${MAX_TARGETS} per run.`}
+            description={`Supported locales without metadata. Capped at ${MAX_TARGETS} per run.`}
             data={targetOptions}
             value={targets}
             onChange={setTargets}
@@ -387,6 +387,11 @@ export default function FixMissingLocalesModal({
               ))}
             </Group>
           </Checkbox.Group>
+
+          <Text size="xs" c="dimmed">
+            Up to {filteredTargets.length * selectedFields.length} AI
+            translations, counted against the app&apos;s monthly limit.
+          </Text>
 
           <Checkbox
             label="Copy URLs (privacy / marketing / support) from source verbatim"

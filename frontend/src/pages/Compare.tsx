@@ -54,6 +54,7 @@ import {
   useDefaultScreenshots,
 } from "@/lib/cpp-hooks";
 import { apiErrorMessage } from "@/lib/api";
+import { LOCALE_OPTIONS } from "@/components/metadata/localeLabel";
 
 // App Store Connect ``screenshotDisplayType`` values, keyed by the device
 // family they target. Mirrors the constants Apple documents for the standard
@@ -71,24 +72,8 @@ const DISPLAY_TYPES = [
 // First iPhone display type, used as the default device selection.
 const DEFAULT_DISPLAY_TYPE = DISPLAY_TYPES[0].value;
 
-const COMMON_LOCALES = [
-  { value: "en-US", label: "en-US (English)" },
-  { value: "es-ES", label: "es-ES (Spanish)" },
-  { value: "ru", label: "ru (Russian)" },
-  { value: "de-DE", label: "de-DE (German)" },
-  { value: "pt-BR", label: "pt-BR (Portuguese)" },
-  { value: "fr-FR", label: "fr-FR (French)" },
-  { value: "ja", label: "ja (Japanese)" },
-  { value: "ko", label: "ko (Korean)" },
-  { value: "zh-Hans", label: "zh-Hans (Chinese Simplified)" },
-  { value: "it", label: "it (Italian)" },
-  { value: "nl-NL", label: "nl-NL (Dutch)" },
-  { value: "tr", label: "tr (Turkish)" },
-  { value: "en-GB", label: "en-GB (English UK)" },
-];
-
 // Primary locale default for the upload compare.
-const DEFAULT_LOCALE = COMMON_LOCALES[0].value;
+const DEFAULT_LOCALE = LOCALE_OPTIONS[0].value;
 
 // Fixed slot thumbnail width; the App-Store-result-like grid scrolls
 // horizontally when there are more slots than fit.
@@ -458,7 +443,7 @@ function UploadComparePanel({ appId }: { appId: number }) {
           />
           <Select
             label="Locale"
-            data={COMMON_LOCALES}
+            data={LOCALE_OPTIONS}
             value={locale}
             onChange={setLocale}
             searchable
@@ -795,7 +780,7 @@ function CppComparePanel({ appId }: { appId: number }) {
           />
           <Select
             label="Locale"
-            data={COMMON_LOCALES}
+            data={LOCALE_OPTIONS}
             value={locale}
             onChange={setLocale}
             searchable
