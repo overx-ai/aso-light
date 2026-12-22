@@ -715,7 +715,6 @@ class SubscriptionCloner:
             "errors": errors,
             "target_asc_id": new_asc_id,
             "target_local_id": new_local.id if new_local else None,
-            "subscription_period": period,
             "archive_status": archive_status,
         }
 

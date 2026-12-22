@@ -1210,6 +1210,7 @@ export interface RCOffering {
   lookup_key: string;
   display_name?: string | null;
   is_current?: boolean | null;
+  make_current_error?: string;
   is_archived?: boolean | null;
   metadata?: Record<string, unknown> | null;
 }

@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1._deps import _get_asc_client_for_app
 from app.api.v1.clone import (
     _IAP_TYPE_TO_RC,
-    _PERIOD_TO_ISO,
     RC_SWAP_GATED_WARNING,
     _row_to_out,
     finalize_swap,
@@ -166,7 +165,6 @@ async def _finalize_swap(
     asc_errs: list[str],
     source_kind: str,
     archive_status: str | None,
-    subscription_period: str | None = None,
 ) -> SwapResponse:
     """Finalize the swap and build the :class:`SwapResponse`.
 
@@ -188,7 +186,6 @@ async def _finalize_swap(
         asc_errs=asc_errs,
         source_kind=source_kind,
         archive_status=archive_status,
-        subscription_period=subscription_period,
     )
 
     return _to_swap_response(
@@ -282,9 +279,6 @@ async def swap_subscription_product(
             asc_errs=asc_errs,
             source_kind="subscription",
             archive_status=result.get("archive_status"),
-            subscription_period=_PERIOD_TO_ISO.get(
-                result.get("subscription_period", ""),
-            ),
         )
 
 

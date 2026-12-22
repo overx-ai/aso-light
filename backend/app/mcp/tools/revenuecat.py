@@ -409,7 +409,11 @@ async def create_offering(
     is_current: bool = False,
     metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Create a new offering."""
+    """Create a new offering.
+
+    ``is_current`` is set by a second RevenueCat call. If only that one fails,
+    the offering exists and the result carries ``make_current_error``.
+    """
     async with session_scope() as session:
         user_id = get_user_id()
         app = await resolve_app(app_id, session)

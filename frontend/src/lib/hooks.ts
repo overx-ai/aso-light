@@ -2665,7 +2665,7 @@ export function useCreateRCOffering() {
       is_current?: boolean;
       metadata?: Record<string, unknown>;
     }) => {
-      const response = await api.post(
+      const response = await api.post<RCOffering>(
         `/apps/${params.appId}/revenuecat/offerings`,
         {
           lookup_key: params.lookup_key,
@@ -2676,7 +2676,14 @@ export function useCreateRCOffering() {
       );
       return response.data;
     },
-    onSuccess: (_d, variables) => {
+    onSuccess: (offering, variables) => {
+      if (offering.make_current_error) {
+        notifications.show({
+          title: "Offering created, but not current",
+          message: "RevenueCat did not make it the current offering. Try Make current again.",
+          color: "yellow",
+        });
+      }
       queryClient.invalidateQueries({
         queryKey: queryKeys.rcOfferings(variables.appId),
       });

@@ -5,6 +5,10 @@ billing on the old productId for months and must keep their access. Packages
 are re-pointed, so new purchases get the new product while the mobile app's
 offering and package identifiers stay the same. The old RevenueCat product is
 left active.
+
+Everything is read before the first write, and any read that fails stops the
+swap: a holder that could not be read must not be taken for one that does not
+carry the old product.
 """
 
 from __future__ import annotations
@@ -13,7 +17,10 @@ import logging
 from typing import Any
 
 from app.services.revenuecat.client import RevenueCatClient
-from app.services.revenuecat.errors import RevenueCatAPIError
+from app.services.revenuecat.errors import (
+    RevenueCatAPIError,
+    RevenueCatResponseError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,31 +35,22 @@ class RevenueCatProductSwap:
         self.client = client
         self.rc_app_id = rc_app_id
 
-    async def find_product_by_store_id(
-        self, store_identifier: str,
-    ) -> dict | None:
-        """Return the first matching RC product or None."""
+    async def find_products_by_store_id(
+        self, store_identifier: str, app_id: str | None,
+    ) -> list[dict]:
         products = await self.client.list_products(
-            app_id=self.rc_app_id,
-            store_identifier=store_identifier,
+            app_id=app_id, store_identifier=store_identifier,
         )
-        for p in products:
-            if p.get("store_identifier") == store_identifier:
-                return p
-        return None
+        return [
+            p for p in products if p.get("store_identifier") == store_identifier
+        ]
 
     @staticmethod
-    def _carries(
-        holder: dict, product_id: str, store_identifier: str | None = None,
-    ) -> bool:
-        return any(
-            prod.get("id") == product_id
-            or (
-                store_identifier is not None
-                and prod.get("store_identifier") == store_identifier
-            )
-            for prod in (holder.get("products") or [])
-        )
+    def _carries(holder: dict, product_id: str | None) -> bool:
+        products = holder.get("products")
+        if products is None:
+            raise RevenueCatResponseError(f"{holder['id']} came without its products")
+        return any(prod.get("id") == product_id for prod in products)
 
     @staticmethod
     def _close_counted_step(step: dict[str, Any]) -> None:
@@ -65,7 +63,6 @@ class RevenueCatProductSwap:
         old_store_id: str,
         new_store_id: str,
         product_type: str = "subscription",
-        subscription_period: str | None = None,
         display_name: str | None = None,
     ) -> dict[str, Any]:
         """Run the full swap.
@@ -87,17 +84,28 @@ class RevenueCatProductSwap:
         # 1. Find the old product
         steps["find_old_product"]["status"] = "running"
         try:
-            old_product = await self.find_product_by_store_id(old_store_id)
+            old_products = await self.find_products_by_store_id(
+                old_store_id, self.rc_app_id,
+            )
         except RevenueCatAPIError as exc:
             steps["find_old_product"].update(status="failed", detail=str(exc))
             errors.append(f"find_old_product: {exc}")
             return {"steps": steps, "errors": errors}
-        if old_product is None:
+        if not old_products:
             steps["find_old_product"].update(
                 status="skipped",
                 detail=f"No RC product matches store_id={old_store_id!r}",
             )
             return {"steps": steps, "errors": errors}
+        if len(old_products) > 1:
+            detail = (
+                f"{len(old_products)} RC products match store_id={old_store_id!r}; "
+                f"set rc_app_id on the credential"
+            )
+            steps["find_old_product"].update(status="failed", detail=detail)
+            errors.append(f"find_old_product: {detail}")
+            return {"steps": steps, "errors": errors}
+        [old_product] = old_products
         steps["find_old_product"].update(
             status="done", detail=f"product_id={old_product['id']}",
         )
@@ -112,77 +120,73 @@ class RevenueCatProductSwap:
             errors.append("create_new_product: missing rc_app_id")
             return {"steps": steps, "errors": errors}
 
-        # 2. Create new product mirror
-        steps["create_new_product"]["status"] = "running"
+        # 2. Read the new product (if a previous run made it) and every holder.
+        # A holder that already carries the new product is not attached again:
+        # a retry after a partial run must not depend on RevenueCat accepting a
+        # repeated attach.
+        attached_entitlement_ids: list[str] = []
+        entitlements_to_attach: list[str] = []
+        attached_packages: list[tuple[str, str]] = []  # (offering_id, package_id)
+        packages_to_attach: list[tuple[str, str]] = []
+        repointed_packages: list[tuple[str, str]] = []
+        reading = "create_new_product"
         try:
-            existing_new = await self.find_product_by_store_id(new_store_id)
-            if existing_new:
-                new_product = existing_new
-                steps["create_new_product"].update(
-                    status="done",
-                    detail=(
-                        f"existing product_id={new_product['id']} "
-                        f"(reused — idempotent re-run)"
-                    ),
-                )
-            else:
+            new_product = next(
+                iter(await self.find_products_by_store_id(new_store_id, old_app_id)),
+                None,
+            )
+            existing_new_id = new_product["id"] if new_product else None
+
+            reading = "attach_to_entitlements"
+            for ent in await self.client.list_entitlements():
+                if not self._carries(ent, old_product_id):
+                    continue
+                attached_entitlement_ids.append(ent["id"])
+                if not self._carries(ent, existing_new_id):
+                    entitlements_to_attach.append(ent["id"])
+
+            reading = "attach_to_packages"
+            for off in await self.client.list_offerings():
+                for pkg in await self.client.list_packages(off["id"]):
+                    if not self._carries(pkg, old_product_id):
+                        continue
+                    package = (off["id"], pkg["id"])
+                    attached_packages.append(package)
+                    if self._carries(pkg, existing_new_id):
+                        repointed_packages.append(package)
+                    else:
+                        packages_to_attach.append(package)
+        except RevenueCatAPIError as exc:
+            steps[reading].update(status="failed", detail=str(exc))
+            errors.append(f"{reading}: {exc}")
+            return {"steps": steps, "errors": errors}
+
+        # 3. Create new product mirror
+        steps["create_new_product"]["status"] = "running"
+        if new_product:
+            steps["create_new_product"].update(
+                status="done",
+                detail=(
+                    f"existing product_id={new_product['id']} "
+                    f"(reused — idempotent re-run)"
+                ),
+            )
+        else:
+            try:
                 new_product = await self.client.create_product(
                     store_identifier=new_store_id,
                     app_id=old_app_id,
                     product_type=product_type,
                     display_name=display_name or old_product.get("display_name"),
-                    subscription_period=subscription_period,
                 )
-                steps["create_new_product"].update(
-                    status="done", detail=f"product_id={new_product['id']}",
-                )
-        except RevenueCatAPIError as exc:
-            steps["create_new_product"].update(status="failed", detail=str(exc))
-            errors.append(f"create_new_product: {exc}")
-            return {"steps": steps, "errors": errors}
-        new_product_id = new_product["id"]
-
-        # 3. Discover entitlements + packages that reference the old product
-        try:
-            entitlements = await self.client.list_entitlements()
-            offerings = await self.client.list_offerings()
-        except RevenueCatAPIError as exc:
-            errors.append(f"discover_attachments: {exc}")
-            steps["attach_to_entitlements"].update(
-                status="failed", detail=str(exc),
-            )
-            return {"steps": steps, "errors": errors}
-
-        # A holder that already carries the new product is not attached again:
-        # a retry after a partial run must not depend on RevenueCat accepting a
-        # repeated attach, since any error here blocks the archive.
-        attached_entitlement_ids: list[str] = []
-        entitlements_to_attach: list[str] = []
-        for ent in entitlements:
-            if not self._carries(ent, old_product_id, old_store_id):
-                continue
-            attached_entitlement_ids.append(ent["id"])
-            if not self._carries(ent, new_product_id):
-                entitlements_to_attach.append(ent["id"])
-
-        attached_packages: list[tuple[str, str]] = []  # (offering_id, package_id)
-        packages_to_attach: list[tuple[str, str]] = []
-        repointed_packages: list[tuple[str, str]] = []
-        for off in offerings:
-            try:
-                packages = await self.client.list_packages(off["id"])
             except RevenueCatAPIError as exc:
-                errors.append(f"list_packages[{off['id']}]: {exc}")
-                continue
-            for pkg in packages:
-                if not self._carries(pkg, old_product_id, old_store_id):
-                    continue
-                package = (off["id"], pkg["id"])
-                attached_packages.append(package)
-                if self._carries(pkg, new_product_id):
-                    repointed_packages.append(package)
-                else:
-                    packages_to_attach.append(package)
+                steps["create_new_product"].update(status="failed", detail=str(exc))
+                errors.append(f"create_new_product: {exc}")
+                return {"steps": steps, "errors": errors}
+            steps["create_new_product"].update(
+                status="done", detail=f"product_id={new_product['id']}",
+            )
+        new_product_id = new_product["id"]
 
         # 4. Attach new product to those entitlements
         steps["attach_to_entitlements"].update(

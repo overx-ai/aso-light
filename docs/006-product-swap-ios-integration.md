@@ -86,6 +86,12 @@ After a successful swap (`status == "done"`):
     archive it by hand (`revenuecat_archive_product`) once nobody bills on it.
   - A retry skips holders that already carry the new product, so
     `attach_to_entitlements` / `attach_to_packages` can report `0/0 done`.
+  - Every entitlement and package is read before anything is written. If one cannot be
+    read, or the old `productId` exists in several RevenueCat apps and the credential
+    has no `rc_app_id`, the swap stops with nothing changed.
+  - RevenueCat's document does not say whether one package may hold two App Store
+    products at once, which the swap needs for a moment. If RevenueCat refuses, the
+    package keeps the old product and the operation is `partial`.
 
 There is no manual ASC step required — except the existing convention that
 **submission for review is not automated** and remains a manual step in the

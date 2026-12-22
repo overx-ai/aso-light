@@ -4,7 +4,7 @@ title: "RevenueCat client request and response shapes do not match the v2 API"
 status: open
 priority: p1
 created: 2026-12-02
-updated: 2026-12-02
+updated: 2026-12-22
 source: bug 041 review
 repo: aso-light
 files: backend/app/services/revenuecat/client.py, backend/app/services/revenuecat/swap.py, backend/tests/test_revenuecat_client_shapes.py
@@ -33,12 +33,27 @@ Since bug 041 a failed package attach leaves the old product on the package, so 
 
 ## Root cause
 
-To confirm. The client was written without a recorded response fixture; `tests/test_revenuecat_swap.py` uses a fake that returns the shape the code expects.
+The client was written without a recorded response, and the only swap test used a fake that returned the shape the code expected. Compared with RevenueCat's published v2 OpenAPI documents, these calls were wrong (full table in `docs/plans/bug-062.md`):
+
+- Package attach, detach and delete went to a path under the offering; attach also sent the wrong body.
+- Entitlement and offering updates used `PUT` instead of `POST`; creating an offering sent `is_current`, which only an update takes.
+- Lists asked for `items.products` instead of `items.product`, and read the answer as a plain list instead of a list object.
+- The next page of every list was requested from `/v2/v2/...`.
+- The product search sent a `store_identifier` parameter that does not exist, so a swap could stop at its first call.
+- Creating a product sent `non_renewable` instead of `non_renewing_subscription`, and a subscription duration, which is for test store products only.
 
 ## Fix
 
-After confirming the shapes: send the association body from `attach_products_to_package` (`eligibility_criteria: "all"`), and normalise expanded `products` to a list of product dicts in one place in `client.py` so `swap.py` and the REST/MCP readers share it.
+**Checked against the published document, not against a live project.** No call was made to RevenueCat.
+
+- `backend/app/services/revenuecat/client.py`: paths, methods, bodies and `expand` values follow the document. Expanded products leave the client as a plain list with every nested page read, so the swap, the clone preview, the routes, the tools and the web page read what they always expected. Package products also carry `eligibility_criteria`. Lists carry `is_archived`, which the web page reads and the API calls `state`.
+- A next page is followed only on RevenueCat's own host, with the original filters and `expand` added back.
+- No answer, or one that cannot be read, is `RevenueCatResponseError`, a `RevenueCatAPIError`.
+- `create_offering(is_current=True)` creates, then updates. If only the update fails, the result carries `make_current_error` and the web page says so.
+- `backend/app/services/revenuecat/swap.py`: everything is read before the first write, and any failed read stops the swap. Holders match by product id only; before, a Google Play product with the same store id made the swap add the App Store product to its package. If several RevenueCat apps hold the old store id and the credential has no `rc_app_id`, the swap stops.
+
+Not known from the document: whether one package may hold two App Store products at once. Attach still runs before detach (bug 041), so if RevenueCat refuses, the old product stays and the operation is `partial`.
 
 ## Regression test
 
-`backend/tests/test_revenuecat_client_shapes.py`: the attach request body, and `_carries` against a recorded v2 entitlement and package payload.
+`backend/tests/test_revenuecat_client_shapes.py`: the real client against a fake server that answers 404 and 400 for whatever the document does not have. Covers pages and nested pages, the host check, package and entitlement writes, a new current offering, the product search, a non-renewing product, a full swap, and swaps that must write nothing because something could not be read.

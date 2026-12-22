@@ -21,6 +21,13 @@ class RevenueCatAPIError(Exception):
         super().__init__(f"RevenueCat API {status_code}: {self.message}")
 
 
+class RevenueCatResponseError(RevenueCatAPIError):
+    """Raised when RevenueCat sends no answer, or one that cannot be read."""
+
+    def __init__(self, detail: str, status_code: int = 502):
+        super().__init__(status_code, detail)
+
+
 class RevenueCatRateLimitError(RevenueCatAPIError):
     """Raised when RevenueCat returns 429 after all retries are exhausted."""
 

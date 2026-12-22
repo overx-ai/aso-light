@@ -1,9 +1,9 @@
 """Async client for the RevenueCat v2 Developer REST API.
 
 Only the endpoints needed for product/entitlement/offering/package
-read+write are wrapped here. Schema and exact paths follow RevenueCat's
-published reference at https://www.revenuecat.com/reference (verified
-against the same surface area exposed by the MCP tools).
+read+write are wrapped here. Paths, bodies and response shapes follow the
+published OpenAPI documents
+(https://www.revenuecat.com/docs/redocusaurus/openapi-v2-<name>.yaml).
 
 Mirrors the rate-limit / token-refresh / pagination patterns from
 :class:`app.services.asc.client.ASCClient`.
@@ -21,6 +21,7 @@ import httpx
 from app.services.revenuecat.errors import (
     RevenueCatAPIError,
     RevenueCatRateLimitError,
+    RevenueCatResponseError,
 )
 
 if TYPE_CHECKING:
@@ -31,6 +32,9 @@ logger = logging.getLogger(__name__)
 _MAX_RETRIES = 6
 _BACKOFF_BASE = 1.0
 _MIN_REQUEST_INTERVAL = 0.15
+_PAGE_LIMIT = 50
+# The product applies to every SDK version; the other values are for Google only.
+_ELIGIBLE_FOR_ALL = "all"
 
 
 class RevenueCatClient:
@@ -75,7 +79,12 @@ class RevenueCatClient:
         client = await self._get_client()
         for attempt in range(_MAX_RETRIES):
             await self._throttle()
-            response = await client.request(method, path, **kwargs)
+            try:
+                response = await client.request(method, path, **kwargs)
+            except httpx.HTTPError as exc:
+                raise RevenueCatResponseError(
+                    f"no answer ({type(exc).__name__})", status_code=504,
+                ) from exc
 
             if response.status_code == 429:
                 retry_after = float(
@@ -91,7 +100,7 @@ class RevenueCatClient:
                 await asyncio.sleep(retry_after)
                 continue
 
-            if response.status_code >= 400:
+            if not response.is_success:
                 try:
                     body = response.json()
                 except Exception:
@@ -100,7 +109,13 @@ class RevenueCatClient:
 
             if response.status_code == 204 or not response.content:
                 return {}
-            return response.json()
+            try:
+                answer = response.json()
+            except ValueError as exc:
+                raise RevenueCatResponseError("the answer is not JSON") from exc
+            if not isinstance(answer, dict):
+                raise RevenueCatResponseError("the answer is not an object")
+            return answer
 
         try:
             body = response.json()  # type: ignore[possibly-undefined]
@@ -114,75 +129,79 @@ class RevenueCatClient:
     async def _post(self, path: str, json: dict | None = None) -> dict:
         return await self._request("POST", path, json=json)
 
-    async def _put(self, path: str, json: dict | None = None) -> dict:
-        return await self._request("PUT", path, json=json)
-
     async def _delete(self, path: str) -> dict:
         return await self._request("DELETE", path)
 
     async def _list_all(
         self, path: str, params: dict | None = None,
     ) -> list[dict]:
-        """Paginate a RevenueCat list endpoint via ``next_page`` cursor.
+        query = {"limit": _PAGE_LIMIT, **(params or {})}
+        items = await self._read_pages(await self._get(path, params=query), query)
+        return [
+            {**item, "is_archived": item["state"] == "inactive"}
+            if "state" in item else item
+            for item in items
+        ]
 
-        RC list responses use ``{items: [...], next_page: "url-or-null"}``.
+    async def _read_pages(self, page: dict, query: dict[str, Any]) -> list[dict]:
+        """Items of a RevenueCat list object and of every page after it."""
+        items: list[dict] = []
+        seen: set[str] = set()
+        while True:
+            page_items = page.get("items")
+            if not isinstance(page_items, list) or not all(
+                isinstance(item, dict) for item in page_items
+            ):
+                raise RevenueCatResponseError("a list came without its items")
+            items.extend(page_items)
+            if not page.get("next_page"):
+                return items
+            url = self._next_page_url(page["next_page"], query)
+            if url in seen:
+                raise RevenueCatResponseError("a list repeats the same page")
+            seen.add(url)
+            page = await self._get(url)
+
+    def _next_page_url(self, next_page: Any, query: dict[str, Any]) -> str:
+        base = httpx.URL(self.BASE_URL)
+        try:
+            url = base.join(next_page)
+        except (httpx.InvalidURL, TypeError) as exc:
+            raise RevenueCatResponseError("a list has an invalid next page") from exc
+        # Every request carries the secret key, so a next page may only point at RevenueCat.
+        if (url.scheme, url.netloc) != (base.scheme, base.netloc):
+            raise RevenueCatResponseError("a list has its next page on another host")
+        # The documented next_page carries only the cursor: without ``expand`` and the
+        # filters, later pages would hold other items than the first.
+        return str(httpx.URL(url, params={**query, **url.params}))
+
+    async def _with_products(self, holder: dict) -> dict:
+        """Turn the expanded ``products`` list object into a plain list of products.
+
+        ``None`` means RevenueCat sent no products field, which is not the same as
+        an empty list: a caller about to write must not read it as "carries nothing".
         """
-        all_items: list[dict] = []
-        current_params = dict(params) if params else {}
-        current_params.setdefault("limit", 50)
+        page = holder.get("products")
+        if page is None:
+            return {**holder, "products": None}
+        if not isinstance(page, dict):
+            raise RevenueCatResponseError("a products field is not a list object")
+        items = await self._read_pages(page, {"limit": _PAGE_LIMIT})
+        return {**holder, "products": [self._plain_product(item) for item in items]}
 
-        response = await self._get(path, params=current_params)
-        all_items.extend(response.get("items", []))
-        next_page = response.get("next_page")
-
-        while next_page:
-            client = await self._get_client()
-            page = None
-            # Cap 429 retries like ``_request`` so a persistently rate-
-            # limited cursor page can't spin forever; surface a
-            # RevenueCatRateLimitError once the budget is exhausted.
-            for attempt in range(_MAX_RETRIES):
-                await self._throttle()
-                raw = await client.get(next_page)
-                if raw.status_code == 429:
-                    retry_after = float(
-                        raw.headers.get(
-                            "Retry-After", _BACKOFF_BASE * (2 ** attempt),
-                        )
-                    )
-                    self._backoff_until = time.time() + retry_after
-                    logger.warning(
-                        "RevenueCat rate limited during pagination, backing "
-                        "off %.1fs (attempt %d/%d)",
-                        retry_after, attempt + 1, _MAX_RETRIES,
-                    )
-                    await asyncio.sleep(retry_after)
-                    continue
-                if raw.status_code >= 400:
-                    try:
-                        body = raw.json()
-                    except Exception:
-                        body = raw.text or ""
-                    raise RevenueCatAPIError(raw.status_code, body)
-                page = raw.json()
-                break
-            else:
-                try:
-                    body = raw.json()
-                except Exception:
-                    body = raw.text or ""
-                raise RevenueCatRateLimitError(body, retry_after=0)
-            all_items.extend(page.get("items", []))
-            next_page = page.get("next_page")
-
-        return all_items
+    @staticmethod
+    def _plain_product(item: dict) -> dict:
+        # An entitlement lists products; a package lists {product, eligibility_criteria}.
+        product = item.get("product", item)
+        if not isinstance(product, dict) or not product.get("id"):
+            raise RevenueCatResponseError("a product came without its id")
+        if product is item:
+            return product
+        return {**product, "eligibility_criteria": item.get("eligibility_criteria")}
 
     # ------------------------------------------------------------------
     # Project / App
     # ------------------------------------------------------------------
-
-    async def get_project(self) -> dict:
-        return await self._get(f"/projects/{self.project_id}")
 
     async def list_apps(self) -> list[dict]:
         return await self._list_all(f"/projects/{self.project_id}/apps")
@@ -199,11 +218,14 @@ class RevenueCatClient:
         params: dict[str, Any] = {}
         if app_id:
             params["app_id"] = app_id
-        if store_identifier:
-            params["store_identifier"] = store_identifier
-        return await self._list_all(
+        products = await self._list_all(
             f"/projects/{self.project_id}/products", params=params or None,
         )
+        if store_identifier:
+            return [
+                p for p in products if p.get("store_identifier") == store_identifier
+            ]
+        return products
 
     async def create_product(
         self,
@@ -211,13 +233,12 @@ class RevenueCatClient:
         app_id: str,
         product_type: str = "subscription",
         display_name: str | None = None,
-        subscription_period: str | None = None,
     ) -> dict:
         """``POST /projects/{p}/products`` — create a product mirror.
 
         ``product_type`` is one of ``subscription``, ``consumable``,
-        ``non_consumable``, ``non_renewable``. ``subscription_period`` is
-        only required for subscriptions (e.g. ``P1M``, ``P1Y``).
+        ``non_consumable``, ``non_renewing_subscription``. RevenueCat accepts a
+        subscription duration for test store products only, so none is sent.
         """
         body: dict[str, Any] = {
             "store_identifier": store_identifier,
@@ -226,8 +247,6 @@ class RevenueCatClient:
         }
         if display_name is not None:
             body["display_name"] = display_name
-        if subscription_period is not None:
-            body["subscription"] = {"duration": subscription_period}
         return await self._post(
             f"/projects/{self.project_id}/products", json=body,
         )
@@ -242,16 +261,17 @@ class RevenueCatClient:
     # ------------------------------------------------------------------
 
     async def list_entitlements(self) -> list[dict]:
-        return await self._list_all(
+        entitlements = await self._list_all(
             f"/projects/{self.project_id}/entitlements",
-            params={"expand": "items.products"},
+            params={"expand": "items.product"},
         )
+        return [await self._with_products(ent) for ent in entitlements]
 
     async def get_entitlement(self, entitlement_id: str) -> dict:
-        return await self._get(
+        return await self._with_products(await self._get(
             f"/projects/{self.project_id}/entitlements/{entitlement_id}",
-            params={"expand": "products"},
-        )
+            params={"expand": "product"},
+        ))
 
     async def create_entitlement(
         self, lookup_key: str, display_name: str,
@@ -267,7 +287,7 @@ class RevenueCatClient:
     async def update_entitlement(
         self, entitlement_id: str, display_name: str,
     ) -> dict:
-        return await self._put(
+        return await self._post(
             f"/projects/{self.project_id}/entitlements/{entitlement_id}",
             json={"display_name": display_name},
         )
@@ -321,13 +341,24 @@ class RevenueCatClient:
         body: dict[str, Any] = {
             "lookup_key": lookup_key,
             "display_name": display_name,
-            "is_current": is_current,
         }
         if metadata:
             body["metadata"] = metadata
-        return await self._post(
+        offering = await self._post(
             f"/projects/{self.project_id}/offerings", json=body,
         )
+        if not is_current:
+            return offering
+        # RevenueCat takes ``is_current`` only on update. The offering exists by now, so
+        # a refusal is reported in the result: raising would invite a second create.
+        try:
+            return await self.update_offering(offering["id"], is_current=True)
+        except RevenueCatAPIError as exc:
+            logger.warning(
+                "RevenueCat offering %s created but not made current: %s",
+                offering["id"], exc,
+            )
+            return {**offering, "make_current_error": str(exc)}
 
     async def update_offering(
         self,
@@ -343,7 +374,7 @@ class RevenueCatClient:
             body["is_current"] = is_current
         if metadata is not None:
             body["metadata"] = metadata
-        return await self._put(
+        return await self._post(
             f"/projects/{self.project_id}/offerings/{offering_id}", json=body,
         )
 
@@ -355,13 +386,17 @@ class RevenueCatClient:
 
     # ------------------------------------------------------------------
     # Packages
+    #
+    # RevenueCat addresses an existing package by its id alone; ``offering_id``
+    # stays in the signatures for the routes and tools that already pass it.
     # ------------------------------------------------------------------
 
     async def list_packages(self, offering_id: str) -> list[dict]:
-        return await self._list_all(
+        packages = await self._list_all(
             f"/projects/{self.project_id}/offerings/{offering_id}/packages",
-            params={"expand": "items.products"},
+            params={"expand": "items.product"},
         )
+        return [await self._with_products(pkg) for pkg in packages]
 
     async def create_package(
         self,
@@ -385,8 +420,7 @@ class RevenueCatClient:
         self, offering_id: str, package_id: str,
     ) -> None:
         await self._delete(
-            f"/projects/{self.project_id}/offerings/"
-            f"{offering_id}/packages/{package_id}",
+            f"/projects/{self.project_id}/packages/{package_id}",
         )
 
     async def attach_products_to_package(
@@ -396,9 +430,14 @@ class RevenueCatClient:
         product_ids: list[str],
     ) -> dict:
         return await self._post(
-            f"/projects/{self.project_id}/offerings/"
-            f"{offering_id}/packages/{package_id}/actions/attach_products",
-            json={"product_ids": product_ids},
+            f"/projects/{self.project_id}/packages/"
+            f"{package_id}/actions/attach_products",
+            json={
+                "products": [
+                    {"product_id": pid, "eligibility_criteria": _ELIGIBLE_FOR_ALL}
+                    for pid in product_ids
+                ],
+            },
         )
 
     async def detach_products_from_package(
@@ -408,8 +447,8 @@ class RevenueCatClient:
         product_ids: list[str],
     ) -> dict:
         return await self._post(
-            f"/projects/{self.project_id}/offerings/"
-            f"{offering_id}/packages/{package_id}/actions/detach_products",
+            f"/projects/{self.project_id}/packages/"
+            f"{package_id}/actions/detach_products",
             json={"product_ids": product_ids},
         )
 

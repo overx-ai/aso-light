@@ -51,26 +51,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-# ---------------------------------------------------------------------------
-# Period -> ISO 8601 helper for RC subscription duration
-# ---------------------------------------------------------------------------
-
-
-_PERIOD_TO_ISO: dict[str, str] = {
-    "ONE_WEEK": "P1W",
-    "ONE_MONTH": "P1M",
-    "TWO_MONTHS": "P2M",
-    "THREE_MONTHS": "P3M",
-    "SIX_MONTHS": "P6M",
-    "ONE_YEAR": "P1Y",
-}
-
 # ASC inAppPurchaseType -> RevenueCat product_type. Shared by the REST
 # clone_iap route and the MCP swap.iap tool so the mapping lives once.
 _IAP_TYPE_TO_RC: dict[str, str] = {
     "CONSUMABLE": "consumable",
     "NON_CONSUMABLE": "non_consumable",
-    "NON_RENEWING_SUBSCRIPTION": "non_renewable",
+    "NON_RENEWING_SUBSCRIPTION": "non_renewing_subscription",
 }
 
 
@@ -236,7 +222,6 @@ async def finalize_swap(
     asc_errs: list[str],
     source_kind: str,
     archive_status: str | None,
-    subscription_period: str | None = None,
 ) -> dict[str, Any]:
     """Run the optional RC swap and finalize the CloneOperation row.
 
@@ -271,7 +256,6 @@ async def finalize_swap(
                     old_store_id=old_product_id,
                     new_store_id=new_product_id,
                     product_type=product_type,
-                    subscription_period=subscription_period,
                     display_name=display_name,
                 )
                 op.revenuecat_steps_json = _normalize_steps(
@@ -563,9 +547,6 @@ async def clone_subscription(
         asc_errs=asc_errs,
         source_kind="subscription",
         archive_status=result.get("archive_status"),
-        subscription_period=_PERIOD_TO_ISO.get(
-            result.get("subscription_period", ""),
-        ),
     )
     return _row_to_out(op)
 
