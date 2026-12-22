@@ -517,14 +517,16 @@ async def pack_keyword_fields(
                 "pass one of its locales or run metadata_sync first"
             )
 
+        missing = [loc for loc in chosen if loc not in info_by_locale]
+        spent = [name, subtitle]
+        if missing and source_info:
+            spent += [source_info.name, source_info.subtitle]
+
         warnings = [
             f"{loc}: the app has no metadata in this locale yet; add it before using this field"
-            for loc in chosen if loc not in info_by_locale
+            for loc in missing
         ]
-        spent = [name, subtitle]
-        if warnings and source_info:
-            spent += [source_info.name, source_info.subtitle]
-        skipped = [loc for loc in info_by_locale if loc not in chosen]
+        skipped = [loc for loc in indexed if loc in info_by_locale and loc not in chosen]
         if skipped and not locales:
             warnings.append(f"Not packed: {', '.join(skipped)}; pass them in locales to include them")
 
@@ -548,7 +550,7 @@ async def pack_keyword_fields(
             subtitles_by_locale=subtitles,
             spent_texts=spent,
         )
-        out.warnings[:0] = warnings
+        out.warnings = [*warnings, *out.warnings]
         return out
 
 

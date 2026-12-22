@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
-from app.data.stopwords import language_of, stopwords_for_locales
+from app.data.stopwords import stopwords_for_locales
 from app.models.app import App
 from app.models.keyword import Keyword, KeywordRanking, KeywordTracking
 from app.models.keyword_intel import KeywordIntelCache
@@ -57,6 +57,7 @@ from app.services.keywords.concurrency import gather_bounded
 from app.services.keywords.cross_localization import (
     get_indexed_locales_for_territory,
     main_locale,
+    same_language,
     storefront_for_locale,
 )
 from app.services.keywords.itunes_search import ITunesSearchError
@@ -205,19 +206,21 @@ class ListingOptimizerService:
         })
 
     async def _source_locale(self, storefront: str) -> str:
-        indexed = get_indexed_locales_for_territory(storefront)
-        if not indexed:
+        main = main_locale(storefront)
+        if main is None:
             raise UnknownStorefrontError(f"No indexed locales are known for storefront {storefront}")
-        wanted = list(dict.fromkeys([main_locale(storefront) or indexed[0], *indexed]))
-        live = await self.live_locales()
-        for locale in wanted:
+        listed = get_indexed_locales_for_territory(storefront)
+        default = main_locale(DEFAULT_LISTING_STOREFRONT)
+        # Among several texts in one language: a listed one, then the default storefront's.
+        live = sorted(await self.live_locales(), key=lambda loc: (loc not in listed, loc != default))
+        for locale in [main, *listed]:
             if locale in live:
                 return locale
             # An en-US app has no en-GB text for Germany, but its own English is still the source.
-            sibling = next((loc for loc in live if language_of(loc) == language_of(locale)), None)
+            sibling = next((loc for loc in live if same_language(loc, locale)), None)
             if sibling:
                 return sibling
-        return wanted[0]
+        return main
 
     async def _editable_fields(self) -> set[str]:
         fields = (await self.session.execute(
@@ -317,7 +320,7 @@ class ListingOptimizerService:
     async def _pick_variants(self, terms: Sequence[str], source_locale: str) -> list[VariantPickOut]:
         locales = [
             loc for loc in await self.live_locales()
-            if language_of(loc) != language_of(source_locale)
+            if not same_language(loc, source_locale)
         ][:MAX_PACK_LOCALES]
         picks: list[VariantPickOut] = []
         for locale in locales:
@@ -600,7 +603,7 @@ class ListingOptimizerService:
 
         for locale in batch:
             for f in (f for f in NAME_FIELDS if f in wanted):
-                if language_of(locale) == language_of(source_locale):
+                if same_language(locale, source_locale):
                     values[f][locale] = getattr(proposal, f)
                 elif self.translator is None:
                     out.warnings.append(f"{locale} {f}: translator not configured")

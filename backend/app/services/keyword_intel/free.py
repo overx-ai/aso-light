@@ -10,7 +10,7 @@ import math
 import statistics
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Container, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Protocol
@@ -18,7 +18,7 @@ from typing import Any, Protocol
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.data.stopwords import language_of, stopwords_for_locales
+from app.data.stopwords import stopwords_for_locales
 from app.data.storefronts import DEFAULT_COUNTRY
 from app.models.app import App
 from app.models.keyword import Keyword, KeywordTracking
@@ -44,6 +44,7 @@ from app.services.keyword_intel.tokenize import core_words, covers_core, ngrams,
 from app.services.keywords.concurrency import gather_bounded
 from app.services.keywords.cross_localization import (
     get_indexed_locales_for_territory,
+    same_language,
     storefront_for_locale,
 )
 from app.services.keywords.itunes_search import ITunesSearchError, ITunesSearchService
@@ -204,16 +205,15 @@ def storefront_stopwords(storefront: str) -> frozenset[str]:
     return stopwords_for_locales(get_indexed_locales_for_territory(storefront))
 
 
-def default_pack_locales(storefront: str, live: Iterable[str], source_locale: str) -> list[str]:
+def default_pack_locales(storefront: str, live: Container[str], source_locale: str) -> list[str]:
     """The app's live locales that Apple lists for the storefront. Without any: the listed locale in
     the source language (en-GB for an en-US app in Germany), which needs no paid translation."""
     listed = get_indexed_locales_for_territory(storefront)
-    live = set(live)
     chosen = [loc for loc in AUTO_PACK_LOCALES.get(storefront, listed) if loc in live]
     if chosen:
         return chosen[:MAX_PACK_LOCALES]
-    same_language = [loc for loc in listed if language_of(loc) == language_of(source_locale)]
-    return (same_language or listed)[:1]
+    readable = [loc for loc in listed if same_language(loc, source_locale)]
+    return (readable or listed)[:1]
 
 
 class FreeKeywordIntel:
@@ -362,10 +362,10 @@ class FreeKeywordIntel:
         candidates_by_locale: dict[str, list[PackCandidate]] = {}
 
         for locale in locales:
-            same_language = language_of(locale) == language_of(source_locale)
+            needs_translation = not same_language(locale, source_locale)
             # Sequential: variants_for may share the caller's DB session (translation cache).
             variants = [
-                [term] if same_language else await variants_for(term, locale)
+                await variants_for(term, locale) if needs_translation else [term]
                 for term in terms
             ]
             untranslated = [term for term, found in zip(terms, variants) if not found]

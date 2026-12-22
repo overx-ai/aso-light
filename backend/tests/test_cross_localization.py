@@ -28,9 +28,11 @@ from app.services.keyword_intel.free import (
     storefront_stopwords,
 )
 from app.services.keywords.cross_localization import (
+    canonical_locale,
     get_cross_localization_table,
     get_indexed_locales_for_territory,
     get_territories_for_locale,
+    same_language,
     storefront_for_locale,
 )
 from app.services.listing.service import ListingOptimizerService
@@ -98,6 +100,21 @@ def test_old_codes_behave_as_apples(old, code):
     assert code in ALL_LOCALES
     assert storefront_for_locale(old) == storefront_for_locale(code)
     assert get_territories_for_locale(old) == get_territories_for_locale(code) != []
+
+
+@pytest.mark.parametrize(("stored", "code"), [
+    ("en_us", "en-US"), ("ZH-hant", "zh-Hant"), ("jp-JP", "ja"), ("gb_gb", "en-GB"),
+    ("de-AT", "de-AT"), ("", ""),
+])
+def test_other_spellings_become_apples_code(stored, code):
+    assert canonical_locale(stored) == code
+
+
+def test_only_the_chinese_scripts_split_a_language():
+    assert not same_language("zh-Hans", "zh-Hant")
+    assert same_language("zh-Hant", "zh-Hant")
+    for a, b in (("pt-BR", "pt-PT"), ("es-ES", "es-MX"), ("fr-FR", "fr-CA"), ("en-US", "en-GB")):
+        assert same_language(a, b)
 
 
 def test_stopwords_follow_the_storefronts_languages():
@@ -192,12 +209,13 @@ def pack(monkeypatch):
     clear_hint_cache()
 
 
-@pytest.mark.parametrize(("storefront", "paid_before"), [
+@pytest.mark.parametrize(("storefront", "planned"), [
     ("US", 30), ("DE", 10), ("IN", 10), ("CH", 30), ("ES", 10), ("RU", 10),
+    ("EG", 10), ("BE", 20),
 ])
-def test_default_pack_pays_for_no_more_translations_than_before(pack, storefront, paid_before):
+def test_default_pack_pays_only_for_the_planned_translations(pack, storefront, planned):
     out, paid = pack(storefront, ALL_LOCALES)
-    assert len(paid) <= paid_before
+    assert len(paid) == planned
     left_out = set(get_indexed_locales_for_territory(storefront)) - set(out.values_by_locale)
     assert all(any(loc in w for w in out.warnings) for loc in left_out)
 
@@ -221,6 +239,13 @@ def test_app_without_en_gb_is_told_to_add_it_for_germany(pack):
     assert us.values_by_locale["en-US"]
 
 
+def test_a_taiwan_pack_translates_simplified_terms(pack):
+    out, paid = pack("TW", ["zh-Hans"], source_locale="zh-Hans")
+    assert paid == [(term, "zh-Hant") for term in TERMS]
+    packed = out.values_by_locale["zh-Hant"].split(",")
+    assert packed != [""] and all(word.endswith("zhhant") for word in packed)
+
+
 def test_pack_accepts_an_old_code(pack):
     out, _ = pack("NL", ["en-US", "nl-NL"], locales=["nl"])
     assert list(out.values_by_locale) == ["nl-NL"]
@@ -236,6 +261,9 @@ def test_pack_accepts_an_old_code(pack):
     ("NO", ["en-US", "no"], "no"),
     ("IN", ["en-US", "hi"], "en-US"),
     ("US", ["ar-SA", "en-US"], "en-US"),
+    ("TW", ["en-US", "zh-Hans"], "en-US"),
+    ("AU", ["en-CA", "en-GB"], "en-GB"),
+    ("DE", ["en-AU", "en-US"], "en-US"),
 ])
 def test_source_locale_is_one_the_app_has(storefront, live, source):
     async def go():
@@ -264,6 +292,7 @@ def test_rank_refresh_cap_never_drops_the_us():
 def test_new_keywords_get_apples_code_and_old_rows_count_as_duplicates(monkeypatch, surface):
     text = f"slaap {uuid.uuid4().hex[:6]}"
     old_text = f"wekker {uuid.uuid4().hex[:6]}"
+    search_tab_text = f"timer {uuid.uuid4().hex[:6]}"
 
     async def go():
         app_id, user_id = await _seed_app([])
@@ -285,14 +314,18 @@ def test_new_keywords_get_apples_code_and_old_rows_count_as_duplicates(monkeypat
                 return out
 
         async with async_session_factory() as session:
-            old = Keyword(text=old_text, locale="nl")
-            session.add(old)
-            await session.flush()
-            session.add(KeywordTracking(app_id=app_id, keyword_id=old.id))
+            for term, locale in ((old_text, "nl"), (search_tab_text, "jp-JP")):
+                old = Keyword(text=term, locale=locale)
+                session.add(old)
+                await session.flush()
+                session.add(KeywordTracking(app_id=app_id, keyword_id=old.id))
             await session.commit()
 
         assert (await add(text, "nl")).keyword.locale == "nl-NL"
-        for term, locale in ((text, "nl-NL"), (old_text, "nl-NL"), (old_text, "nl")):
+        duplicates = (
+            (text, "nl-NL"), (old_text, "nl-NL"), (old_text, "nl"), (search_tab_text, "ja"),
+        )
+        for term, locale in duplicates:
             with pytest.raises((HTTPException, ToolError), match="already being tracked"):
                 await add(term, locale)
         async with async_session_factory() as session:

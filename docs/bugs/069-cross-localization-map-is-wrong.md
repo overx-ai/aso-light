@@ -1,7 +1,7 @@
 ---
 id: 069
 title: "Cross-localization map lists en-US everywhere and uses locale codes Apple does not"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-22
 updated: 2026-12-23
@@ -13,7 +13,7 @@ release:
 
 # BUG 069 - Cross-localization map lists en-US everywhere and uses locale codes Apple does not
 
-> **TL;DR** — The static map gives `en-US` to all 51 storefronts, while Apple's table gives `en-GB` nearly everywhere. It also uses `nl`, `ar` and `nb` instead of `nl-NL`, `ar-SA` and `no`, so those keywords are scored in the US store and packing uses the wrong fields.
+> **TL;DR** — The map of languages per App Store country was wrong: US English everywhere, and codes Apple does not have for Dutch, Arabic and Norwegian, whose keywords were scored in the US store. It is now Apple's own table, 175 countries and 50 languages. If your app has only US English, consider adding `en-GB`: most countries list that one.
 
 ## Symptom
 
@@ -36,12 +36,14 @@ exist (`gb-GB`, `jp-JP`), because it built the locale from the country.
 
 Done as listed, and:
 
-- Our old codes `nl`, `ar` and `nb` are aliases in every lookup. New keywords get Apple's code; stored rows stay.
+- Our old codes (`nl`, `ar`, `nb`, and the Search tab's `jp-JP`, `gb-GB` and so on) are aliases in every lookup. New
+  keywords get Apple's code; stored rows stay.
+- Simplified and Traditional Chinese count as different languages: text is translated between them, not copied.
 - A variant is scored in the storefront and in the locale's home, no longer in an alphabetical neighbour.
 - A default pack pays for the same locales as before, plus live `nl-NL`, `ar-SA` and `no`, which the old codes never
   matched. `warnings` names the others, and names a locale the app must add.
 - The listing optimizer reads the language a storefront is about (`tr` in Turkey), else the app's own text in the same
-  language (`en-US` for Germany when `en-GB` is missing).
+  language (`en-US` for Germany when `en-GB` is missing); a listed locale wins, then `en-US`.
 - Every locale dropdown offers Apple's 50 codes.
 
 ## Known limit

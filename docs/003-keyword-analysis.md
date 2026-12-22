@@ -103,7 +103,8 @@ one. That a storefront also reads the keywords of its additional languages is AS
 |---|---|
 | `storefront_for_locale` | Home storefront: `HOME_STOREFRONT` (`vi → VN`, `uk → UA`, `bn-BD → IN`), else the region in the code |
 | `main_locale` | The language a storefront is about: `tr` for Turkey, although Apple's default there is `en-GB` |
-| `canonical_locale` | Our old codes `nl`, `ar`, `nb` mean `nl-NL`, `ar-SA`, `no`. New keywords are stored with Apple's code; old rows stay, and count as duplicates |
+| `canonical_locale` | Our old codes `nl`, `ar`, `nb` mean `nl-NL`, `ar-SA`, `no`, and the Search tab's `jp-JP`, `gb-GB` and so on mean the real ones; case and `_` do not matter. New keywords are stored with Apple's code; old rows stay, and count as duplicates |
+| `same_language` | Whether text serves both locales untranslated: yes for `pt-BR` and `pt-PT`, no for `zh-Hans` and `zh-Hant` |
 
 The matrix UI shows storefront × locale. Columns come from the API, the most widely listed locale first. A search
 narrows rows and columns.

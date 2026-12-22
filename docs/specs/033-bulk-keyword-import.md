@@ -4,7 +4,7 @@ title: "Bulk keyword add and import, with Astro popularity and ranks"
 status: approved
 priority: p1
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 repo: aso-light
 release:
 story: 001
@@ -29,7 +29,7 @@ tasks: []
 ## Architecture
 
 - One service `services/keywords/importer.py`, shared by REST `POST /apps/{id}/keywords/import` and MCP.
-- `store` maps to the storefront's default locale through the map fixed in bug 069.
+- `store` maps to a locale through `main_locale()` (bug 069), not Apple's default: that is `en-GB` for Turkey or Poland, whose home is the UK. The rank row keeps the imported country, because AT, BE or AE have no locale of their own.
 - Popularity goes to `keyword_intel_cache` with source `import`; ranks go to `keyword_rankings`. No new table.
 - `pick_popularity` (spec 032) gains `import`, after `asa_recommendations` and before `audience`; the floor of 5 applies.
 - `KeywordIntel` gains an optional `fetched_at`, and `upsert_intel` writes it on update too. Today an updated row keeps its first date, so freshness cannot be judged.

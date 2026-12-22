@@ -15,6 +15,7 @@ updated: 2026-12-23
 ### Fixed — the locale map follows Apple's own table (2026-12-23)
 - Germany, France and most other storefronts list `en-GB`, not `en-US`, and Dutch, Arabic and Norwegian keywords were scored in the US store ([bug 069](bugs/069-cross-localization-map-is-wrong.md), [docs/003](003-keyword-analysis.md)). The map now covers 175 storefronts and 50 locales.
 - Packing a storefront whose languages the app does not have names the locale to add. A default pack translates the same languages as before, plus Dutch, Arabic and Norwegian where the app has them, and names those it left out.
+- Simplified Chinese text is no longer reused as Traditional Chinese, or the other way round; it is translated.
 - Every locale dropdown offers Apple's 50 codes. A keyword tracked from the Search tab gets the country's real locale.
 
 ### Fixed — a failed App Store search is reported, not saved as "not ranked" (2026-12-23)

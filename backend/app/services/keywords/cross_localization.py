@@ -9,7 +9,10 @@ Apple calls these "supported languages". It does not say that the keyword field 
 
 from __future__ import annotations
 
+from app.data.stopwords import language_of
 from app.data.storefronts import DEFAULT_COUNTRY
+
+CHINESE = "zh"
 
 # Default language first, then Apple's order.
 STOREFRONT_LOCALES: dict[str, tuple[str, ...]] = {
@@ -193,8 +196,25 @@ STOREFRONT_LOCALES: dict[str, tuple[str, ...]] = {
     "ZW": ("en-GB",),
 }
 
-# Codes we used before Apple's; keyword rows stored with them still exist.
-LOCALE_ALIASES: dict[str, str] = {"ar": "ar-SA", "nb": "no", "nl": "nl-NL"}
+# Codes we used before Apple's; keyword rows stored with them still exist. The Search tab built the
+# region-shaped ones from the country ("jp" -> "jp-JP").
+LOCALE_ALIASES: dict[str, str] = {
+    "ar": "ar-SA",
+    "nb": "no",
+    "nl": "nl-NL",
+    "au-AU": "en-AU",
+    "br-BR": "pt-BR",
+    "ca-CA": "en-CA",
+    "cn-CN": "zh-Hans",
+    "gb-GB": "en-GB",
+    "jp-JP": "ja",
+    "kr-KR": "ko",
+    "us-US": "en-US",
+}
+
+_CODE_BY_FOLDED: dict[str, str] = {
+    code.lower(): code for locales in STOREFRONT_LOCALES.values() for code in locales
+} | {old.lower(): code for old, code in LOCALE_ALIASES.items()}
 
 # Only for locales whose region subtag does not name a storefront that lists them.
 HOME_STOREFRONT: dict[str, str] = {
@@ -235,7 +255,15 @@ CROSS_LOCALIZATION_DATA: list[dict] = [
 
 
 def canonical_locale(locale: str) -> str:
-    return LOCALE_ALIASES.get(locale, locale)
+    """Apple's code for an old code or another spelling ("nl", "en_us"); unknown codes stay."""
+    return _CODE_BY_FOLDED.get(locale.replace("_", "-").lower(), locale)
+
+
+def same_language(first: str, second: str) -> bool:
+    """Whether text for one locale serves the other without translation. Regional variants (pt-BR and
+    pt-PT) do; Simplified and Traditional Chinese are different scripts, so they do not."""
+    first, second = canonical_locale(first), canonical_locale(second)
+    return first == second or language_of(first) == language_of(second) != CHINESE
 
 
 def locale_spellings(locale: str) -> list[str]:
@@ -262,7 +290,7 @@ def get_territories_for_locale(locale: str) -> list[str]:
 
 def storefront_for_locale(locale: str) -> str:
     """The storefront a locale is primarily written for. A code Apple does not have falls back to
-    its region ("jp-JP", which the Search tab used to store), then to the default storefront."""
+    its region ("de-AT"), then to the default storefront."""
     code = canonical_locale(locale)
     if code in HOME_STOREFRONT:
         return HOME_STOREFRONT[code]

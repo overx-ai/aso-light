@@ -54,11 +54,6 @@ const LOCALE_LABELS: Record<string, string> = {
   "ur-PK": "Urdu",
 };
 
-export const LOCALE_OPTIONS = Object.keys(LOCALE_LABELS).map((value) => ({
-  value,
-  label: localeWithCode(value),
-}));
-
 let displayNames: Intl.DisplayNames | null = null;
 function getDisplayNames(): Intl.DisplayNames | null {
   if (displayNames) return displayNames;
@@ -95,3 +90,8 @@ export function localeWithCode(locale: string): string {
   const label = localeLabel(locale);
   return label === locale ? locale : `${label} (${locale})`;
 }
+
+export const LOCALE_OPTIONS = Object.keys(LOCALE_LABELS).map((value) => ({
+  value,
+  label: localeWithCode(value),
+}));

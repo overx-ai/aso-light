@@ -109,3 +109,5 @@ updated: 2026-12-23
 | B-049 | Metadata editor: warn before a locale switch, or a new version after a sync, discards unsaved text | Frontend | medium | bug 051 review 2026-12-22 |
 | B-050 | Metadata editor: a second field saved on a new locale before the first create is refetched sends another create, which Apple probably rejects (text stays, a retry works) | Frontend | low | bug 051 review 2026-12-22 |
 | B-051 | Clone preview counts RevenueCat entitlements and packages by store id, the swap matches by product id: the preview can count too many (api/v1/clone.py) | Backend | low | bug 062 review 2026-12-23 |
+| B-052 | Rank refresh lists every live storefront in `territories`, also those its limit of 10 cut (alphabetical after the US, so GB, JP and FR can be missing); spec 034's rotation should settle the order (listing/service.py) | Backend | low | bug 069 review 2026-12-23 |
+| B-053 | Adding a keyword is written twice, in REST and MCP (find or create, duplicate check); merge them in spec 033's importer | Backend | low | bug 069 review 2026-12-23 |

@@ -520,7 +520,8 @@ function SearchTab({ appId }: { appId: string }) {
   const [searchCountry, setSearchCountry] = useState("us");
   const addKeywordMutation = useAddKeyword();
   const searchMutation = useKeywordSearch();
-  const { data: storefrontLocales } = useCrossLocalization();
+  const { data: storefrontLocales, isError: localesFailed } =
+    useCrossLocalization();
   // A storefront's first entry is its default language.
   const trackLocale = storefrontLocales?.find(
     (e) => e.territory_code === searchCountry.toUpperCase(),
@@ -692,6 +693,12 @@ function SearchTab({ appId }: { appId: string }) {
           >
             Track &quot;{searchTerm.trim()}&quot;
           </Button>
+          {localesFailed && !trackLocale && (
+            <Text size="xs" c="red">
+              Could not load the storefront languages. Reload the page to track
+              keywords.
+            </Text>
+          )}
         </Group>
       )}
     </Stack>
