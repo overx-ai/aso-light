@@ -14,8 +14,6 @@ from app.services.asc.errors import (
 )
 
 if TYPE_CHECKING:
-    import httpx
-
     from app.services.asc.client import ASCClient
 
 IAP_PRICE_POINT_MISSING_DETAIL = (
@@ -43,29 +41,6 @@ def subscription_price_start_date(current_price: float | None) -> date | None:
     return next_price_change_date() if current_price is not None else None
 
 
-def _raise_for_asc_error(raw: httpx.Response) -> None:
-    """Raise :class:`ASCAPIError` for a failed raw response.
-
-    The ``/v2`` IAP endpoints drive httpx directly instead of going through
-    ``ASCClient._get``/``_post`` (pinned to the v1 ``BASE_URL``), so they do
-    not inherit that layer's error handling.
-
-    An error body that is absent, not JSON (a gateway's HTML 502) or not a
-    JSON object still has to yield a well-formed ``errors`` list: otherwise
-    the decode blows up *instead of* the ASCAPIError and every caller's
-    ``except ASCAPIError`` is bypassed.
-    """
-    if raw.status_code < 400:
-        return
-    try:
-        body = raw.json() if raw.content else {}
-    except ValueError:
-        body = {}
-    if not isinstance(body, dict):
-        body = {}
-    raise ASCAPIError(raw.status_code, body)
-
-
 def _unreadable_iap_schedule() -> ASCAPIError:
     return ASCAPIError(502, {"errors": [{"detail": IAP_SCHEDULE_UNREADABLE_DETAIL}]})
 
@@ -79,6 +54,10 @@ class ASCPricingService:
 
     def __init__(self, client: ASCClient):
         self.client = client
+
+    @property
+    def base_v2(self) -> str:
+        return self.client.BASE_URL.replace("/v1", "/v2")
 
     # ------------------------------------------------------------------
     # Child-membership guards (IDOR protection)
@@ -578,18 +557,13 @@ class ASCPricingService:
             List of JSON:API resource objects with locale, name, description.
         """
         # Must use /v2 — IAP localizations don't exist on the v1 resource
-        http = await self.client._get_client()
-        base = self.client.BASE_URL.replace("/v1", "/v2")
         url = (
-            f"{base}/inAppPurchases/{iap_id}"
+            f"{self.base_v2}/inAppPurchases/{iap_id}"
             f"?include=inAppPurchaseLocalizations"
             f"&fields[inAppPurchaseLocalizations]=locale,name,description"
             f"&fields[inAppPurchases]=name"
         )
-        raw = await http.get(url)
-        _raise_for_asc_error(raw)
-
-        data = raw.json()
+        data = await self.client._get(url)
         return [
             item
             for item in data.get("included", [])
@@ -767,19 +741,14 @@ class ASCPricingService:
         self, iap_id: str
     ) -> dict | None:
         """Get the review screenshot for an IAP (or None). Uses v2 API."""
-        http = await self.client._get_client()
-        base_v2 = self.client.BASE_URL.replace("/v1", "/v2")
         url = (
-            f"{base_v2}/inAppPurchases/{iap_id}"
+            f"{self.base_v2}/inAppPurchases/{iap_id}"
             f"?include=appStoreReviewScreenshot"
             f"&fields[inAppPurchaseAppStoreReviewScreenshots]="
             f"fileName,fileSize,sourceFileChecksum,imageAsset,assetToken"
             f"&fields[inAppPurchases]=name"
         )
-        raw = await http.get(url)
-        if raw.status_code >= 400:
-            return None
-        data = raw.json()
+        data = await self.client._get(url)
         for item in data.get("included", []):
             if item.get("type") == "inAppPurchaseAppStoreReviewScreenshots":
                 return item
@@ -882,8 +851,6 @@ class ASCPricingService:
         Returns:
             List of enriched price point dicts with territory info.
         """
-        base_v2 = self.client.BASE_URL.replace("/v1", "/v2")
-
         params_parts = [
             "include=territory",
             "fields[inAppPurchasePricePoints]=customerPrice,proceeds,territory",
@@ -893,7 +860,7 @@ class ASCPricingService:
         if territory_code:
             params_parts.append(f"filter[territory]={territory_code}")
 
-        url = f"{base_v2}/inAppPurchases/{iap_id}/pricePoints?{'&'.join(params_parts)}"
+        url = f"{self.base_v2}/inAppPurchases/{iap_id}/pricePoints?{'&'.join(params_parts)}"
         response = await self.client._get(url)
         return await self._price_point_ladder(response)
 
@@ -987,6 +954,12 @@ class ASCPricingService:
     # IAP Price Schedule
     # ------------------------------------------------------------------
 
+    async def _get_iap_schedule_page(self, url: str) -> dict:
+        try:
+            return await self.client._get(url)
+        except ValueError as exc:
+            raise _unreadable_iap_schedule() from exc
+
     async def get_iap_price_schedule(
         self,
         iap_id: str,
@@ -1021,15 +994,14 @@ class ASCPricingService:
         import base64
         import json as _json
 
-        http = await self.client._get_client()
-        base_v2 = self.client.BASE_URL.replace("/v1", "/v2")
-
         # 1. Fetch the parent schedule to get the manualPrices related link.
-        await self.client._throttle()
-        raw = await http.get(
-            f"{base_v2}/inAppPurchases/{iap_id}/iapPriceSchedule"
-        )
-        if raw.status_code == 404:
+        try:
+            schedule = await self._get_iap_schedule_page(
+                f"{self.base_v2}/inAppPurchases/{iap_id}/iapPriceSchedule"
+            )
+        except ASCAPIError as exc:
+            if exc.status_code != 404:
+                raise
             # Apple sends a byte-identical NOT_FOUND whether the IAP exists
             # without a schedule or does not exist at all — both name
             # 'inAppPurchasePriceSchedules' and echo the IAP id. Verified
@@ -1037,11 +1009,10 @@ class ASCPricingService:
             # about the IAP instead: it answers, so there is no schedule yet.
             await self.get_iap_detail(iap_id)
             return []
-        _raise_for_asc_error(raw)
         try:
-            manual_prices = raw.json()["data"]["relationships"]["manualPrices"]
+            manual_prices = schedule["data"]["relationships"]["manualPrices"]
             related = manual_prices["links"]["related"]
-        except (ValueError, KeyError, TypeError) as exc:
+        except (KeyError, TypeError) as exc:
             raise _unreadable_iap_schedule() from exc
         if not related:
             raise _unreadable_iap_schedule()
@@ -1050,13 +1021,10 @@ class ASCPricingService:
         manual_items: list[dict] = []
         next_url = f"{related}?limit=200"
         while next_url:
-            await self.client._throttle()
-            page_raw = await http.get(next_url)
-            _raise_for_asc_error(page_raw)
+            page = await self._get_iap_schedule_page(next_url)
             try:
-                page = page_raw.json()
                 manual_items.extend(page["data"])
-            except (ValueError, KeyError, TypeError) as exc:
+            except (KeyError, TypeError) as exc:
                 raise _unreadable_iap_schedule() from exc
             next_url = (page.get("links") or {}).get("next")
 
@@ -1113,9 +1081,8 @@ class ASCPricingService:
 
             # Fetch all price points for this territory via v2
             # and find the one matching our pp_num
-            await self.client._throttle()
             pp_url = (
-                f"{base_v2}/inAppPurchases/{iap_id}/pricePoints"
+                f"{self.base_v2}/inAppPurchases/{iap_id}/pricePoints"
                 f"?filter[territory]={terr_a3}"
                 f"&include=territory"
                 f"&fields[inAppPurchasePricePoints]=customerPrice,proceeds,territory"
@@ -1130,9 +1097,7 @@ class ASCPricingService:
             found = False
 
             while pp_url and not found:
-                pp_raw = await http.get(pp_url)
-                _raise_for_asc_error(pp_raw)
-                pp_data = pp_raw.json()
+                pp_data = await self._get_iap_schedule_page(pp_url)
 
                 # Extract currency from included territories
                 if not currency_code:
@@ -1154,8 +1119,6 @@ class ASCPricingService:
                         break
 
                 pp_url = pp_data.get("links", {}).get("next")
-                if pp_url:
-                    await self.client._throttle()
 
             # No row for an unresolved price: a territory missing from the
             # result is left out of the apply's preserve padding and reset.
@@ -1487,12 +1450,10 @@ class ASCPricingService:
             }
         }
         # IAP create is a v2-only endpoint
-        http = await self.client._get_client()
-        base_v2 = self.client.BASE_URL.replace("/v1", "/v2")
-        await self.client._throttle()
-        raw = await http.post(f"{base_v2}/inAppPurchases", json=body)
-        _raise_for_asc_error(raw)
-        return raw.json().get("data", {})
+        response = await self.client._post(
+            f"{self.base_v2}/inAppPurchases", json=body
+        )
+        return response.get("data", {})
 
     async def update_iap(
         self,
@@ -1528,12 +1489,10 @@ class ASCPricingService:
                 "attributes": attributes,
             }
         }
-        http = await self.client._get_client()
-        base_v2 = self.client.BASE_URL.replace("/v1", "/v2")
-        await self.client._throttle()
-        raw = await http.patch(f"{base_v2}/inAppPurchases/{iap_id}", json=body)
-        _raise_for_asc_error(raw)
-        return raw.json().get("data", {})
+        response = await self.client._patch(
+            f"{self.base_v2}/inAppPurchases/{iap_id}", json=body
+        )
+        return response.get("data", {})
 
     async def delete_iap(self, iap_id: str) -> None:
         """``DELETE /v2/inAppPurchases/{iap_id}``
@@ -1543,11 +1502,7 @@ class ASCPricingService:
         rather than retried — there is no force-delete, and inventing one would
         mean deleting something a customer may already own.
         """
-        http = await self.client._get_client()
-        base_v2 = self.client.BASE_URL.replace("/v1", "/v2")
-        await self.client._throttle()
-        raw = await http.delete(f"{base_v2}/inAppPurchases/{iap_id}")
-        _raise_for_asc_error(raw)
+        await self.client._delete(f"{self.base_v2}/inAppPurchases/{iap_id}")
 
     async def delete_iap_localization(self, localization_id: str) -> None:
         """``DELETE /v1/inAppPurchaseLocalizations/{localization_id}``
@@ -1563,16 +1518,12 @@ class ASCPricingService:
 
     async def get_iap_detail(self, iap_id: str) -> dict:
         """``GET /v2/inAppPurchases/{id}`` — full IAP attributes for cloning."""
-        http = await self.client._get_client()
-        base_v2 = self.client.BASE_URL.replace("/v1", "/v2")
-        await self.client._throttle()
-        raw = await http.get(
-            f"{base_v2}/inAppPurchases/{iap_id}"
+        response = await self.client._get(
+            f"{self.base_v2}/inAppPurchases/{iap_id}"
             "?fields[inAppPurchases]=name,productId,inAppPurchaseType,"
             "state,reviewNote,familySharable"
         )
-        _raise_for_asc_error(raw)
-        return raw.json().get("data", {})
+        return response.get("data", {})
 
     async def update_subscription(
         self,

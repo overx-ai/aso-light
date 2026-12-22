@@ -1,4 +1,8 @@
-import type { BulkLocalizationResponse, PriceApplyResponse } from "@/types";
+import type {
+  AppAvailabilityResponse,
+  BulkLocalizationResponse,
+  PriceApplyResponse,
+} from "@/types";
 
 const MAX_LISTED_ERRORS = 3;
 
@@ -59,5 +63,23 @@ export function priceApplyToast(result: PriceApplyResponse): ResultToast {
       !introFailed && !!result.intro_offer_synced && "Free trial applied.",
     ],
     result.failed > 0 || result.skipped > 0 || introFailed,
+  );
+}
+
+export function availabilityUpdateToast(
+  result: AppAvailabilityResponse,
+): ResultToast {
+  const disabled = result.territories.filter((t) => !t.available).length;
+  const failed = result.failed_territories;
+  return toast(
+    "Availability updated",
+    [
+      `Snapshot saved · ${disabled} territories disabled.`,
+      failed.length > 0 &&
+        `${failed.length} not changed: ${listErrors(
+          failed.map((f) => `${f.territory_name}: ${f.reason}`),
+        )}`,
+    ],
+    failed.length > 0,
   );
 }

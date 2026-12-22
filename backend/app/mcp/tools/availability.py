@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import asc_error_detail
+from app.api.v1.availability import _build_response
 from app.data.territories import ALPHA2_TO_ALPHA3
 from app.mcp.context import resolve_app, resolve_asc_client, session_scope
 from app.mcp.server import mcp
@@ -14,7 +15,6 @@ from app.models.territory import Territory
 from app.schemas.availability import (
     AppAvailabilityResponse,
     AppAvailabilityUpdateRequest,
-    TerritoryAvailability,
 )
 from app.services.asc.availability import ASCAvailabilityService
 from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
@@ -23,27 +23,6 @@ from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
 async def _territory_name_map(session: AsyncSession) -> dict[str, str]:
     res = await session.execute(select(Territory.code, Territory.name))
     return {row.code: row.name for row in res}
-
-
-def _build_response(
-    raw: dict, territory_names: dict[str, str]
-) -> AppAvailabilityResponse:
-    seen = {t["territory_code"]: t for t in raw["territories"]}
-    rows: list[TerritoryAvailability] = []
-    for alpha2, name in sorted(territory_names.items()):
-        entry = seen.get(alpha2, {"available": False, "preorder_enabled": False})
-        rows.append(
-            TerritoryAvailability(
-                territory_code=alpha2,
-                territory_name=name,
-                available=bool(entry.get("available", False)),
-                preorder_enabled=bool(entry.get("preorder_enabled", False)),
-            )
-        )
-    return AppAvailabilityResponse(
-        available_in_new_territories=bool(raw["available_in_new_territories"]),
-        territories=rows,
-    )
 
 
 @mcp.tool(name="availability_get")
@@ -77,6 +56,9 @@ async def update_availability_tool(
     OFF; everything else stays available. Refuses to make the app globally
     unavailable.
 
+    An update can succeed in part: ``failed_territories`` lists each territory
+    Apple did not change and why. Report them; the same call retries only those.
+
     ``china_compliance`` is a reminder to relay to the user, not Apple's status:
     those declarations can only be read and completed in App Store Connect.
     """
@@ -97,15 +79,14 @@ async def update_availability_tool(
         async with client:
             service = ASCAvailabilityService(client)
             try:
-                await service.set_app_availability(
+                update = await service.set_app_availability(
                     app.asc_app_id,
                     available_codes,
                     body.available_in_new_territories,
                 )
-                raw = await service.get_app_availability(app.asc_app_id)
             except ASCAPIError as exc:
                 raise ToolError(f"Apple rejected availability update: {asc_error_detail(exc)}")
             except ASCRequestInvalidError as exc:
                 raise ToolError(str(exc))
 
-        return _build_response(raw, territory_names)
+        return _build_response(update.snapshot, territory_names, update.failures)

@@ -384,6 +384,12 @@ export interface TerritoryAvailability {
   preorder_enabled: boolean;
 }
 
+export interface TerritoryAvailabilityFailure {
+  territory_code: string;
+  territory_name: string;
+  reason: string;
+}
+
 export interface ComplianceDeclaration {
   name: string;
   required_if_yes: string;
@@ -399,6 +405,7 @@ export interface ChinaComplianceNotice {
 export interface AppAvailabilityResponse {
   available_in_new_territories: boolean;
   territories: TerritoryAvailability[];
+  failed_territories: TerritoryAvailabilityFailure[];
   china_compliance: ChinaComplianceNotice | null;
 }
 

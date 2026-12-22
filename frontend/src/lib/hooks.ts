@@ -5,7 +5,11 @@ import {
 } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
 import api, { apiErrorMessage } from "@/lib/api";
-import { localizationSaveToast, priceApplyToast } from "@/lib/resultToasts";
+import {
+  availabilityUpdateToast,
+  localizationSaveToast,
+  priceApplyToast,
+} from "@/lib/resultToasts";
 import type {
   ASCCredential,
   App,
@@ -1619,12 +1623,7 @@ export function useUpdateAppAvailability() {
         queryKeys.appAvailability(variables.appId),
         data,
       );
-      const disabled = data.territories.filter((t) => !t.available).length;
-      notifications.show({
-        title: "Availability updated",
-        message: `Snapshot saved · ${disabled} territories disabled.`,
-        color: "green",
-      });
+      notifications.show(availabilityUpdateToast(data));
     },
     onError: errorToast(
       "Update failed",

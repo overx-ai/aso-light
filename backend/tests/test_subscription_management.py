@@ -501,11 +501,11 @@ async def test_resolve_app_target_territories_uses_app_availability():
     class _StubClient:
         BASE_URL = "https://api.appstoreconnect.apple.com/v1"
 
-        async def _throttle(self) -> None:
-            return None
+        async def _get(self, path: str) -> dict:
+            return (await self.get(path)).json()
 
-        async def _get_client(self):  # noqa: ANN101
-            return self
+        async def _get_all_pages(self, path: str, params=None) -> list[dict]:  # noqa: ARG002
+            return (await self._get(path))["data"]
 
         async def get(self, url: str):  # noqa: ARG002
             class _Resp:

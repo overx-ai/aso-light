@@ -56,7 +56,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 | Method | Purpose |
 |--------|---------|
-| `_get(path, params)` | GET request (with throttle + retry) |
+| `_get(path, params)` | GET request (with throttle + retry); like the methods below, takes a v1 path or an absolute `/v2` URL |
 | `_post(path, json)` | POST request |
 | `_patch(path, json)` | PATCH request |
 | `_delete(path)` | DELETE request |
@@ -80,6 +80,7 @@ _BACKOFF_BASE = 1.0           # exponential: 1s, 2s, 4s, 8s, 16s, 32s
 - `_rate_lock` (asyncio.Lock) ensures only one request at a time checks/updates `_last_request_at`
 - On 429: sets `_backoff_until` to `now + backoff_delay`, all concurrent requests wait
 - Pagination uses the same throttle + retry loop
+- Services never call `_get_client()` or `_throttle()` themselves: a raw `httpx` call gets no retry, no token refresh and no error mapping (bug 045, pinned by `test_asc_raw_http_removed.py`)
 
 ### Error Handling
 - **401**: Token expired → regenerate and retry once
@@ -152,6 +153,14 @@ POST /v1/inAppPurchaseLocalizations
 PATCH /v1/inAppPurchaseLocalizations/{id}
 ```
 > **Note**: IAP localizations don't exist as a nested relationship on `/v1/inAppPurchases`. Must use `/v2/inAppPurchases/{id}?include=...` to list them. See [004 - Localization Management](004-localization-management.md).
+
+### App Availability
+```
+GET   /v1/apps/{app_id}/appAvailabilityV2
+GET   /v2/appAvailabilities/{id}/territoryAvailabilities
+PATCH /v1/territoryAvailabilities/{id}  ← one request per territory
+```
+An update can succeed in part. `failed_territories` in the response lists each territory Apple did not change and why; only an update where every territory failed is an error (bug 045).
 
 ### Not in the API: App Compliance (China mainland)
 

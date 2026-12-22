@@ -19,15 +19,27 @@ import asyncio
 import base64
 import json
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from app.data.territories import ALPHA2_TO_ALPHA3
-from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
+from app.services.asc.errors import (
+    ASCAPIError,
+    ASCNetworkError,
+    ASCRateLimitError,
+    ASCRequestInvalidError,
+    asc_error_detail,
+)
 
 if TYPE_CHECKING:
     from app.services.asc.client import ASCClient
 
 logger = logging.getLogger(__name__)
+
+UPDATE_UNCONFIRMED_DETAIL = (
+    "App Store Connect returned an unreadable answer, so this change is not confirmed."
+)
+_PATCH_CONCURRENCY = 4
 
 ALPHA3_TO_ALPHA2: dict[str, str] = {v: k for k, v in ALPHA2_TO_ALPHA3.items()}
 
@@ -47,6 +59,12 @@ def _decode_territory_availability_id(encoded: str) -> tuple[str, str] | None:
         return None
 
 
+@dataclass(frozen=True)
+class AvailabilityUpdate:
+    snapshot: dict  # as returned by get_app_availability
+    failures: dict[str, str]  # alpha-2 -> user-facing reason
+
+
 class ASCAvailabilityService:
     def __init__(self, client: "ASCClient") -> None:
         self.client = client
@@ -59,56 +77,40 @@ class ASCAvailabilityService:
                                       "available": bool,
                                       "preorder_enabled": bool}, ...]}``
         """
-        http = await self.client._get_client()
-
         # 1. Parent: gives availableInNewTerritories + the snapshot id.
-        await self.client._throttle()
-        parent_url = (
-            f"{self.client.BASE_URL}/apps/{asc_app_id}/appAvailabilityV2"
-        )
-        raw = await http.get(parent_url)
-        if raw.status_code >= 400:
-            body = raw.json() if raw.content else {"errors": []}
-            raise ASCAPIError(raw.status_code, body)
-        parent = raw.json().get("data", {})
+        response = await self.client._get(f"/apps/{asc_app_id}/appAvailabilityV2")
+        parent = response.get("data", {})
         availability_id = parent.get("id", "")
         attrs = parent.get("attributes", {}) or {}
         available_in_new = bool(attrs.get("availableInNewTerritories", True))
 
         # 2. Paginate the related territoryAvailabilities.
         base_v2 = self.client.BASE_URL.replace("/v1", "/v2")
-        url: str | None = (
-            f"{base_v2}/appAvailabilities/{availability_id}"
-            "/territoryAvailabilities"
-            "?fields[territoryAvailabilities]=available,preOrderEnabled,territory"
-            "&limit=200"
+        items = await self.client._get_all_pages(
+            f"{base_v2}/appAvailabilities/{availability_id}/territoryAvailabilities",
+            params={
+                "fields[territoryAvailabilities]": "available,preOrderEnabled,territory",
+                "limit": 200,
+            },
         )
         territories: list[dict] = []
-        while url:
-            await self.client._throttle()
-            page_raw = await http.get(url)
-            if page_raw.status_code >= 400:
-                err = page_raw.json() if page_raw.content else {"errors": []}
-                raise ASCAPIError(page_raw.status_code, err)
-            page = page_raw.json()
-            for item in page.get("data", []):
-                if item.get("type") != "territoryAvailabilities":
-                    continue
-                decoded = _decode_territory_availability_id(item.get("id", ""))
-                if decoded is None:
-                    continue
-                _, alpha3 = decoded
-                alpha2 = ALPHA3_TO_ALPHA2.get(alpha3)
-                if not alpha2:
-                    logger.debug("Unmapped alpha-3 in availability: %s", alpha3)
-                    continue
-                t_attrs = item.get("attributes", {}) or {}
-                territories.append({
-                    "territory_code": alpha2,
-                    "available": bool(t_attrs.get("available", False)),
-                    "preorder_enabled": bool(t_attrs.get("preOrderEnabled", False)),
-                })
-            url = page.get("links", {}).get("next")
+        for item in items:
+            if item.get("type") != "territoryAvailabilities":
+                continue
+            decoded = _decode_territory_availability_id(item.get("id", ""))
+            if decoded is None:
+                continue
+            _, alpha3 = decoded
+            alpha2 = ALPHA3_TO_ALPHA2.get(alpha3)
+            if not alpha2:
+                logger.debug("Unmapped alpha-3 in availability: %s", alpha3)
+                continue
+            t_attrs = item.get("attributes", {}) or {}
+            territories.append({
+                "territory_code": alpha2,
+                "available": bool(t_attrs.get("available", False)),
+                "preorder_enabled": bool(t_attrs.get("preOrderEnabled", False)),
+            })
 
         return {
             "available_in_new_territories": available_in_new,
@@ -120,12 +122,13 @@ class ASCAvailabilityService:
         asc_app_id: str,
         available_alpha2_codes: list[str],
         available_in_new_territories: bool,  # noqa: ARG002 — see docstring
-    ) -> int:
+    ) -> AvailabilityUpdate:
         """Bring the app's per-territory availability to the desired state.
 
         Diffs the requested set against Apple's current snapshot and
         PATCHes only the territories that actually need to flip.
-        Returns the number of territories patched.
+        A territory that fails does not stop the others; its reason is in
+        ``failures``. Raises only when every territory failed.
 
         The ``availableInNewTerritories`` flag lives on the parent
         ``appAvailabilities`` resource which Apple marks read-only after
@@ -158,28 +161,35 @@ class ASCAvailabilityService:
         # 2. Compute the diff. Skip territories Apple doesn't track for
         #    this app (those that didn't appear in the GET response) — we
         #    can't toggle availability on a territory that has no row.
-        to_patch: list[tuple[str, bool]] = []  # (alpha3, target_available)
+        to_patch: dict[str, bool] = {}  # alpha2 -> target_available
         for alpha2, _ in current_state.items():
             target = alpha2 in desired_available_alpha2
             if current_state[alpha2] != target:
-                to_patch.append((ALPHA2_TO_ALPHA3[alpha2], target))
+                to_patch[alpha2] = target
 
         if not to_patch:
             logger.info(
                 "App availability for %s already matches desired state",
                 asc_app_id,
             )
-            return 0
+            return AvailabilityUpdate(snapshot=current, failures={})
 
         # 3. PATCH each diff with a small concurrency semaphore.
-        http = await self.client._get_client()
-        sem = asyncio.Semaphore(4)
-        first_error: ASCAPIError | None = None
+        sem = asyncio.Semaphore(_PATCH_CONCURRENCY)
+        errors: dict[str, ASCAPIError] = {}
+        outage: ASCAPIError | None = None
 
-        async def _patch_one(alpha3: str, target: bool) -> None:
-            nonlocal first_error
+        async def _patch_one(alpha2: str, target: bool) -> None:
+            nonlocal outage
             async with sem:
-                ta_id = _encode_territory_availability_id(asc_app_id, alpha3)
+                # The client has already retried for half a minute; repeating
+                # that for each remaining territory would hang the request.
+                if outage is not None:
+                    errors[alpha2] = outage
+                    return
+                ta_id = _encode_territory_availability_id(
+                    asc_app_id, ALPHA2_TO_ALPHA3[alpha2],
+                )
                 body = {
                     "data": {
                         "type": "territoryAvailabilities",
@@ -187,25 +197,48 @@ class ASCAvailabilityService:
                         "attributes": {"available": target},
                     }
                 }
-                await self.client._throttle()
-                raw = await http.patch(
-                    f"{self.client.BASE_URL}/territoryAvailabilities/{ta_id}",
-                    json=body,
-                )
-                if raw.status_code >= 400 and first_error is None:
-                    err_body = raw.json() if raw.content else {"errors": []}
-                    first_error = ASCAPIError(raw.status_code, err_body)
+                try:
+                    await self.client._patch(
+                        f"/territoryAvailabilities/{ta_id}", json=body,
+                    )
+                except (ASCNetworkError, ASCRateLimitError) as exc:
+                    errors[alpha2] = outage = exc
+                except ASCAPIError as exc:
+                    errors[alpha2] = exc
+                except ValueError:
+                    errors[alpha2] = ASCAPIError(
+                        502, {"errors": [{"detail": UPDATE_UNCONFIRMED_DETAIL}]},
+                    )
 
-        await asyncio.gather(
-            *[_patch_one(a, t) for a, t in to_patch],
-            return_exceptions=False,
-        )
+        await asyncio.gather(*[_patch_one(a, t) for a, t in to_patch.items()])
 
-        if first_error is not None:
-            raise first_error
+        if len(errors) == len(to_patch):
+            raise next(iter(errors.values()))
 
         logger.info(
-            "App availability patched: app=%s flipped=%d",
-            asc_app_id, len(to_patch),
+            "App availability patched: app=%s flipped=%d failed=%s",
+            asc_app_id, len(to_patch) - len(errors), sorted(errors),
         )
-        return len(to_patch)
+        return AvailabilityUpdate(
+            snapshot=await self._read_back(asc_app_id, current, to_patch.keys() - errors),
+            failures={code: asc_error_detail(errors[code]) for code in sorted(errors)},
+        )
+
+    async def _read_back(
+        self, asc_app_id: str, before: dict, flipped: set[str],
+    ) -> dict:
+        """Apple's state after the update, or the expected one if it cannot be read.
+
+        Raising here would hide which territories were changed.
+        """
+        try:
+            return await self.get_app_availability(asc_app_id)
+        except (ASCAPIError, ValueError) as exc:
+            logger.warning(
+                "Availability read-back failed: app=%s error=%s",
+                asc_app_id, type(exc).__name__,
+            )
+        return before | {"territories": [
+            t | {"available": t["available"] != (t["territory_code"] in flipped)}
+            for t in before["territories"]
+        ]}

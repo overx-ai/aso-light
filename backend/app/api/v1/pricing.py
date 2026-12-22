@@ -2566,7 +2566,10 @@ async def get_iap_review_screenshot(
 
     async with await _get_asc_client_for_app(app, session) as client:
         pricing_service = ASCPricingService(client)
-        data = await pricing_service.get_iap_review_screenshot(iap.asc_iap_id)
+        try:
+            data = await pricing_service.get_iap_review_screenshot(iap.asc_iap_id)
+        except ASCAPIError as exc:
+            raise asc_http_exception(exc) from exc
     return _parse_screenshot(data)
 
 

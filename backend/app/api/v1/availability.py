@@ -17,6 +17,7 @@ from app.schemas.availability import (
     AppAvailabilityResponse,
     AppAvailabilityUpdateRequest,
     TerritoryAvailability,
+    TerritoryAvailabilityFailure,
 )
 from app.services.asc.availability import ASCAvailabilityService
 from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
@@ -35,6 +36,7 @@ async def _territory_name_map(session: AsyncSession) -> dict[str, str]:
 def _build_response(
     raw: dict,
     territory_names: dict[str, str],
+    failures: dict[str, str] | None = None,
 ) -> AppAvailabilityResponse:
     seen = {t["territory_code"]: t for t in raw["territories"]}
     rows: list[TerritoryAvailability] = []
@@ -53,6 +55,14 @@ def _build_response(
     return AppAvailabilityResponse(
         available_in_new_territories=bool(raw["available_in_new_territories"]),
         territories=rows,
+        failed_territories=[
+            TerritoryAvailabilityFailure(
+                territory_code=code,
+                territory_name=territory_names.get(code, code),
+                reason=reason,
+            )
+            for code, reason in (failures or {}).items()
+        ],
     )
 
 
@@ -130,12 +140,11 @@ async def update_availability(
     async with await _get_asc_client_for_app(app, session) as client:
         service = ASCAvailabilityService(client)
         try:
-            await service.set_app_availability(
+            update = await service.set_app_availability(
                 app.asc_app_id,
                 available_codes,
                 body.available_in_new_territories,
             )
-            raw = await service.get_app_availability(app.asc_app_id)
         except ASCAPIError as exc:
             logger.warning(
                 "ASC rejected availability update for app_id=%s: %s",
@@ -151,4 +160,4 @@ async def update_availability(
                 detail=str(exc),
             )
 
-    return _build_response(raw, territory_names)
+    return _build_response(update.snapshot, territory_names, update.failures)

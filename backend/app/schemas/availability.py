@@ -21,6 +21,12 @@ class TerritoryAvailability(BaseModel):
     preorder_enabled: bool = False
 
 
+class TerritoryAvailabilityFailure(BaseModel):
+    territory_code: str  # alpha-2
+    territory_name: str
+    reason: str
+
+
 class ComplianceDeclaration(BaseModel):
     name: str
     required_if_yes: str
@@ -66,6 +72,8 @@ CHINA_COMPLIANCE_NOTICE = ChinaComplianceNotice(
 class AppAvailabilityResponse(BaseModel):
     available_in_new_territories: bool
     territories: list[TerritoryAvailability]
+    # Territories an update could not change; always empty on a read.
+    failed_territories: list[TerritoryAvailabilityFailure] = []
 
     @computed_field
     @property

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { localizationSaveToast, priceApplyToast } from "@/lib/resultToasts";
+import {
+  availabilityUpdateToast,
+  localizationSaveToast,
+  priceApplyToast,
+} from "@/lib/resultToasts";
 import type { BulkLocalizationResponse, PriceApplyResponse } from "@/types";
 
 const saved: BulkLocalizationResponse = {
@@ -59,5 +63,20 @@ describe("priceApplyToast", () => {
     expect(priceApplyToast({ ...applied, intro_offer_synced: true }).color).toBe(
       "green",
     );
+  });
+});
+
+describe("availabilityUpdateToast", () => {
+  it("warns and names each territory Apple did not change", () => {
+    const toast = availabilityUpdateToast({
+      available_in_new_territories: true,
+      territories: [],
+      failed_territories: [
+        { territory_code: "DE", territory_name: "Germany", reason: "Locked" },
+      ],
+      china_compliance: null,
+    });
+    expect(toast.color).toBe("yellow");
+    expect(toast.message).toContain("1 not changed: Germany: Locked");
   });
 });

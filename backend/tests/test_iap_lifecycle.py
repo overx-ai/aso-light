@@ -29,7 +29,7 @@ from app.services.asc.errors import (
     IAPScheduleUnsyncedError,
 )
 from app.schemas.pricing import IAPCreate, IAPUpdate
-from app.services.asc.pricing import ASCPricingService, _raise_for_asc_error
+from app.services.asc.pricing import ASCPricingService
 
 
 def _not_found_body(iap_id: str) -> dict:
@@ -52,7 +52,7 @@ def _not_found_body(iap_id: str) -> dict:
 
 
 class _RecordingHTTP:
-    """Stub of the raw httpx client used by the v2-only IAP methods."""
+    """Answers and records the absolute-URL v2 calls."""
 
     def __init__(self, default_status: int = 200):
         self.default_status = default_status
@@ -94,8 +94,8 @@ class _RecordingHTTP:
 
 
 class _RecordingClient:
-    """Stub ASCClient: ``http.calls`` are raw v2 calls, ``v1_calls`` go
-    through the client's own v1 helpers."""
+    """Stub ASCClient: ``http.calls`` are absolute v2 URLs, ``v1_calls``
+    are paths relative to ``BASE_URL``."""
 
     BASE_URL = "https://api.appstoreconnect.apple.com/v1"
 
@@ -103,14 +103,26 @@ class _RecordingClient:
         self.http = _RecordingHTTP()
         self.v1_calls: list[tuple[str, str, dict | None]] = []
 
-    async def _get_client(self):
-        return self.http
+    @staticmethod
+    def _body(resp: _RecordingHTTP._Resp) -> dict:
+        if resp.status_code >= 400:
+            raise ASCAPIError(resp.status_code, resp.json())
+        return resp.json()
 
-    async def _throttle(self) -> None:
-        return None
+    async def _get(self, url: str) -> dict:
+        return self._body(await self.http.get(url))
+
+    async def _post(self, url: str, json: dict | None = None) -> dict:
+        return self._body(await self.http.post(url, json=json))
+
+    async def _patch(self, url: str, json: dict | None = None) -> dict:
+        return self._body(await self.http.patch(url, json=json))
 
     async def _delete(self, path: str) -> None:
-        self.v1_calls.append(("DELETE", path, None))
+        if path.startswith("https://"):
+            self._body(await self.http.delete(path))
+        else:
+            self.v1_calls.append(("DELETE", path, None))
 
 
 # ---------------------------------------------------------------------------
@@ -329,22 +341,6 @@ def test_local_guards_are_not_valueerror_subclasses():
     """
     assert not issubclass(IAPScheduleUnsyncedError, ValueError)
     assert not issubclass(ASCRequestInvalidError, ValueError)
-
-
-async def test_a_non_json_error_body_still_becomes_an_asc_error():
-    """A gateway's HTML 502 must not crash past every ``except ASCAPIError``."""
-    class _HTMLResp:
-        status_code = 502
-        content = b"<html>Bad Gateway</html>"
-
-        def json(self):
-            raise ValueError("Expecting value: line 1 column 1 (char 0)")
-
-    with pytest.raises(ASCAPIError) as err:
-        _raise_for_asc_error(_HTMLResp())  # type: ignore[arg-type]
-    assert err.value.status_code == 502
-    # No Python decode text leaks into the message users are shown.
-    assert err.value.message == "ASC API error 502"
 
 
 # ---------------------------------------------------------------------------
