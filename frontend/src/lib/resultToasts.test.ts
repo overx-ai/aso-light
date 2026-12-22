@@ -95,6 +95,16 @@ describe("freeTrialToast", () => {
     expect(toast.message).toContain("FR (refused)");
     expect(toast.message).not.toContain("Nothing changed");
   });
+
+  it("does not claim that nothing changed when an outcome is unconfirmed", () => {
+    const toast = freeTrialToast({
+      ...trialOnly,
+      intro_offer_failed: 1,
+      intro_offer_error: "Not confirmed, check in App Store Connect: FR (x).",
+    });
+    expect(toast.color).toBe("yellow");
+    expect(toast.message).not.toContain("Nothing changed");
+  });
 });
 
 describe("availabilityUpdateToast", () => {

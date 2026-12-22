@@ -64,7 +64,7 @@ class _FakeApple:
 
     async def _get(self, path: str, params: dict | None = None) -> dict:
         if path != PRICES_URL:
-            # An offer in a territory the cache does not know: apply deletes it as an orphan.
+            # An offer where Apple has no price: apply deletes it as an orphan.
             return {"data": [{
                 "id": "offer-fr",
                 "attributes": {"offerMode": "FREE_TRIAL", "duration": "ONE_WEEK", "numberOfPeriods": 1},

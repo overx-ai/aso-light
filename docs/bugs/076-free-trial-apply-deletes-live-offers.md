@@ -1,7 +1,7 @@
 ---
 id: 076
 title: "Applying a free trial deletes live offers in territories that are not synced"
-status: open
+status: fixed
 priority: p0
 created: 2026-12-22
 updated: 2026-12-22
@@ -13,7 +13,7 @@ release:
 
 # BUG 076 - Applying a free trial deletes live offers in territories that are not synced
 
-> **TL;DR** — The free trial that goes with a subscription price apply treats every live offer outside the locally stored territories as an orphan and deletes it at Apple. On an unsynced subscription, "Apply to all territories" deletes every offer, creates none, and shows no message. Until fixed: sync prices first.
+> **TL;DR** — Applying a free trial deleted live offers in every territory whose price was not synced here, without a message. It now uses only what Apple reports, deletes nothing when that answer is missing or incomplete, and always shows a result. Nothing to do.
 
 ## Symptom
 
@@ -38,12 +38,19 @@ The offer diff builds its targets from local `SubscriptionPrice` rows plus the t
   Apple's price territories and offers after the price writes; local rows are not used.
 - A failed or incomplete read changes nothing and is reported.
 - An offer is an orphan only when Apple has no price there, now or scheduled. No prices at all, or an answer without
-  the prices just applied, removes nothing.
-- A changed offer is deleted and created again per territory. After a create that fails, that territory is named with
-  the reason and no further offer is replaced. The old offer is not restored: a paid one needs a price point, and a
+  every territory this apply sent a price to, removes nothing.
+- A changed offer is deleted and created again per territory. After a create that fails, or a delete or create
+  whose outcome is unknown (network failure, 5xx, unreadable answer), that territory is named with the reason and no
+  further offer is replaced. At most two territories can be affected per apply. The old offer is not restored: a paid one needs a price point, and a
   create that timed out may have worked.
+- `_all_pages` in `services/asc/pricing.py` raises on a page without `data`. It counted as an empty page, so a cut-off
+  price list could have made a priced territory look like an orphan. Price sync and price ladders use it too.
+- Every confirmed delete logs the offer id.
 - Offers it does not understand are left alone and named.
 - The modal shows a result in every case, with the backend's message on an error.
+
+Known limit: with `items: []` there is no price to compare the answer with. If Apple's list lags behind a price set
+moments earlier, an offer there could still count as an orphan.
 
 The rules are in [doc 005](../005-subscription-management.md#free-trial-in-every-priced-territory).
 

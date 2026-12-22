@@ -22,7 +22,7 @@ from app.schemas.pricing import (
     IntroOfferDuration,
     IntroOfferMode,
 )
-from app.services.asc.availability import ALPHA3_TO_ALPHA2
+from app.services.asc.availability import ALPHA3_TO_ALPHA2, UPDATE_UNCONFIRMED_DETAIL
 from app.services.asc.clone import _decode_offer_id
 from app.services.asc.errors import ASCAPIError, asc_error_detail
 from app.services.asc.pricing import APPLE_PRICING_TZ, ASCPricingService
@@ -42,6 +42,9 @@ OFFER_TERRITORY_MISSING_DETAIL = (
     "App Store Connect returned an introductory offer without its territory. "
     "No offer was changed."
 )
+READ_UNREADABLE_DETAIL = (
+    "App Store Connect returned an unreadable answer. No offer was changed."
+)
 NO_PRICES_DETAIL = (
     "App Store Connect reports no prices for this subscription. "
     "Existing offers without a price were not removed."
@@ -50,6 +53,13 @@ NO_PRICE_IN_EFFECT_DETAIL = (
     "No territory has a price in effect today, so no free trial was applied."
 )
 LOST_DETAIL = "Left without a free trial: {territories} ({reason})."
+MAYBE_LOST_DETAIL = (
+    "May be left without an offer, check in App Store Connect: "
+    "{territories} ({reason})."
+)
+UNCONFIRMED_DETAIL = (
+    "Not confirmed, check in App Store Connect: {territories} ({reason})."
+)
 NOT_TRIED_DETAIL = "Kept the old offer after that failure: {territories}."
 NOT_CREATED_DETAIL = "Free trial not created: {territories} ({reason})."
 NOT_DELETED_DETAIL = "Existing offer could not be removed: {territories} ({reason})."
@@ -84,19 +94,22 @@ async def apply_free_trial(
     pricing: ASCPricingService,
     subscription: Subscription,
     wanted: IntroOfferApplyConfig,
+    requested: Collection[str],
     applied: Collection[str],
 ) -> FreeTrialResult:
     """Give every priced territory the wanted trial; call after the price writes.
 
-    ``applied`` holds the alpha-2 codes whose price Apple just accepted.
+    Alpha-2 codes: ``requested`` were sent a price in this apply, ``applied``
+    are those Apple accepted.
     """
     asc_id = subscription.asc_subscription_id
     try:
         price_starts = await pricing.get_subscription_price_territories(asc_id)
         listed = await pricing.list_subscription_introductory_offers(asc_id)
-    except ASCAPIError as exc:
-        _log_failure("read prices and offers", subscription, None, exc)
-        return FreeTrialResult(intro_offer_error=asc_error_detail(exc))
+    except (ASCAPIError, ValueError) as exc:
+        error = _as_api_error(exc, READ_UNREADABLE_DETAIL)
+        _log_failure("read prices and offers", subscription, None, error)
+        return FreeTrialResult(intro_offer_error=asc_error_detail(error))
     if None in price_starts:
         return FreeTrialResult(
             intro_offer_error=SUBSCRIPTION_PRICE_TERRITORY_MISSING_DETAIL,
@@ -117,7 +130,14 @@ async def apply_free_trial(
     targets = just_applied | {
         code for code, start in price_starts.items() if start <= today
     }
-    plan = _plan(offers, targets, just_applied, set(price_starts), wanted, today)
+    # A price whose answer was lost may exist, and an answer without the prices
+    # just accepted is out of date: neither can prove a territory has none.
+    can_prove_unpriced = bool(price_starts) and all(
+        ALPHA2_TO_ALPHA3[code] in price_starts for code in requested
+    )
+    plan = _plan(
+        offers, targets, set(price_starts), can_prove_unpriced, wanted, today,
+    )
 
     notes: list[str] = []
     if not price_starts and (offers or not targets):
@@ -130,30 +150,28 @@ async def apply_free_trial(
 def _plan(
     offers: dict[str, list[dict[str, Any]]],
     targets: set[str],
-    just_applied: set[str],
     priced_at_apple: set[str],
+    can_prove_unpriced: bool,
     wanted: IntroOfferApplyConfig,
     today: str,
 ) -> _Plan:
     plan = _Plan()
-    # An answer without the prices just accepted is out of date, and cannot
-    # prove that some other territory has none.
-    can_prove_unpriced = bool(priced_at_apple) and just_applied <= priced_at_apple
     for territory in sorted(targets | offers.keys()):
         found = offers.get(territory, [])
-        only = found[0] if len(found) == 1 else None
+        sole_offer = found[0] if len(found) == 1 else None
+        standard = [offer for offer in found if _is_on_standard_plan(offer)]
         priced = territory in targets or territory in priced_at_apple
-        deletable = only is not None and _is_understood(only, today)
+        deletable = sole_offer is not None and _is_understood(sole_offer, today)
         if territory not in ALPHA3_TO_ALPHA2:
             plan.untouched.append(territory)
-        elif priced and only and _is_wanted(only, wanted, today):
+        elif priced and len(standard) == 1 and _is_wanted(standard[0], wanted, today):
             plan.kept += 1
         elif territory in targets and not found:
             plan.create.append(territory)
         elif territory in targets and deletable:
-            plan.replace[territory] = only["id"]
+            plan.replace[territory] = sole_offer["id"]
         elif not priced and deletable and can_prove_unpriced:
-            plan.orphans[territory] = only["id"]
+            plan.orphans[territory] = sole_offer["id"]
         else:
             plan.untouched.append(territory)
     return plan
@@ -173,7 +191,24 @@ async def _execute(
     def report(template: str, territory: str, reason: str = "") -> None:
         problems[template, reason.rstrip(".")].append(_name(territory))
 
-    async def create(territory: str, failure: str = NOT_CREATED_DETAIL) -> bool:
+    def fail(
+        action: str, territory: str, exc: ASCAPIError | ValueError,
+        refused: str, unconfirmed: str,
+    ) -> None:
+        error = _as_api_error(exc, UPDATE_UNCONFIRMED_DETAIL)
+        _log_failure(action, subscription, territory, error)
+        result.intro_offer_failed += 1
+        # After a timeout, a 5xx or an unreadable answer the write may be live.
+        template = unconfirmed if error.status_code >= 500 else refused
+        report(template, territory, asc_error_detail(error))
+        if template in (LOST_DETAIL, MAYBE_LOST_DETAIL):
+            result.intro_offer_lost_territories.append(_name(territory))
+
+    async def create(
+        territory: str,
+        refused: str = NOT_CREATED_DETAIL,
+        unconfirmed: str = UNCONFIRMED_DETAIL,
+    ) -> None:
         try:
             await pricing.create_subscription_introductory_offer(
                 subscription_id=subscription.asc_subscription_id,
@@ -182,22 +217,23 @@ async def _execute(
                 number_of_periods=wanted.number_of_periods,
                 territory_id=territory,
             )
-        except ASCAPIError as exc:
-            _log_failure("create", subscription, territory, exc)
-            result.intro_offer_failed += 1
-            report(failure, territory, asc_error_detail(exc))
-            return False
+        except (ASCAPIError, ValueError) as exc:
+            fail("create", territory, exc, refused, unconfirmed)
+            return
         result.intro_offer_applied += 1
-        return True
 
-    async def delete(territory: str, offer_id: str) -> bool:
+    async def delete(
+        territory: str, offer_id: str, unconfirmed: str = UNCONFIRMED_DETAIL,
+    ) -> bool:
         try:
             await pricing.delete_subscription_introductory_offer(offer_id)
-        except ASCAPIError as exc:
-            _log_failure("delete", subscription, territory, exc)
-            result.intro_offer_failed += 1
-            report(NOT_DELETED_DETAIL, territory, asc_error_detail(exc))
+        except (ASCAPIError, ValueError) as exc:
+            fail("delete", territory, exc, NOT_DELETED_DETAIL, unconfirmed)
             return False
+        logger.info(
+            "Free trial: deleted offer %s of subscription %s, territory %s",
+            offer_id, subscription.id, territory,
+        )
         return True
 
     async def create_new(territory: str) -> None:
@@ -210,10 +246,9 @@ async def _execute(
             # territory has lost its old one.
             if result.intro_offer_lost_territories:
                 report(NOT_TRIED_DETAIL, territory)
-            elif await delete(territory, offer_id) and not await create(
-                territory, LOST_DETAIL,
-            ):
-                result.intro_offer_lost_territories.append(_name(territory))
+                return
+            if await delete(territory, offer_id, MAYBE_LOST_DETAIL):
+                await create(territory, LOST_DETAIL, MAYBE_LOST_DETAIL)
 
     async def remove(territory: str, offer_id: str) -> None:
         async with slots:
@@ -263,9 +298,13 @@ def _territory_in_id(offer: dict[str, Any]) -> str | None:
     return ALPHA2_TO_ALPHA3.get(decoded.get("i")) if isinstance(decoded, dict) else None
 
 
-def _is_live_on_standard_plan(offer: dict[str, Any], today: str) -> bool:
+def _is_on_standard_plan(offer: dict[str, Any]) -> bool:
     plan_type = (offer.get("attributes") or {}).get("targetSubscriptionPlanType")
-    return _day(offer, "startDate") <= today and plan_type in STANDARD_PLAN_TYPES
+    return plan_type in STANDARD_PLAN_TYPES
+
+
+def _is_live_on_standard_plan(offer: dict[str, Any], today: str) -> bool:
+    return _day(offer, "startDate") <= today and _is_on_standard_plan(offer)
 
 
 def _is_wanted(
@@ -288,6 +327,13 @@ def _is_understood(offer: dict[str, Any], today: str) -> bool:
         and attributes.get("duration") in get_args(IntroOfferDuration)
         and isinstance(attributes.get("numberOfPeriods"), int)
     )
+
+
+def _as_api_error(exc: ASCAPIError | ValueError, unreadable: str) -> ASCAPIError:
+    """The client lets a 2xx body that is not JSON escape as a ``ValueError``."""
+    if isinstance(exc, ASCAPIError):
+        return exc
+    return ASCAPIError(502, {"errors": [{"detail": unreadable}]})
 
 
 def _log_failure(

@@ -10,7 +10,11 @@ import pytest
 
 from app.api.v1 import pricing as pricing_routes
 from app.mcp.tools import pricing as mcp_pricing
-from app.services.asc.errors import ASC_KEY_REJECTED_DETAIL, ASCAPIError
+from app.services.asc.errors import (
+    ASC_KEY_REJECTED_DETAIL,
+    ASCAPIError,
+    ASCNetworkError,
+)
 from app.services.asc.price_point_cache import PricePointCache
 from tests._async_harness import run_async
 from tests.test_subscription_apply_unsynced import (
@@ -25,6 +29,10 @@ NEXT_OFFERS_URL = "https://apple.test/offers?cursor=2"
 FAR_FUTURE = "2999-01-01"
 LONG_PAST = "2001-01-01"
 REFUSED = "Apple refused this offer"
+# The client lets a 2xx body that is not JSON through as a JSONDecodeError.
+UNREADABLE = jsonlib.JSONDecodeError("Expecting value", "<html>", 0)
+UNCONFIRMED = [ASCNetworkError(TimeoutError()), ASCAPIError(500, {}), UNREADABLE]
+UNCONFIRMED_IDS = ["timeout", "server-error", "unreadable"]
 
 
 def _offer(offer_id: str, territory: str | None, **attributes) -> dict:
@@ -44,6 +52,10 @@ class _FakeApple:
         self.offers: list[dict] = []
         self.second_page: list[dict] = []
         self.failing_reads: set[str] = set()
+        self.read_error: Exception = ASCAPIError(401, {"errors": [{"detail": "bad token"}]})
+        self.price_error: Exception | None = None
+        self.create_error: Exception | None = None
+        self.delete_error: Exception | None = None
         self.refuses_create = False
         self.refuses_delete = False
         self.calls: list[tuple[str, str]] = []
@@ -59,7 +71,7 @@ class _FakeApple:
 
     async def _get(self, path: str, params: dict | None = None) -> dict:
         if path in self.failing_reads:
-            raise ASCAPIError(401, {"errors": [{"detail": "bad token"}]})
+            raise self.read_error
         if path == PRICES_URL:
             page = _price_page(list(self.priced))
             for row, start in zip(page["data"], self.priced.values(), strict=True):
@@ -72,10 +84,14 @@ class _FakeApple:
 
     async def _post(self, path: str, json: dict | None = None) -> dict:
         if path != OFFERS_URL:
+            if self.price_error:
+                raise self.price_error
             return {}
         await asyncio.sleep(0)
         territory = json["data"]["relationships"]["territory"]["data"]["id"]
         self.calls.append(("create", territory))
+        if self.create_error:
+            raise self.create_error
         if self.refuses_create:
             raise ASCAPIError(409, {"errors": [{"detail": REFUSED}]})
         self.offers.append(_offer(f"new-{territory}", territory, **json["data"]["attributes"]))
@@ -85,6 +101,8 @@ class _FakeApple:
         await asyncio.sleep(0)
         offer_id = path.rsplit("/", 1)[-1]
         self.calls.append(("delete", offer_id))
+        if self.delete_error:
+            raise self.delete_error
         if self.refuses_delete:
             raise ASCAPIError(409, {"errors": [{"detail": REFUSED}]})
         self.offers = [o for o in self.offers if o["id"] != offer_id]
@@ -150,6 +168,43 @@ def test_a_failed_read_changes_no_offer(apple, apply, path):
     assert not result.intro_offer_synced
 
 
+@pytest.mark.parametrize("path", [PRICES_URL, f"{PRICES_URL.rsplit('/', 1)[0]}/introductoryOffers"])
+def test_an_unreadable_read_changes_no_offer(apple, apply, path):
+    apple.price("USA")
+    apple.offers = [_offer("us", "USA"), _offer("fr", "FRA")]
+    apple.failing_reads, apple.read_error = {path}, UNREADABLE
+    result = apply()
+    assert apple.calls == []
+    assert "unreadable answer. No offer was changed" in result.intro_offer_error
+
+
+def test_a_page_without_data_is_not_a_complete_list(monkeypatch, apple, apply):
+    apple.offers = [_offer("us", "USA"), _offer("fr", "FRA")]
+    read = apple._get
+
+    async def _get(path, params=None):
+        if path == "https://apple.test/prices?cursor=2":
+            return {}
+        if path == PRICES_URL:
+            return _price_page(["USA"]) | {"links": {"next": "https://apple.test/prices?cursor=2"}}
+        return await read(path, params)
+
+    monkeypatch.setattr(apple, "_get", _get)
+    result = apply()
+    assert apple.calls == []
+    assert "incomplete list" in result.intro_offer_error
+
+
+def test_a_price_write_without_an_answer_proves_no_orphan(apple, apply):
+    apple.price("USA")
+    apple.offers = [_offer("us", "USA"), _offer("fr", "FRA")]
+    apple.price_error = ASCNetworkError(TimeoutError())
+    result = apply("FR")
+    assert (result.applied, result.failed) == (0, 1)
+    assert apple.calls == []
+    assert "FR" in result.intro_offer_error
+
+
 def test_an_offer_where_apple_has_no_price_is_removed(apple, apply):
     apple.price("USA")
     apple.offers = [_offer("us", "USA"), _offer("fr", "FRA")]
@@ -200,6 +255,31 @@ def test_a_refused_replacement_is_named_and_stops_further_deletes(apple, apply):
     assert result.intro_offer_failed == len(lost)
 
 
+@pytest.mark.parametrize("write", ["create_error", "delete_error"])
+@pytest.mark.parametrize("error", UNCONFIRMED, ids=UNCONFIRMED_IDS)
+def test_an_unconfirmed_replacement_is_named_and_stops_further_deletes(apple, apply, write, error):
+    apple.price("USA", "FRA", "DEU", "JPN", "ITA")
+    apple.offers = [_offer(code, code) for code in apple.priced]
+    setattr(apple, write, error)
+    result = apply(duration="ONE_MONTH")
+    lost = result.intro_offer_lost_territories
+    assert 1 <= len(lost) <= 2
+    assert len(apple.deleted()) == result.intro_offer_failed == len(lost)
+    assert "May be left without an offer" in result.intro_offer_error
+    assert "Left without" not in result.intro_offer_error
+    assert all(code in result.intro_offer_error for code in lost)
+    assert not result.intro_offer_synced
+
+
+def test_an_unconfirmed_new_trial_does_not_stop_the_others(apple, apply):
+    apple.price("USA", "FRA", "DEU")
+    apple.create_error = UNREADABLE
+    result = apply()
+    assert len(apple.calls) == result.intro_offer_failed == 3
+    assert "Not confirmed" in result.intro_offer_error
+    assert result.intro_offer_lost_territories == []
+
+
 def test_a_failed_delete_creates_nothing_and_is_counted(apple, apply):
     apple.price("USA")
     apple.offers = [_offer("us", "USA"), _offer("fr", "FRA")]
@@ -231,6 +311,14 @@ def test_an_offer_it_does_not_understand_is_left_alone_and_named(apple, apply, o
     assert apple.deleted() == []
     assert ("create", "USA") in apple.calls
     assert ("ZZZ" if offers[0] == _offer("a", "ZZZ") else "FR") in result.intro_offer_error
+
+
+def test_the_wanted_trial_beside_a_monthly_plan_offer_is_kept(apple, apply):
+    apple.price("FRA")
+    apple.offers = [_offer("a", "FRA"), _offer("b", "FRA", targetSubscriptionPlanType="MONTHLY")]
+    result = apply()
+    assert apple.calls == []
+    assert (result.intro_offer_kept, result.intro_offer_error) == (1, None)
 
 
 def test_an_offer_where_the_price_starts_later_is_left_alone(apple, apply):

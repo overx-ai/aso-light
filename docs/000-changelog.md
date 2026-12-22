@@ -12,6 +12,12 @@ updated: 2026-12-22
 
 ## [Unreleased]
 
+### Fixed — applying a free trial never deletes offers Apple still prices (2026-12-22)
+- Offers in territories whose price was not synced here were deleted at Apple, with no message ([bug 076](bugs/076-free-trial-apply-deletes-live-offers.md), [docs/005](005-subscription-management.md)). The apply now reads prices and offers from Apple, and changes nothing when an answer is missing or incomplete.
+- A changed offer is replaced one territory at a time, and the rest stop after the first loss. The new response fields `intro_offer_applied`, `intro_offer_kept`, `intro_offer_removed` and `intro_offer_lost_territories` say what happened.
+- The Introductory offers window always shows a result.
+- An incomplete list page from Apple is an error for price sync and price tiers too, instead of a shorter list.
+
 ### Fixed — a subscription price change never skips the safety check for unsynced prices (2026-12-22)
 - With no stored price for a territory, the apply behaved as if Apple had none: no ±50% check, and existing subscribers were not kept on their price even when asked ([bug 049](bugs/049-subscription-apply-unchecked-when-prices-never-synced.md), [docs/001](001-pricing-system.md)). It now asks Apple once and refuses the whole apply (409 / `ToolError`), naming the territories to sync.
 - After the first prices of a new, cloned or swapped subscription, sync once before changing them again.

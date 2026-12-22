@@ -96,15 +96,16 @@ only what Apple reports, never the local price rows, so no sync is needed.
 | Territory at Apple | What happens |
 |--------------------|--------------|
 | price in effect, or just applied; no offer | trial created |
-| price in effect; the wanted trial | kept |
+| price in effect; the wanted trial, also beside a monthly-plan offer | kept |
 | price in effect; one different offer | deleted, then created at once |
 | no price, now or scheduled; one offer | deleted |
 | several offers, an offer that has not started, one for the monthly plan, unreadable attributes, a territory we do not know, or a territory named only in the offer id | left alone and named |
 
-- A failed read of prices or offers, or one without a territory, changes nothing.
-- If Apple reports no prices at all, or not yet the ones just applied, no offer is removed as an orphan.
-- Apple has no update for offers. A create that fails after its delete leaves the territory without a trial: it is in
-  `intro_offer_lost_territories`, and no further offer is replaced in that apply. The old offer is not restored.
+- A failed, unreadable or incomplete read of prices or offers, or one without a territory, changes nothing.
+- If Apple reports no prices at all, or lacks any territory this apply sent a price to, no offer is removed as an orphan.
+- Apple has no update for offers. A create that fails after its delete leaves the territory without a trial. A
+  delete or create with an unknown outcome may do so. Both are in `intro_offer_lost_territories`, and no further offer
+  is replaced in that apply. The old offer is not restored.
 - `intro_offer_error` says in words everything that was not done. `intro_offer_applied`, `intro_offer_kept`,
   `intro_offer_removed` and `intro_offer_failed` are counts.
 - An expired offer is ignored: neither deleted nor counted as the trial.

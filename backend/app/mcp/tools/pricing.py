@@ -1063,7 +1063,8 @@ async def apply_subscription_prices(
     with empty ``items``; no sync is needed. A different live offer there is
     deleted and created again, and an offer where Apple has no price is
     removed. ``intro_offer_error`` names what was not done, and
-    ``intro_offer_lost_territories`` the ones left without a trial.
+    ``intro_offer_lost_territories`` the ones that are, or may be, left
+    without any offer.
     """
     body = PriceApplyRequest.model_validate(request)
     async with session_scope() as session:
@@ -1182,7 +1183,9 @@ async def apply_subscription_prices(
             free_trial = FreeTrialResult()
             if body.intro_offer is not None:
                 free_trial = await apply_free_trial(
-                    pricing_service, subscription, body.intro_offer, applied_alpha2,
+                    pricing_service, subscription, body.intro_offer,
+                    requested=[item.territory_code for item in body.items],
+                    applied=applied_alpha2,
                 )
 
         response = PriceApplyResponse(

@@ -290,7 +290,7 @@ class PriceApplyResponse(BaseModel):
     intro_offer_kept: int = 0  # Already had the wanted offer
     intro_offer_removed: int = 0  # Offers in territories Apple does not price
     intro_offer_failed: int = 0  # Per-territory intro-offer create/delete failures
-    # Alpha-2: the old offer was deleted and Apple refused the new one.
+    # Alpha-2: the old offer is or may be gone, and no new one is confirmed.
     intro_offer_lost_territories: list[str] = []
     intro_offer_error: str | None = None
 

@@ -26,6 +26,8 @@ IAP_SCHEDULE_UNREADABLE_DETAIL = (
     "in-app purchase."
 )
 
+LISTING_INCOMPLETE_DETAIL = "App Store Connect returned an incomplete list."
+
 # Apple's price schedule runs on US Pacific days, not UTC.
 APPLE_PRICING_TZ = ZoneInfo("America/Los_Angeles")
 
@@ -279,12 +281,20 @@ class ASCPricingService:
     # ------------------------------------------------------------------
 
     async def _all_pages(self, first_page: dict) -> tuple[list[dict], list[dict]]:
-        """``data`` and ``included`` of a listing, following ``links.next``."""
+        """``data`` and ``included`` of a listing, following ``links.next``.
+
+        Raises on a page without ``data``: callers delete offers and price
+        products by what the list does not contain.
+        """
         data: list[dict] = []
         included: list[dict] = []
         page: dict | None = first_page
         while page is not None:
-            data.extend(page.get("data", []))
+            if not isinstance(page, dict) or not isinstance(page.get("data"), list):
+                raise ASCAPIError(
+                    502, {"errors": [{"detail": LISTING_INCOMPLETE_DETAIL}]},
+                )
+            data.extend(page["data"])
             included.extend(page.get("included", []))
             next_url = page.get("links", {}).get("next")
             page = await self.client._get(next_url) if next_url else None
