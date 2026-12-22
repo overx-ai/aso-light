@@ -102,6 +102,7 @@ from app.services.pricing.sync import (
     get_territory_map as _get_territory_map,
     refresh_iap_prices_for_apply,
     store_applied_iap_prices,
+    submit_iap_schedule,
     sync_iap_prices as sync_iap_price_rows,
 )
 from app.services.pricing.versions import (
@@ -1596,9 +1597,7 @@ async def apply_iap_prices(
 
     try:
         async with await _get_asc_client_for_app(app, session) as client:
-            current_prices = await refresh_iap_prices_for_apply(
-                session, client, iap,
-            )
+            base = await refresh_iap_prices_for_apply(session, client, iap)
     except IAPScheduleUnsyncedError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc),
@@ -1609,6 +1608,7 @@ async def apply_iap_prices(
     territory_map = await _get_territory_map(session)
     territory_by_id = {t.id: t for t in territory_map.values()}
 
+    current_prices = base.prices
     current_price_by_code: dict[str, float] = {}
     for p in current_prices:
         territory = territory_by_id.get(p.territory_id)
@@ -1697,24 +1697,12 @@ async def apply_iap_prices(
         if tc in territory_map:
             accepted[territory_map[tc].id] = chosen
 
-    # Apple replaces the entire iapPriceSchedule on POST: any territory
-    # not in the new manualPrices list reverts to auto-equalization.
-    # Preserve previously-manual territories that the user didn't touch
-    # (and ensure the base territory is always present — Apple rejects
-    # the schedule otherwise). ``submitted_count`` is the user-facing
-    # ``applied`` total; preserved territories are padding, not changes.
+    # ``submitted_count`` is the user-facing ``applied`` total; the other
+    # territories are padding, not changes.
     submitted_codes = {entry["territory_code"] for entry in price_entries}
     submitted_count = len(price_entries)
-    for p in current_prices:
-        territory = territory_by_id.get(p.territory_id)
-        if territory is None or territory.code in submitted_codes:
-            continue
-        if not p.price_point_id:
-            continue
-        price_entries.append({
-            "territory_code": territory.code,
-            "price_point_id": p.price_point_id,
-        })
+    price_entries = base.todays_entries(price_entries, territory_by_id)
+    notices: list[str] = []
 
     # Apple's price schedule requires a ``baseTerritory`` with a manual
     # price in the submission; derive it from the requested base (alpha-2),
@@ -1726,14 +1714,12 @@ async def apply_iap_prices(
     # Submit all accepted prices in a single batch via price schedule
     if price_entries and base_alpha3 is not None:
         async with await _get_asc_client_for_app(app, session) as client:
-            pricing_service = ASCPricingService(client)
             try:
-                await pricing_service.set_iap_price(
-                    iap_id=iap.asc_iap_id,
-                    price_entries=price_entries,
-                    base_territory_alpha3=base_alpha3,
+                lost = await submit_iap_schedule(
+                    client, iap, base, price_entries, base_alpha3,
                 )
                 applied = submitted_count
+                notices = lost or base.notices(submitted_codes)
             except ASCAPIError as exc:
                 failed += submitted_count
                 errors.append(f"Batch apply failed: {exc.message}")
@@ -1749,6 +1735,7 @@ async def apply_iap_prices(
         skipped=skipped,
         errors=errors,
         skipped_items=skipped_items,
+        notices=notices,
     )
     await record_apply_version(
         session,

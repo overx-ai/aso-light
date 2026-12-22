@@ -7,7 +7,8 @@ Callers own the ownership check, the ASC client and the error mapping;
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -25,6 +26,7 @@ from app.services.asc.errors import (
     ASCRequestInvalidError,
     IAPScheduleUnsyncedError,
     SubscriptionPricesUnsyncedError,
+    asc_error_detail,
 )
 from app.services.asc.pricing import APPLE_PRICING_TZ, ASCPricingService
 
@@ -45,6 +47,20 @@ IAP_NEVER_SYNCED_DETAIL = (
 IAP_PRICES_GONE_DETAIL = (
     "App Store Connect reports no current prices for this in-app purchase, but "
     "prices are stored here. Sync IAP prices and check them before applying."
+)
+IAP_CHANGE_KEPT_NOTICE = (
+    "{territory}: the price still changes to {price:g} on {date}, as scheduled in App Store Connect."
+)
+IAP_END_KEPT_NOTICE = (
+    "{territory}: the new price ends on {date}, the end date set in App Store Connect."
+)
+IAP_CHANGES_LOST_NOTICE = (
+    "Apple did not keep these scheduled price changes: {changes}. "
+    "Check them in App Store Connect."
+)
+IAP_CHANGES_UNCHECKED_NOTICE = (
+    "Prices were applied, but the scheduled price changes could not be checked "
+    "({detail}). Check them in App Store Connect."
 )
 SUBSCRIPTION_UNSYNCED_DETAIL = (
     "App Store Connect has prices for this subscription that are not synced here "
@@ -95,13 +111,99 @@ async def sync_iap_prices(
     return await _mirror_iap_prices(session, iap.id, prices)
 
 
+@dataclass(frozen=True, slots=True)
+class IAPApplyBase:
+    """Apple's schedule before an apply, which has to send all of it back. Codes are alpha-2."""
+
+    prices: list[IAPPrice]
+    end_dates: dict[str, str]
+    """When today's price ends, for territories where it does."""
+    upcoming: list[dict[str, Any]]
+    """Entries that start after today."""
+
+    def todays_entries(
+        self, changed: list[dict[str, Any]], territory_by_id: Mapping[int, Territory],
+    ) -> list[dict[str, Any]]:
+        """``changed`` plus the price of every other territory, each with its end date.
+
+        A territory left out would silently revert to auto-equalization.
+        """
+        changed_codes = {entry["territory_code"] for entry in changed}
+        untouched = [
+            {"territory_code": territory.code, "price_point_id": row.price_point_id}
+            for row in self.prices
+            if (territory := territory_by_id.get(row.territory_id))
+            and territory.code not in changed_codes
+            and row.price_point_id
+        ]
+        return [
+            entry | ({"end_date": end} if (end := self.end_dates.get(entry["territory_code"])) else {})
+            for entry in (*changed, *untouched)
+        ]
+
+    def notices(self, changed_codes: Collection[str]) -> list[str]:
+        """What a user who changed these prices should know about their later dates."""
+        out: list[str] = []
+        for code in sorted(changed_codes):
+            changes = [entry for entry in self.upcoming if entry["territory_code"] == code]
+            out += [
+                IAP_CHANGE_KEPT_NOTICE.format(
+                    territory=code, price=entry["customer_price"], date=entry["start_date"],
+                )
+                for entry in changes
+            ]
+            end = self.end_dates.get(code)
+            if end and not changes:
+                out.append(IAP_END_KEPT_NOTICE.format(territory=code, date=end))
+        return out
+
+
+async def submit_iap_schedule(
+    client: ASCClient,
+    iap: InAppPurchase,
+    base: IAPApplyBase,
+    todays_entries: list[dict[str, Any]],
+    base_territory_alpha3: str,
+) -> list[str]:
+    """Replace Apple's schedule; return notices about changes Apple did not keep.
+
+    Apple documents the dates on this request but not how strictly it honours them, so
+    a schedule with dates is read back.
+    """
+    service = ASCPricingService(client)
+    entries = [*todays_entries, *base.upcoming]
+    await service.set_iap_price(
+        iap_id=iap.asc_iap_id,
+        price_entries=entries,
+        base_territory_alpha3=base_territory_alpha3,
+    )
+    dated = [entry for entry in entries if entry.get("start_date") or entry.get("end_date")]
+    if not dated:
+        return []
+    # Amounts do not matter here; passing them saves a request per price.
+    known_amounts = {entry["price_point_id"]: (0.0, 0.0) for entry in entries}
+    try:
+        kept = await service.get_iap_price_schedule(iap.asc_iap_id, known_amounts)
+    except ASCAPIError as exc:
+        return [IAP_CHANGES_UNCHECKED_NOTICE.format(detail=asc_error_detail(exc))]
+    starts = {(entry["price_point_id"], entry["start_date"]) for entry in kept}
+    ends = {(entry["price_point_id"], entry["end_date"]) for entry in kept}
+    lost = [
+        f"{entry['territory_code']} on {entry.get('start_date') or entry['end_date']}"
+        for entry in dated
+        if (entry.get("start_date") and (entry["price_point_id"], entry["start_date"]) not in starts)
+        or (entry.get("end_date") and (entry["price_point_id"], entry["end_date"]) not in ends)
+    ]
+    return [IAP_CHANGES_LOST_NOTICE.format(changes=named_territories(lost))] if lost else []
+
+
 async def refresh_iap_prices_for_apply(
     session: AsyncSession, client: ASCClient, iap: InAppPurchase,
-) -> list[IAPPrice]:
+) -> IAPApplyBase:
     """:func:`sync_iap_prices` for an apply, refusing what it cannot preserve.
 
     Apple replaces the ENTIRE ``iapPriceSchedule`` on every apply, so the
-    caller re-submits untouched territories from the returned rows. Raises
+    caller re-submits the returned schedule around its own changes. Raises
     :class:`IAPScheduleUnsyncedError` when only one side holds prices: either
     the user has never seen Apple's, or Apple's answer would drop every stored
     price, and with it the safety band. A price in a territory we do not know
@@ -122,7 +224,8 @@ async def refresh_iap_prices_for_apply(
     if schedule and not stored:
         raise IAPScheduleUnsyncedError(IAP_NEVER_SYNCED_DETAIL)
     prices, unknown = await _current_iap_prices(session, schedule)
-    if unknown:
+    end_dates, upcoming, unknown_later = await _dated_iap_prices(session, schedule)
+    if unknown := [*unknown, *unknown_later]:
         raise _refused_schedule(
             IAP_TERRITORY_UNKNOWN_DETAIL.format(territories=", ".join(unknown)),
         )
@@ -131,7 +234,7 @@ async def refresh_iap_prices_for_apply(
     refreshed = await _mirror_iap_prices(session, iap.id, prices)
     # Release the write lock before the caller's slow write to Apple.
     await session.commit()
-    return refreshed
+    return IAPApplyBase(refreshed, end_dates, upcoming)
 
 
 async def assert_subscription_prices_synced(
@@ -230,6 +333,26 @@ async def _current_iap_prices(
         else:
             prices[territory.id] = entry
     return prices, unknown
+
+
+async def _dated_iap_prices(
+    session: AsyncSession, schedule: list[dict[str, Any]],
+) -> tuple[dict[str, str], list[dict[str, Any]], list[str]]:
+    """End dates of today's prices, the entries that start later, and unknown codes."""
+    territory_map = await get_territory_map(session)
+    today = datetime.now(APPLE_PRICING_TZ).date()
+    end_dates = {
+        territory_map[code].code: entry["end_date"]
+        for code, entry in _prices_in_effect(schedule, today).items()
+        if entry.get("end_date") and code in territory_map
+    }
+    later = [entry for entry in schedule if _start_key(entry) > today.isoformat()]
+    upcoming = [
+        entry | {"territory_code": territory_map[entry["territory_code"]].code}
+        for entry in later if entry["territory_code"] in territory_map
+    ]
+    unknown = sorted({e["territory_code"] for e in later} - territory_map.keys())
+    return end_dates, upcoming, unknown
 
 
 def _refused_schedule(detail: str) -> ASCAPIError:

@@ -285,6 +285,8 @@ class PriceApplyResponse(BaseModel):
     skipped: int = 0
     errors: list[str] = []
     skipped_items: list[PriceApplySkippedItem] = []
+    # IAP-only: scheduled price changes that still apply, or that Apple did not keep.
+    notices: list[str] = []
     intro_offer_synced: bool = False  # True if intro_offer config was applied
     intro_offer_applied: int = 0
     intro_offer_kept: int = 0  # Already had the wanted offer

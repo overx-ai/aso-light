@@ -61,10 +61,16 @@ class _FakeApple:
         return list(self.schedule)
 
     def replace(self, entries: list[dict]) -> dict:
-        self.submitted.append({e["territory_code"]: e["price_point_id"] for e in entries})
+        # Prices for today only; test_iap_apply_scheduled_changes.py covers the dated ones.
+        self.submitted.append(
+            {e["territory_code"]: e["price_point_id"] for e in entries if not e.get("start_date")}
+        )
         if self.write_error:
             raise self.write_error
-        self.schedule = [_live(e["territory_code"], e["price_point_id"]) for e in entries]
+        self.schedule = [
+            _live(e["territory_code"], e["price_point_id"], e.get("start_date"), e.get("end_date"))
+            for e in entries
+        ]
         return {}
 
 

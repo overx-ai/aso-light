@@ -7,7 +7,7 @@ created: 2026-12-22
 updated: 2026-12-22
 source: bug 044 review
 repo: aso-light
-files: backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/app/services/asc/pricing.py, backend/app/services/pricing/sync.py, backend/tests/test_iap_apply_scheduled_changes.py
+files: backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/app/services/asc/pricing.py, backend/app/services/pricing/sync.py, backend/app/schemas/pricing.py, frontend/src/lib/resultToasts.ts, frontend/src/types/index.ts, backend/tests/test_iap_apply_scheduled_changes.py
 release:
 ---
 
@@ -25,8 +25,13 @@ An IAP has Germany at A now and at B from next month, set in App Store Connect. 
 
 ## Fix
 
-Re-submit the dated entries of untouched territories with their dates. First confirm on a real IAP that Apple accepts them in `inAppPurchasePriceSchedules` and how it treats start dates in the past. If it does not, refuse the apply and name the territories and dates, with an explicit override.
+An apply changes only today's price. Entries that start later, and the end date of today's price, are sent back as Apple returned them, also in a territory whose price is changed; the response names those in `notices`.
+
+- Apple documents `startDate` and `endDate` on this request ([InAppPurchasePriceInlineCreate](https://developer.apple.com/documentation/appstoreconnectapi/inapppurchasepriceinlinecreate)). A start date in the past is never sent, because its treatment is not documented.
+- Not confirmed on a real IAP. Instead, a schedule with dates is read back after the apply, and changes Apple did not keep are reported.
+- A later price in a territory we do not know refuses the apply, as a current one already did.
+- REST and MCP share the schedule building and the submit (`IAPApplyBase`, `submit_iap_schedule` in `services/pricing/sync.py`).
 
 ## Regression test
 
-`backend/tests/test_iap_apply_scheduled_changes.py`, REST and MCP: an apply to France keeps Germany's scheduled change (or is refused, naming it); an end date is not lost.
+`backend/tests/test_iap_apply_scheduled_changes.py`, REST and MCP: an apply to France keeps Germany's scheduled change; an end date is not lost; a change Apple dropped is reported.

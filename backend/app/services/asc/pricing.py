@@ -927,6 +927,8 @@ class ASCPricingService:
                 - territory_code: alpha-2 territory code (used in the
                   local id to keep entries unique within the request)
                 - price_point_id: ASC price point ID to set
+                - start_date, end_date: optional ISO dates; a territory may
+                  have one entry per period
             base_territory_alpha3: alpha-3 (e.g. ``"USA"``) of the
                 fallback territory.
 
@@ -938,7 +940,9 @@ class ASCPricingService:
 
         for entry in price_entries:
             # Curly-brace local-id format Apple requires for inline creation.
-            local_id = "${" + entry["territory_code"] + "}"
+            start, end = entry.get("start_date"), entry.get("end_date")
+            local_id = "${" + "-".join(filter(None, (entry["territory_code"], start))) + "}"
+            dates = {k: v for k, v in (("startDate", start), ("endDate", end)) if v}
             manual_prices_data.append({
                 "type": "inAppPurchasePrices",
                 "id": local_id,
@@ -946,6 +950,7 @@ class ASCPricingService:
             included.append({
                 "type": "inAppPurchasePrices",
                 "id": local_id,
+                **({"attributes": dates} if dates else {}),
                 "relationships": {
                     "inAppPurchasePricePoint": {
                         "data": {

@@ -281,6 +281,7 @@ export interface PriceApplyResponse {
   skipped: number;
   errors: string[];
   skipped_items: PriceApplySkippedItem[];
+  notices?: string[];
   intro_offer_synced?: boolean;
   intro_offer_applied?: number;
   intro_offer_kept?: number;

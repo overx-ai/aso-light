@@ -46,6 +46,7 @@ export function localizationSaveToast(
 }
 
 export function priceApplyToast(result: PriceApplyResponse): ResultToast {
+  const notices = result.notices ?? [];
   const introFailed =
     !!result.intro_offer_error || (result.intro_offer_failed ?? 0) > 0;
   return toast(
@@ -56,6 +57,7 @@ export function priceApplyToast(result: PriceApplyResponse): ResultToast {
       result.skipped > 0 &&
         `${result.skipped} skipped (exceeded safety limit).`,
       result.errors.length > 0 && listErrors(result.errors),
+      notices.length > 0 && listErrors(notices),
       introFailed &&
         `Free trial: ${
           result.intro_offer_error ||
@@ -63,7 +65,10 @@ export function priceApplyToast(result: PriceApplyResponse): ResultToast {
         }`,
       !introFailed && !!result.intro_offer_synced && "Free trial applied.",
     ],
-    result.failed > 0 || result.skipped > 0 || introFailed,
+    result.failed > 0 ||
+      result.skipped > 0 ||
+      notices.length > 0 ||
+      introFailed,
   );
 }
 

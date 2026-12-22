@@ -114,6 +114,7 @@ from app.services.pricing.sync import (
     assert_subscription_prices_synced,
     refresh_iap_prices_for_apply,
     store_applied_iap_prices,
+    submit_iap_schedule,
     sync_iap_prices as sync_iap_price_rows,
 )
 from app.services.pricing.versions import (
@@ -1843,7 +1844,11 @@ async def resolve_iap_price(
 async def apply_iap_prices(
     app_id: int, iap_id: int, request: dict[str, Any],
 ) -> PriceApplyResponse:
-    """Apply IAP prices via ASC (single-batch schedule replace, ±50% safety)."""
+    """Apply IAP prices via ASC (single-batch schedule replace, ±50% safety).
+
+    Only today's price changes. Changes scheduled in App Store Connect stay, also in the
+    territories applied here; ``notices`` names those, and any Apple did not keep.
+    """
     body = PriceApplyRequest.model_validate(request)
     async with session_scope() as session:
         app = await resolve_app(app_id, session)
@@ -1851,9 +1856,7 @@ async def apply_iap_prices(
 
         try:
             async with await _get_asc_client_for_app(app, session) as client:
-                current_prices = await refresh_iap_prices_for_apply(
-                    session, client, iap,
-                )
+                base = await refresh_iap_prices_for_apply(session, client, iap)
         except IAPScheduleUnsyncedError as exc:
             raise ToolError(str(exc))
         except ASCAPIError as exc:
@@ -1862,6 +1865,7 @@ async def apply_iap_prices(
         territory_map = await _get_territory_map(session)
         territory_by_id = {t.id: t for t in territory_map.values()}
 
+        current_prices = base.prices
         current_price_by_code: dict[str, float] = {}
         for p in current_prices:
             territory = territory_by_id.get(p.territory_id)
@@ -1938,21 +1942,12 @@ async def apply_iap_prices(
             if tc in territory_map:
                 accepted[territory_map[tc].id] = chosen
 
-        # Preserve untouched manual territories (Apple replaces the whole
-        # schedule). ``submitted_count`` is the user-facing applied total;
-        # preserved entries are padding, not changes the user requested.
+        # ``submitted_count`` is the user-facing applied total; the other
+        # territories are padding, not changes the user requested.
         submitted_codes = {entry["territory_code"] for entry in price_entries}
         submitted_count = len(price_entries)
-        for p in current_prices:
-            territory = territory_by_id.get(p.territory_id)
-            if territory is None or territory.code in submitted_codes:
-                continue
-            if not p.price_point_id:
-                continue
-            price_entries.append({
-                "territory_code": territory.code,
-                "price_point_id": p.price_point_id,
-            })
+        price_entries = base.todays_entries(price_entries, territory_by_id)
+        notices: list[str] = []
 
         base_alpha3 = _resolve_iap_base_territory(
             body.base_territory_code, price_entries,
@@ -1960,14 +1955,12 @@ async def apply_iap_prices(
 
         if price_entries and base_alpha3 is not None:
             async with await _get_asc_client_for_app(app, session) as client:
-                pricing_service = ASCPricingService(client)
                 try:
-                    await pricing_service.set_iap_price(
-                        iap_id=iap.asc_iap_id,
-                        price_entries=price_entries,
-                        base_territory_alpha3=base_alpha3,
+                    lost = await submit_iap_schedule(
+                        client, iap, base, price_entries, base_alpha3,
                     )
                     applied = submitted_count
+                    notices = lost or base.notices(submitted_codes)
                 except ASCAPIError as exc:
                     failed += submitted_count
                     errors.append(f"Batch apply failed: {asc_error_detail(exc)}")
@@ -1978,6 +1971,7 @@ async def apply_iap_prices(
             skipped=skipped,
             errors=errors,
             skipped_items=skipped_items,
+            notices=notices,
         )
         await record_apply_version(
             session,

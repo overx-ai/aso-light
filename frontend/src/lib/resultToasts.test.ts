@@ -65,6 +65,12 @@ describe("priceApplyToast", () => {
     expect(toast.message).toContain("3 of 175 intro offers failed");
   });
 
+  it("warns with the scheduled price changes that still apply", () => {
+    const toast = priceApplyToast({ ...applied, notices: ["DE: still changes"] });
+    expect(toast.color).toBe("yellow");
+    expect(toast.message).toContain("DE: still changes");
+  });
+
   it("falls back to the failed count when the intro offer error is empty", () => {
     const toast = priceApplyToast({
       ...applied,
