@@ -1,0 +1,56 @@
+"""The listing audit's length and keyword rules, and the tokenizer they share with the packer."""
+
+from __future__ import annotations
+
+import pytest
+
+from app.models.metadata import AppMetadataLocalization
+from app.services.aso_check.audit import audit
+from app.services.keyword_intel.packer import PackCandidate, pack_storefront
+from app.services.keyword_intel.tokenize import words
+
+
+def _codes(*, name: str = "N" * 20, subtitle: str = "S" * 20, keywords: str) -> list[tuple[str, str]]:
+    info = AppMetadataLocalization(kind="app_info", locale="en-US", name=name, subtitle=subtitle)
+    version = AppMetadataLocalization(
+        kind="version", locale="en-US", description="d" * 4000, keywords=keywords,
+    )
+    return [(issue.code, issue.message) for issue in audit(app_info=[info], versions=[version])]
+
+
+def _flagged(code: str, **fields: str) -> set[str]:
+    return {message.split("'")[1] for found, message in _codes(**fields) if found == code}
+
+
+def test_a_full_field_is_not_a_problem():
+    assert _codes(name="N" * 30, subtitle="S" * 30, keywords="k" * 100) == []
+
+
+def test_a_field_over_the_limit_still_is():
+    assert [code for code, _ in _codes(keywords="k" * 101)] == ["over-limit"]
+
+
+def test_words_already_in_the_name_are_redundant():
+    name = "Refresher: Breathing & HRV"
+
+    assert _flagged("kw-redundant", name=name, keywords="refresher,breathing timer,calm") == {
+        "refresher", "breathing",
+    }
+
+
+def test_a_word_repeated_across_phrases_is_a_duplicate():
+    assert _flagged("kw-duplicate", keywords="sleep timer,Sleep sounds,l'eau,l'air") == {"sleep"}
+
+
+@pytest.mark.parametrize("word", ["ध्यान", "टाइमर", "ทำสมาธิ", "தியானம்", "سَلام", "نیم\u200cفاصله", "café", "冥想", "сон"])
+def test_a_word_keeps_its_vowel_signs(word):
+    assert words(f"{word}, {word}! ❤\ufe0f") == [word, word]
+
+
+def test_hindi_words_are_compared_and_packed_whole():
+    assert _flagged("kw-redundant", name="ध्यान ऐप", keywords="नींद,ध्यान") == {"ध्यान"}
+
+    fields = pack_storefront(
+        {"hi": [PackCandidate("ध्यान टाइमर", 80, 10)]}, names_by_locale={}, subtitles_by_locale={},
+    )
+    assert set(fields["hi"].split(",")) == {"ध्यान", "टाइमर"}

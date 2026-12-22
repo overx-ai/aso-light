@@ -7,7 +7,7 @@ created: 2026-12-22
 updated: 2026-12-22
 source: audit
 repo: aso-light
-files: backend/app/services/aso_check/audit.py, backend/tests/test_aso_surface_fixes.py
+files: backend/app/services/aso_check/audit.py, backend/app/services/keyword_intel/tokenize.py, backend/tests/test_listing_audit.py
 release:
 ---
 
@@ -23,10 +23,15 @@ Run `aso_aso_check` on Refresher: 21 warnings, all `near-limit`, for fields at 9
 
 `NEAR_LIMIT_FRACTION` treats good use as risk, though Apple only rejects above 100%. `_check_keyword_quality` uses `str.split()` and compares whole phrases.
 
+`words()` itself cut Hindi, Thai and Tamil words at their vowel signs (`\w` does not match combining marks): "ध्यान" became
+three letters. The field packer writes what it returns, so it could fill a keyword field with single letters.
+
 ## Fix
 
-Delete the `near-limit` rule. Compare word by word with `words()` from `keyword_intel/tokenize.py`.
+Delete the `near-limit` rule. Compare word by word with `words()` from `keyword_intel/tokenize.py`, which now keeps a
+word together with its combining marks. A word repeated across phrases (`sleep timer,sleep sounds`) is a duplicate.
 
 ## Regression test
 
 A 100/100 keyword field gives no issue; 101 still gives `over-limit`; "Refresher:" in the name flags keyword `refresher`; phrase `breathing timer` flags the word `breathing`.
+Hindi, Thai and Tamil words stay whole in the audit and in a packed field. In `backend/tests/test_listing_audit.py`.

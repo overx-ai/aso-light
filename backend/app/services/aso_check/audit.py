@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Iterable, Literal
 
 from app.models.metadata import AppMetadataLocalization
+from app.services.keyword_intel.tokenize import words
 from app.services.metadata.validation import FIELD_CHAR_LIMITS, is_valid_url
 
 Severity = Literal["error", "warning", "info"]
@@ -31,15 +32,10 @@ class Issue:
 # Underuse is informational, not a warning — short names can be intentional.
 UNDERUSE_FRACTION = 0.5
 
-# Approaching the cap is worth a warning so the operator can trim before
-# Apple rejects on submit.
-NEAR_LIMIT_FRACTION = 0.95
 
-
-def _split_keywords(value: str | None) -> list[str]:
-    if not value:
-        return []
-    return [k.strip().lower() for k in value.split(",") if k.strip()]
+def _keyword_words(value: str | None) -> list[str]:
+    """Single words: Apple combines them itself. Elision leftovers ("l" of "l'eau") are skipped."""
+    return [w for w in words(value) if len(w) > 1 or not w.isascii()]
 
 
 def _row_for(
@@ -162,20 +158,6 @@ def _field_audit(
                 suggestion="Trim until under the cap; ASC will reject otherwise.",
             )
         )
-    elif pct >= NEAR_LIMIT_FRACTION:
-        out.append(
-            Issue(
-                severity="warning",
-                locale=locale,
-                field=field,
-                code="near-limit",
-                message=(
-                    f"{field} for {locale} is {used}/{limit} chars "
-                    f"({pct:.0%}). Edits may push it over."
-                ),
-                suggestion=None,
-            )
-        )
     elif pct < UNDERUSE_FRACTION and field in {"keywords", "subtitle", "name"}:
         out.append(
             Issue(
@@ -239,19 +221,15 @@ def _check_keyword_quality(
     versions: list[AppMetadataLocalization],
     app_info: list[AppMetadataLocalization],
 ) -> list[Issue]:
-    """Flag keywords that:
-    - duplicate within the keywords field itself
-    - duplicate words already in name or subtitle (Apple already indexes those)
+    """Flag words that:
+    - repeat within the keywords field itself, also across phrases
+    - are already in name or subtitle (Apple already indexes those)
     """
     out: list[Issue] = []
     by_locale_ai = {r.locale: r for r in app_info}
 
     for ver in versions:
-        kws = _split_keywords(ver.keywords)
-        if not kws:
-            continue
-
-        counts = Counter(kws)
+        counts = Counter(_keyword_words(ver.keywords))
         for kw, n in counts.items():
             if n > 1:
                 out.append(
@@ -271,9 +249,7 @@ def _check_keyword_quality(
         ai = by_locale_ai.get(ver.locale)
         if ai is None:
             continue
-        name_words = set((ai.name or "").lower().split())
-        subtitle_words = set((ai.subtitle or "").lower().split())
-        already_indexed = name_words | subtitle_words
+        already_indexed = {*words(ai.name), *words(ai.subtitle)}
         for kw in counts:
             if kw in already_indexed:
                 out.append(

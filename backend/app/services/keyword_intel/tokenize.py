@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Collection
 
 # N-grams never span these: "Calm: Sleep & Meditation" must not yield "calm sleep".
 _SEGMENT_BREAK = re.compile(r"[:|,&.()/+!?;·•–—]+|\s-\s")
-_WORD = re.compile(r"\w+")
+# \w leaves out combining marks, which would cut Hindi, Thai and Tamil words at their vowel signs.
+# Stops before U+FE00: the variation selectors there belong to emoji.
+_MARKS = "".join(c for c in map(chr, range(0x0300, 0xFE00)) if unicodedata.category(c).startswith("M"))
+_JOINERS = "\u200c\u200d"
+_WORD = re.compile(rf"\w[\w{_MARKS}{_JOINERS}]*")
 # Words a searcher adds that a competing title rarely carries: "sleep sounds free" is
 # served by "Sleep Sounds" apps. English only.
 SEARCH_MODIFIERS = frozenset({"free", "app", "apps", "best", "top", "the", "a", "an", "for", "with", "and", "by", "of"})
