@@ -489,6 +489,28 @@ async def test_bulk_sync_never_writes_one_record_twice():
     assert response.errors[0].startswith("th: ")
 
 
+@pytest.mark.asyncio
+async def test_bulk_sync_still_lists_a_language_whose_update_failed():
+    from app.api.v1.pricing import _bulk_sync_localizations
+    from app.schemas.pricing import LocalizationCreate
+    from app.services.asc.errors import ASCAPIError
+
+    async def refuse(*_args):
+        raise ASCAPIError(409, {"errors": [{"detail": "in review"}]})
+
+    response = await _bulk_sync_localizations(
+        existing=[{"id": "L1", "attributes": {"locale": "th", "name": "old", "description": "d"}}],
+        requested=[
+            LocalizationCreate(locale=locale, name="new", description="d") for locale in ("th", "th-TH")
+        ],
+        create_fn=refuse,
+        update_fn=refuse,
+    )
+
+    assert [(item.locale, item.name) for item in response.localizations] == [("th", "old")]
+    assert response.failed == 2
+
+
 @pytest.mark.parametrize(
     ("first", "second", "same"),
     [

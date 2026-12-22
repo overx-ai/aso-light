@@ -1,8 +1,8 @@
 ---
 status: current
 created: 2026-09-29
-updated: 2026-12-22
-fingerprint: 0c084b500dda
+updated: 2026-12-23
+fingerprint: 0bfcaa2faf60
 specs_open: 17
 ---
 

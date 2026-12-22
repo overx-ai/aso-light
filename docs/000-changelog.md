@@ -12,6 +12,10 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a new language no longer overwrites a related one (2026-12-23)
+- Saving product texts for UK English next to US English replaced the US text at Apple. The Chinese, Portuguese, Spanish and French pairs had the same fault, for subscriptions and in-app purchases, on the page and through MCP ([bug 093](bugs/093-saving-product-texts-overwrites-sibling-language.md)).
+- A bulk save refuses a second row for the same language, and lists a language whose update Apple refused with its old text.
+
 ### Fixed — the locale map follows Apple's own table (2026-12-23)
 - Germany, France and most other storefronts list `en-GB`, not `en-US`, and Dutch, Arabic and Norwegian keywords were scored in the US store ([bug 069](bugs/069-cross-localization-map-is-wrong.md), [docs/003](003-keyword-analysis.md)). The map now covers 175 storefronts and 50 locales.
 - Packing a storefront whose languages the app does not have names the locale to add. A default pack translates the same languages as before, plus Dutch, Arabic and Norwegian where the app has them, and names those it left out.

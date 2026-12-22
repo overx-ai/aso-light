@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-04-26
+updated: 2026-12-23
 ---
 
 # 004 - Localization Management
@@ -88,7 +88,11 @@ The bulk endpoint compares requested locales against existing ones:
 - If locale already exists → PATCH (update name/description)
 - If locale is new → POST (create)
 
-Returns `{ created: int, updated: int, localizations: [...] }`.
+Two codes count as one locale only when Apple has a single locale for the language (`th` and `th-TH`). `en-US` and `en-GB`
+are separate texts ([bug 093](bugs/093-saving-product-texts-overwrites-sibling-language.md)). A second row for the same
+locale is refused, and refusals are listed in `errors`.
+
+Returns `{ created, updated, failed, errors, localizations }`.
 
 ### Schemas
 

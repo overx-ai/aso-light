@@ -1,7 +1,7 @@
 ---
 id: 093
 title: "Saving product texts for a new language overwrites a related one"
-status: open
+status: fixed
 priority: p0
 created: 2026-12-23
 updated: 2026-12-23
@@ -13,7 +13,7 @@ release:
 
 # BUG 093 - Saving product texts for a new language overwrites a related one
 
-> **TL;DR** — Adding, say, UK English texts to a subscription or purchase that has only US English replaces the US texts at Apple and never creates the UK ones. The same goes for the Chinese, Portuguese, Spanish and French pairs. Until fixed: do not add a second variant of a language here; add it in App Store Connect.
+> **TL;DR** — Adding, say, UK English texts to a subscription or purchase that had only US English replaced the US texts at Apple and never created the UK ones. The same went for the Chinese, Portuguese, Spanish and French pairs. Each now gets its own text. If you added such a second variant before 2026-12-23, check the first one in App Store Connect.
 
 ## Symptom
 
@@ -29,6 +29,7 @@ Subscriptions and IAPs, the page and the MCP bulk tools are all affected.
 
 - Two codes match only when they name the same App Store locale: equal after `canonical_locale`, or in a language for which Apple has a single locale (`th` and `th-TH`). Languages with several (en, es, fr, pt, zh, read from Apple's table) never match by language.
 - One record is never written twice in a run: the second row is reported in `errors`.
+- A language whose update Apple refused stays in the returned list, with its old text.
 
 Texts already overwritten cannot be restored by the app.
 

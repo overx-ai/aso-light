@@ -1940,8 +1940,9 @@ async def _bulk_sync_localizations(
         except ASCAPIError as exc:
             failed += 1
             errors.append(f"{loc.locale}: {exc.message}")
-            if existing_item is not None and existing_item.get("id"):
+            if existing_item is not None:
                 matched_ids.add(existing_item["id"])
+                results.append(_parse_localization(existing_item))
             continue
         results.append(_parse_localization(resource.get("data", resource)))
 
