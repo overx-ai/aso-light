@@ -21,14 +21,20 @@ _GRAIN = 'uq_asa_metric_daily_grain'
 
 
 def upgrade() -> None:
-    # The highest id is the latest sync, so it holds Apple's most recent figures.
-    op.execute(
-        "DELETE FROM asa_metric_daily WHERE id NOT IN ("
-        " SELECT MAX(id) FROM asa_metric_daily"
-        " GROUP BY dim_kind, dim_id, date, coalesce(storefront, ''))"
-    )
+    # Dropped before the dedupe: on PostgreSQL this locks the table, so a sync still running on the
+    # old release cannot commit new duplicates between the DELETE and the unique index.
     with op.batch_alter_table(_TABLE) as batch_op:
         batch_op.drop_constraint(_GRAIN, type_='unique')
+    # The highest id is the latest sync, so it holds Apple's most recent figures. Not a NOT IN:
+    # PostgreSQL goes quadratic on it once the id list outgrows work_mem.
+    op.execute(
+        "DELETE FROM asa_metric_daily WHERE id IN ("
+        " SELECT id FROM ("
+        "  SELECT id, row_number() OVER ("
+        "   PARTITION BY dim_kind, dim_id, date, coalesce(storefront, '') ORDER BY id DESC"
+        "  ) AS recency FROM asa_metric_daily"
+        " ) AS ranked WHERE recency > 1)"
+    )
     op.create_index(
         _GRAIN,
         _TABLE,

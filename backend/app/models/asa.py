@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     JSON,
@@ -29,9 +28,6 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, LAZY_RAISE, TimestampMixin, UTCDateTime
-
-if TYPE_CHECKING:
-    from app.models.app import App
 
 
 class ASACredential(TimestampMixin, Base):

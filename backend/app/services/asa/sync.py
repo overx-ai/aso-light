@@ -148,6 +148,9 @@ def _merge_same_grain(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if total is None:
             merged[grain] = dict(row)
             continue
+        # A row without localSpend carries a placeholder currency; the row that spent decides.
+        if not total["spend_amount"]:
+            total["spend_currency"] = row["spend_currency"]
         for column in _ADDITIVE_COLUMNS:
             total[column] += row[column]
         total["avg_cpa_amount"] = _ratio(total["spend_amount"], total["installs"])

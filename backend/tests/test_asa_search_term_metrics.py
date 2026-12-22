@@ -106,3 +106,21 @@ def test_term_matched_by_two_keywords_is_summed_and_survives_a_resync(monkeypatc
     assert rows[0].ttr == Decimal("0.05")
     assert rows[0].avg_cpt_amount == Decimal("0.4")
     assert rows[0].avg_cpa_amount is None
+
+
+def test_merged_currency_comes_from_the_row_that_spent() -> None:
+    def record(granularity: dict) -> dict:
+        return sync._record_metric(
+            dim_kind="SEARCH_TERM",
+            dim_id=1,
+            app_adam_id="999",
+            credential_id=1,
+            granularity_row={"date": "2026-08-01", **granularity},
+        )
+
+    unspent = record({"impressions": 5})
+    spent = record({"taps": 1, "localSpend": {"amount": "2.50", "currency": "EUR"}})
+
+    for rows in ([unspent, spent], [spent, unspent]):
+        (merged,) = sync._merge_same_grain(rows)
+        assert (merged["spend_amount"], merged["spend_currency"]) == (Decimal("2.50"), "EUR")
