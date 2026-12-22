@@ -12,6 +12,11 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a cloned subscription no longer gets expired offers back (2026-12-23)
+- A clone or swap recreated introductory offers that had ended, as offers without an end. Ended offers are left out and end dates are kept ([bug 078](bugs/078-clone-revives-expired-intro-offers.md), [docs/006](006-product-swap-ios-integration.md)).
+- Offers for the monthly plan are no longer turned into standard ones. They are not copied; the step detail names their territories.
+- A retry copies an offer that is still missing, also when the new product has another one of the same kind in that territory.
+
 ### Fixed — applying in-app purchase prices keeps scheduled changes (2026-12-23)
 - An apply cancelled every price change scheduled in App Store Connect, and a temporary price lost its end date. Both are sent back now; an apply changes only today's price ([bug 071](bugs/071-iap-apply-drops-scheduled-price-changes.md), [docs/017](017-iap-lifecycle-and-price-schedules.md)).
 - The apply response has `notices`, shown on the page: scheduled changes that still apply where you changed a price, and changes Apple does not list afterwards.

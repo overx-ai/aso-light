@@ -561,8 +561,8 @@ class SubscriptionCloner:
         # in the past on long-running subs — Apple rejects past dates,
         # so we null those out (Apple treats null as "effective now").
         # Never do that to an end date: null there means "never ends".
-        # Idempotent: skip alpha-2 territories that already have an
-        # intro offer of the same mode on the target sub.
+        # Idempotent: skip an offer the target already has. The end date
+        # tells a current offer from the one that follows it.
         if scope.get("intro_offers", True):
             try:
                 offers, left_out = offers_to_copy(
@@ -571,21 +571,20 @@ class SubscriptionCloner:
                     )
                 )
                 today = _apple_today()
-                target_offer_keys: set[tuple[str, str]] = set()
+                target_offer_keys: set[tuple[str, str, str | None]] = set()
                 try:
                     target_offers = await (
                         self.pricing
                         .list_subscription_introductory_offers(new_asc_id)
                     )
-                    for to in target_offers:
+                    for to in offers_to_copy(target_offers)[0]:
                         td = _decode_offer_id(to["resource"].get("id", ""))
                         ta2 = td.get("i")
-                        tmode = (
-                            to["resource"].get("attributes", {})
-                            .get("offerMode")
-                        )
+                        tmode = _offer_attribute(to["resource"], "offerMode")
                         if ta2 and tmode:
-                            target_offer_keys.add((ta2, tmode))
+                            target_offer_keys.add(
+                                (ta2, tmode, _offer_attribute(to["resource"], "endDate")),
+                            )
                 except ASCAPIError as exc:
                     # Probe failure is non-fatal — duplicates that already
                     # exist on the target will surface as 409 below.
@@ -604,6 +603,7 @@ class SubscriptionCloner:
                     a = res.get("attributes", {})
                     offer_mode = a.get("offerMode")
                     start = a.get("startDate")
+                    end = a.get("endDate")
 
                     # Apple omits relationships on most intro-offer list
                     # responses; the id itself encodes the territory
@@ -621,7 +621,7 @@ class SubscriptionCloner:
 
                     if (
                         territory_alpha2
-                        and (territory_alpha2, offer_mode) in target_offer_keys
+                        and (territory_alpha2, offer_mode, end) in target_offer_keys
                     ):
                         steps[-1]["completed"] += 1
                         continue
@@ -667,7 +667,7 @@ class SubscriptionCloner:
                                 territory_id=territory_alpha3,
                                 price_point_id=target_pp_id,
                                 start_date=start if start and start >= today else None,
-                                end_date=a.get("endDate"),
+                                end_date=end,
                             )
                         )
                         steps[-1]["completed"] += 1

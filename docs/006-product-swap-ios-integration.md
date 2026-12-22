@@ -31,7 +31,7 @@ a product is created. The only path to change either is:
 
 1. Create a new product with the new `productId` in the **same** subscription
    group (for subscriptions) or under the same app (for IAPs).
-2. Copy localizations, price schedule, intro offers, and the review screenshot
+2. Copy localizations, price schedule, current and future intro offers, and the review screenshot
    from the old to the new product.
 3. Archive the old product so new acquisitions stop while existing
    subscribers keep billing.
@@ -260,7 +260,9 @@ group-level invariants continue to work without any iOS or backend change:
 1. **App Store Connect UI**
    - New product is `READY_FOR_REVIEW` (or `APPROVED` once submitted).
    - Old product is `DEVELOPER_REMOVED_FROM_SALE` / archived.
-   - Localizations, price schedule, and intro offers on the new product match
+   - Intro offers: ended ones are not copied, and offers for the monthly plan have to be
+     created by hand (the `intro_offers` step names their territories)
+   - Localizations, price schedule, and the other intro offers on the new product match
      the source. (The MCP `swap_*` tool's response `asc_steps` field shows
      each step's status.)
 2. **RevenueCat dashboard** (if RC is wired)
