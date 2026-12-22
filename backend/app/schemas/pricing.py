@@ -286,7 +286,12 @@ class PriceApplyResponse(BaseModel):
     errors: list[str] = []
     skipped_items: list[PriceApplySkippedItem] = []
     intro_offer_synced: bool = False  # True if intro_offer config was applied
+    intro_offer_applied: int = 0
+    intro_offer_kept: int = 0  # Already had the wanted offer
+    intro_offer_removed: int = 0  # Offers in territories Apple does not price
     intro_offer_failed: int = 0  # Per-territory intro-offer create/delete failures
+    # Alpha-2: the old offer was deleted and Apple refused the new one.
+    intro_offer_lost_territories: list[str] = []
     intro_offer_error: str | None = None
 
 

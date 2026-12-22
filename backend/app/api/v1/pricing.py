@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
+from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any, get_args
 
@@ -87,6 +87,7 @@ from app.services.asc.pricing import (
     subscription_price_start_date,
 )
 from app.services.pricing.currency import effective_currency
+from app.services.pricing.intro_offers import FreeTrialResult, apply_free_trial
 from app.services.pricing.preview import build_preview_items
 from app.services.pricing.safety import (
     exceeds_safety_band,
@@ -982,177 +983,11 @@ async def apply_subscription_prices(
                     exc.response_body,
                 )
 
-        # Optional: bundled free-trial intro offer.
-        # Apple rejects worldwide intro offers (ENTITY_ERROR.RELATIONSHIP.
-        # REQUIRED — territory is mandatory) and has no PATCH endpoint —
-        # only delete + create per territory. We diff existing vs target
-        # so a re-apply only touches territories whose offer is missing
-        # or has a different config; otherwise it's a no-op.
-        intro_offer_synced = False
-        intro_offer_error: str | None = None
-        intro_offer_applied = 0
-        intro_offer_failed = 0
-        intro_offer_kept = 0
-        intro_offer_deleted = 0
+        free_trial = FreeTrialResult()
         if body.intro_offer is not None:
-            try:
-                existing_offers = (
-                    await pricing_service.list_subscription_introductory_offers(
-                        subscription.asc_subscription_id
-                    )
-                )
-            except ASCAPIError as exc:
-                intro_offer_error = exc.message
-                logger.warning(
-                    "Failed to list existing intro offers for subscription "
-                    "%s (status %d): %s | apple_body=%s",
-                    subscription_id, exc.status_code, exc.message,
-                    exc.response_body,
-                )
-                existing_offers = []
-
-            if intro_offer_error is None:
-                # Target every territory the sub is now priced in. The DB
-                # cache covers prices that already existed before this
-                # apply; ``applied_alpha2`` covers ones we just POSTed
-                # (important when this is the sub's *first* apply — the
-                # DB cache is empty until the next sync).
-                priced_rows = await session.execute(
-                    select(SubscriptionPrice.territory_id).where(
-                        SubscriptionPrice.subscription_id == subscription.id
-                    )
-                )
-                cached_alpha2 = {
-                    territory_by_id[tid].code
-                    for (tid,) in priced_rows.all()
-                    if tid in territory_by_id
-                }
-                target_alpha2 = sorted(cached_alpha2.union(applied_alpha2))
-                target_set = set(target_alpha2)
-
-                # Index existing offers by alpha-2 territory.
-                existing_by_alpha2: dict[str, dict] = {}
-                for item_dict in existing_offers:
-                    resource = item_dict.get("resource") or {}
-                    offer_id = resource.get("id")
-                    attrs = resource.get("attributes") or {}
-                    rel = (resource.get("relationships") or {}).get("territory") or {}
-                    terr_alpha3 = (rel.get("data") or {}).get("id")
-                    terr_alpha2 = (
-                        ALPHA3_TO_ALPHA2.get(terr_alpha3) if terr_alpha3 else None
-                    )
-                    if not offer_id or not terr_alpha2:
-                        continue
-                    existing_by_alpha2[terr_alpha2] = {
-                        "offer_id": offer_id,
-                        "offer_mode": attrs.get("offerMode"),
-                        "duration": attrs.get("duration"),
-                        "number_of_periods": attrs.get("numberOfPeriods"),
-                    }
-
-                desired_mode = "FREE_TRIAL"
-                desired_duration = body.intro_offer.duration
-                desired_periods = body.intro_offer.number_of_periods
-
-                # Diff.
-                to_delete_ids: list[str] = []
-                to_create_alpha2: list[str] = []
-
-                for alpha2 in target_alpha2:
-                    existing = existing_by_alpha2.get(alpha2)
-                    if existing is None:
-                        to_create_alpha2.append(alpha2)
-                    elif (
-                        existing["offer_mode"] != desired_mode
-                        or existing["duration"] != desired_duration
-                        or existing["number_of_periods"] != desired_periods
-                    ):
-                        to_delete_ids.append(existing["offer_id"])
-                        to_create_alpha2.append(alpha2)
-                    else:
-                        intro_offer_kept += 1
-
-                # Orphans: existing offers in territories no longer priced.
-                for alpha2, existing in existing_by_alpha2.items():
-                    if alpha2 not in target_set:
-                        to_delete_ids.append(existing["offer_id"])
-
-                sem = asyncio.Semaphore(2)
-
-                async def _delete_one(offer_id: str) -> bool:
-                    async with sem:
-                        try:
-                            await pricing_service.delete_subscription_introductory_offer(
-                                offer_id
-                            )
-                            return True
-                        except ASCAPIError as exc:
-                            logger.warning(
-                                "Failed to delete intro offer %s for "
-                                "subscription %s (status %d): %s | apple_body=%s",
-                                offer_id, subscription_id, exc.status_code,
-                                exc.message, exc.response_body,
-                            )
-                            return False
-
-                async def _create_one(alpha2: str) -> bool:
-                    alpha3 = ALPHA2_TO_ALPHA3.get(alpha2)
-                    if alpha3 is None:
-                        return False
-                    async with sem:
-                        try:
-                            await pricing_service.create_subscription_introductory_offer(
-                                subscription_id=subscription.asc_subscription_id,
-                                offer_mode=desired_mode,
-                                duration=desired_duration,
-                                number_of_periods=desired_periods,
-                                territory_id=alpha3,
-                            )
-                            return True
-                        except ASCAPIError as exc:
-                            logger.warning(
-                                "Failed to apply intro offer for subscription "
-                                "%s, territory %s (status %d): %s | "
-                                "apple_body=%s",
-                                subscription_id, alpha2, exc.status_code,
-                                exc.message, exc.response_body,
-                            )
-                            return False
-
-                if to_delete_ids:
-                    delete_results = await asyncio.gather(
-                        *[_delete_one(oid) for oid in to_delete_ids],
-                        return_exceptions=False,
-                    )
-                    intro_offer_deleted = sum(1 for ok in delete_results if ok)
-
-                if to_create_alpha2:
-                    create_results = await asyncio.gather(
-                        *[_create_one(c) for c in to_create_alpha2],
-                        return_exceptions=False,
-                    )
-                    intro_offer_applied = sum(1 for ok in create_results if ok)
-                    intro_offer_failed = len(create_results) - intro_offer_applied
-
-                intro_offer_synced = (
-                    intro_offer_applied > 0
-                    or (intro_offer_kept > 0 and not to_create_alpha2)
-                )
-                if intro_offer_failed > 0 and intro_offer_error is None:
-                    intro_offer_error = (
-                        f"{intro_offer_failed} of "
-                        f"{intro_offer_applied + intro_offer_failed} "
-                        f"territories failed"
-                    )
-
-                logger.info(
-                    "Intro offer diff for subscription %s: "
-                    "target=%d kept=%d deleted=%d created=%d failed=%d "
-                    "(priced_in_db=%d applied_this_run=%d)",
-                    subscription_id, len(target_alpha2), intro_offer_kept,
-                    intro_offer_deleted, intro_offer_applied,
-                    intro_offer_failed, len(cached_alpha2), len(applied_alpha2),
-                )
+            free_trial = await apply_free_trial(
+                pricing_service, subscription, body.intro_offer, applied_alpha2,
+            )
 
     response = PriceApplyResponse(
         applied=applied,
@@ -1160,9 +995,7 @@ async def apply_subscription_prices(
         skipped=skipped,
         errors=errors,
         skipped_items=skipped_items,
-        intro_offer_synced=intro_offer_synced,
-        intro_offer_failed=intro_offer_failed,
-        intro_offer_error=intro_offer_error,
+        **asdict(free_trial),
     )
     await record_apply_version(
         session,

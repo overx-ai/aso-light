@@ -282,7 +282,11 @@ export interface PriceApplyResponse {
   errors: string[];
   skipped_items: PriceApplySkippedItem[];
   intro_offer_synced?: boolean;
+  intro_offer_applied?: number;
+  intro_offer_kept?: number;
+  intro_offer_removed?: number;
   intro_offer_failed?: number;
+  intro_offer_lost_territories?: string[];
   intro_offer_error?: string | null;
 }
 

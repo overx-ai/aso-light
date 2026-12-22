@@ -26,15 +26,30 @@ Also reached by:
 
 ## Root cause
 
-The offer diff builds its targets from local `SubscriptionPrice` rows plus the territories just applied, and deletes every existing offer outside them. A missing row can mean "not priced" or "never synced". The bug 049 check looks only at territories named in `items`.
+The offer diff builds its targets from local `SubscriptionPrice` rows plus the territories just applied, and deletes every existing offer outside them. A missing row can mean "not priced" or "never synced". The bug 049 check looks only at territories named in `items`. Three more faults in the same block:
+
+- all deletes ran before the first create, so one reason to refuse the new offer emptied every territory;
+- failed deletes were only logged, and only one offer per territory was remembered;
+- the offer list read one page and did not ask Apple for the territory in `fields`, so an offer could be missed.
 
 ## Fix
 
-- Build the targets from the prices Apple reports, read once whenever `intro_offer` is present. If that read fails, change no offer.
-- Delete an offer as an orphan only when Apple confirms the territory has no price.
-- Create the replacement offers safely: a delete followed by a failed create leaves the territory without a trial, so report each such territory by name.
-- The modal must show a result in every case, including "nothing changed".
+- `apply_free_trial` in `backend/app/services/pricing/intro_offers.py` replaces the REST and MCP copies. It reads
+  Apple's price territories and offers after the price writes; local rows are not used.
+- A failed or incomplete read changes nothing and is reported.
+- An offer is an orphan only when Apple has no price there, now or scheduled. No prices at all, or an answer without
+  the prices just applied, removes nothing.
+- A changed offer is deleted and created again per territory. After a create that fails, that territory is named with
+  the reason and no further offer is replaced. The old offer is not restored: a paid one needs a price point, and a
+  create that timed out may have worked.
+- Offers it does not understand are left alone and named.
+- The modal shows a result in every case, with the backend's message on an error.
+
+The rules are in [doc 005](../005-subscription-management.md#free-trial-in-every-priced-territory).
 
 ## Regression test
 
-`backend/tests/test_intro_offer_apply_unsynced.py`, REST and MCP: empty cache, partly synced cache and items for an unpriced territory each delete no offer in a priced territory; a failed price read changes nothing; a real orphan is still removed.
+`backend/tests/test_intro_offer_apply_unsynced.py`, REST and MCP: empty cache, partly synced cache and an item for an
+unpriced territory delete no offer in a priced territory; a failed read changes nothing; a real orphan is removed; a
+refused replacement is named and stops further deletes; offers it does not understand are left alone.
+`frontend/src/lib/resultToasts.test.ts` covers the toast.

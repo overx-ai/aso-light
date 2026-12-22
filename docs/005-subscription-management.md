@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-05-05
-updated: 2026-09-22
+updated: 2026-12-22
 ---
 
 # 005 - Subscription Management
@@ -62,7 +62,7 @@ Intro-offer constraints (enforced both server-side via `IntroOfferCreate` valida
 | `update_subscription_group_localization(localization_id, name, custom_app_name=None)` | `PATCH /v1/subscriptionGroupLocalizations/{id}` |
 | `create_subscription(group_id, product_id, name, period, family_sharable, available_in_all_territories, group_level, review_note=None)` | `POST /v1/subscriptions` |
 | `update_subscription(subscription_id, name=…, group_level=…, family_sharable=…, review_note=…)` | `PATCH /v1/subscriptions/{id}` |
-| `list_subscription_introductory_offers(subscription_id)` | `GET /v1/subscriptions/{id}/introductoryOffers?include=territory,subscriptionPricePoint` |
+| `list_subscription_introductory_offers(subscription_id)` | `GET /v1/subscriptions/{id}/introductoryOffers?include=territory,subscriptionPricePoint`, every page |
 | `create_subscription_introductory_offer(subscription_id, offer_mode, duration, number_of_periods, territory_id=None, price_point_id=None, start_date=None, end_date=None)` | `POST /v1/subscriptionIntroductoryOffers` |
 | `delete_subscription_introductory_offer(offer_id)` | `DELETE /v1/subscriptionIntroductoryOffers/{id}` |
 
@@ -86,6 +86,28 @@ Intro-offer constraints (enforced both server-side via `IntroOfferCreate` valida
 | DELETE | `/{app_id}/subscriptions/{subscription_id}/intro-offers/{offer_id}` | — |
 
 Ownership: every route calls `_get_verified_app` (asserts `app.credential_id → credential.user_id`) and either `_get_verified_subscription` or the new `_get_verified_subscription_group` helper before any ASC call.
+
+### Free Trial in Every Priced Territory
+
+`POST .../prices/apply` with `intro_offer` (also with `items: []`, which "Apply to all territories" sends) and its MCP
+twin call `apply_free_trial` in `backend/app/services/pricing/intro_offers.py`. It runs after the price writes and uses
+only what Apple reports, never the local price rows, so no sync is needed.
+
+| Territory at Apple | What happens |
+|--------------------|--------------|
+| price in effect, or just applied; no offer | trial created |
+| price in effect; the wanted trial | kept |
+| price in effect; one different offer | deleted, then created at once |
+| no price, now or scheduled; one offer | deleted |
+| several offers, an offer that has not started, one for the monthly plan, unreadable attributes, a territory we do not know, or a territory named only in the offer id | left alone and named |
+
+- A failed read of prices or offers, or one without a territory, changes nothing.
+- If Apple reports no prices at all, or not yet the ones just applied, no offer is removed as an orphan.
+- Apple has no update for offers. A create that fails after its delete leaves the territory without a trial: it is in
+  `intro_offer_lost_territories`, and no further offer is replaced in that apply. The old offer is not restored.
+- `intro_offer_error` says in words everything that was not done. `intro_offer_applied`, `intro_offer_kept`,
+  `intro_offer_removed` and `intro_offer_failed` are counts.
+- An expired offer is ignored: neither deleted nor counted as the trial.
 
 ### DB Sync
 
@@ -137,7 +159,7 @@ Action-icon row to the right of the group / subscription selectors:
 | `SubscriptionGroupFormModal.tsx` | Create or rename a group (single field). |
 | `GroupLocalizationsModal.tsx` | List + add + inline-edit group localizations (locale + name + optional custom-app-name). Resets draft state on open / group change. |
 | `SubscriptionFormModal.tsx` | Create / edit a subscription. Period field is hidden in edit mode (Apple-immutable). |
-| `IntroOffersModal.tsx` | Table of existing offers with delete; form to add a new offer. Periods locked to 1 for `FREE_TRIAL` / `PAY_UP_FRONT`; `price_point_id` field shown only for paid modes. |
+| `IntroOffersModal.tsx` | Table of existing offers with delete; form to add a new offer. Periods locked to 1 for `FREE_TRIAL` / `PAY_UP_FRONT`; `price_point_id` field shown only for paid modes. "Apply to all territories" always ends in a toast (`freeTrialToast`). |
 
 ### Hooks
 

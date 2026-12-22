@@ -188,16 +188,7 @@ class ASCPricingService:
         on or before today (Apple's Pacific day) wins; undated sorts first.
         """
         today = today or datetime.now(APPLE_PRICING_TZ).date()
-        response = await self.client._get(
-            f"/subscriptions/{subscription_id}/prices",
-            params={
-                "include": "subscriptionPricePoint,territory",
-                "fields[subscriptionPricePoints]": "customerPrice,proceeds,proceedsYear2",
-                "fields[territories]": "currency",
-                "limit": 200,
-            },
-        )
-        rows, included = await self._all_pages(response)
+        rows, included = await self._subscription_price_schedule(subscription_id)
 
         today_key = today.isoformat()
         in_effect: dict[str | None, tuple[str, dict]] = {}
@@ -205,10 +196,7 @@ class ASCPricingService:
             start = price.get("attributes", {}).get("startDate") or ""
             if start > today_key:
                 continue
-            territory = (
-                price.get("relationships", {}).get("territory", {})
-                .get("data", {}) or {}
-            ).get("id")
+            territory = self._price_territory(price)
             if territory not in in_effect or start >= in_effect[territory][0]:
                 in_effect[territory] = (start, price)
 
@@ -249,6 +237,42 @@ class ASCPricingService:
             })
 
         return result
+
+    async def get_subscription_price_territories(
+        self, subscription_id: str,
+    ) -> dict[str | None, str]:
+        """Apple's territory code → ISO date of its first price, "" if undated.
+
+        Unlike :meth:`get_subscription_prices` this includes territories whose
+        only price starts later. ``None`` stands for a price without a territory.
+        """
+        rows, _ = await self._subscription_price_schedule(subscription_id)
+        first: dict[str | None, str] = {}
+        for price in rows:
+            start = price.get("attributes", {}).get("startDate") or ""
+            territory = self._price_territory(price)
+            first[territory] = min(start, first.get(territory, start))
+        return first
+
+    async def _subscription_price_schedule(
+        self, subscription_id: str,
+    ) -> tuple[list[dict], list[dict]]:
+        response = await self.client._get(
+            f"/subscriptions/{subscription_id}/prices",
+            params={
+                "include": "subscriptionPricePoint,territory",
+                "fields[subscriptionPricePoints]": "customerPrice,proceeds,proceedsYear2",
+                "fields[territories]": "currency",
+                "limit": 200,
+            },
+        )
+        return await self._all_pages(response)
+
+    @staticmethod
+    def _price_territory(price: dict) -> str | None:
+        return (
+            price.get("relationships", {}).get("territory", {}).get("data", {}) or {}
+        ).get("id")
 
     # ------------------------------------------------------------------
     # Price Points
@@ -1580,23 +1604,22 @@ class ASCPricingService:
     ) -> list[dict]:
         """``GET /v1/subscriptions/{subscription_id}/introductoryOffers``
 
-        Returns the raw JSON:API list. Callers shape it via the
-        accompanying ``included`` block (territory + price point) which
-        we surface by issuing a one-shot ``_get`` in the route layer.
+        Returns the raw JSON:API list of every page. Callers shape it via
+        the accompanying ``included`` block (territory + price point).
         """
         response = await self.client._get(
             f"/subscriptions/{subscription_id}/introductoryOffers",
             params={
                 "include": "territory,subscriptionPricePoint",
+                # JSON:API drops a relationship that ``fields`` does not name.
                 "fields[subscriptionIntroductoryOffers]":
-                    "startDate,endDate,duration,offerMode,numberOfPeriods",
+                    "startDate,endDate,duration,offerMode,numberOfPeriods,"
+                    "targetSubscriptionPlanType,territory,subscriptionPricePoint",
                 "limit": 200,
             },
         )
-        return [
-            {"resource": item, "included": response.get("included", [])}
-            for item in response.get("data", [])
-        ]
+        offers, included = await self._all_pages(response)
+        return [{"resource": item, "included": included} for item in offers]
 
     async def create_subscription_introductory_offer(
         self,

@@ -70,7 +70,9 @@ class _FakeApple:
                 "attributes": {"offerMode": "FREE_TRIAL", "duration": "ONE_WEEK", "numberOfPeriods": 1},
                 "relationships": {"territory": {"data": {"id": "FRA"}}},
             }]}
-        self.price_reads += 1
+        # The free trial reads prices again after the writes; only the check before them counts.
+        if not self.writes:
+            self.price_reads += 1
         if self.read_error:
             raise self.read_error
         return _price_page(self.priced)

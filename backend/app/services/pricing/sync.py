@@ -152,7 +152,7 @@ async def assert_subscription_prices_synced(
     unknown = [code for code in missing if code not in ALPHA2_TO_ALPHA3]
     if unknown:
         raise ASCRequestInvalidError(
-            TERRITORY_CODE_UNKNOWN_DETAIL.format(territories=_named(unknown)),
+            TERRITORY_CODE_UNKNOWN_DETAIL.format(territories=named_territories(unknown)),
         )
     prices = await ASCPricingService(client).get_subscription_prices(
         subscription.asc_subscription_id,
@@ -163,11 +163,11 @@ async def assert_subscription_prices_synced(
     unsynced = [code for code in missing if ALPHA2_TO_ALPHA3[code] in priced]
     if unsynced:
         raise SubscriptionPricesUnsyncedError(
-            SUBSCRIPTION_UNSYNCED_DETAIL.format(territories=_named(unsynced)),
+            SUBSCRIPTION_UNSYNCED_DETAIL.format(territories=named_territories(unsynced)),
         )
 
 
-def _named(codes: list[str]) -> str:
+def named_territories(codes: list[str]) -> str:
     named = ", ".join(codes[:MAX_TERRITORIES_NAMED])
     if len(codes) > MAX_TERRITORIES_NAMED:
         named += f" and {len(codes) - MAX_TERRITORIES_NAMED} more"

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   availabilityUpdateToast,
+  freeTrialToast,
   localizationSaveToast,
   priceApplyToast,
 } from "@/lib/resultToasts";
@@ -63,6 +64,36 @@ describe("priceApplyToast", () => {
     expect(priceApplyToast({ ...applied, intro_offer_synced: true }).color).toBe(
       "green",
     );
+  });
+});
+
+describe("freeTrialToast", () => {
+  const trialOnly = { ...applied, applied: 0 };
+
+  it("says so when nothing changed", () => {
+    const toast = freeTrialToast({
+      ...trialOnly,
+      intro_offer_synced: true,
+      intro_offer_kept: 175,
+    });
+    expect(toast.color).toBe("green");
+    expect(toast.message).toBe(
+      "Nothing changed. 175 territories already had it.",
+    );
+  });
+
+  it("names the territories left without a trial and the reason", () => {
+    const toast = freeTrialToast({
+      ...trialOnly,
+      intro_offer_applied: 3,
+      intro_offer_failed: 1,
+      intro_offer_lost_territories: ["FR"],
+      intro_offer_error: "Left without a free trial: FR (refused).",
+    });
+    expect(toast.color).toBe("yellow");
+    expect(toast.message).toContain("Set in 3 territories.");
+    expect(toast.message).toContain("FR (refused)");
+    expect(toast.message).not.toContain("Nothing changed");
   });
 });
 

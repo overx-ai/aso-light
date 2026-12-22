@@ -120,7 +120,7 @@ function downloadBlob(blob: Blob, filename: string): void {
   window.URL.revokeObjectURL(url);
 }
 
-function errorToast(
+export function errorToast(
   title: string,
   fallback: string,
 ): (error: unknown) => void {

@@ -18,10 +18,12 @@ import {
   useCreateIntroOffer,
   useDeleteIntroOffer,
   useTerritories,
+  errorToast,
+  queryKeys,
 } from "@/lib/hooks";
 import { notifications } from "@mantine/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { queryKeys } from "@/lib/hooks";
+import { freeTrialToast } from "@/lib/resultToasts";
 import api from "@/lib/api";
 import { INTRO_DURATION_OPTIONS } from "@/components/pricing/subscriptionConstants";
 import type {
@@ -73,13 +75,15 @@ export default function IntroOffersModal({
       );
       return response.data;
     },
-    onError: () => {
-      notifications.show({
-        title: "Free trial sync failed",
-        message: "Could not apply free trial. Please try again.",
-        color: "red",
-      });
-    },
+    onSuccess: (result) => notifications.show(freeTrialToast(result)),
+    onError: errorToast(
+      "Free trial sync failed",
+      "Could not apply free trial. Please try again.",
+    ),
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.introOffers(appId, subId),
+      }),
   });
 
   const [territoryCode, setTerritoryCode] = useState<string | null>("US");
@@ -133,35 +137,13 @@ export default function IntroOffersModal({
   // the chosen duration in every territory the sub is currently priced
   // in. Reuses the prices/apply route with empty items + intro_offer.
   const handleBulkApply = () => {
-    bulkMutation.mutate(
-      {
-        items: [],
-        intro_offer: {
-          duration,
-          number_of_periods: 1,
-        },
+    bulkMutation.mutate({
+      items: [],
+      intro_offer: {
+        duration,
+        number_of_periods: 1,
       },
-      {
-        onSuccess: (result) => {
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.introOffers(appId, subId),
-          });
-          if (result.intro_offer_synced && !result.intro_offer_error) {
-            notifications.show({
-              title: "Free trial applied",
-              message: "Free trial pushed to every priced territory.",
-              color: "green",
-            });
-          } else if (result.intro_offer_error) {
-            notifications.show({
-              title: "Free trial sync had failures",
-              message: result.intro_offer_error,
-              color: "orange",
-            });
-          }
-        },
-      },
-    );
+    });
   };
 
   return (

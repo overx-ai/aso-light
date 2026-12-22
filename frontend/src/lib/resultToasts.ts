@@ -66,6 +66,27 @@ export function priceApplyToast(result: PriceApplyResponse): ResultToast {
   );
 }
 
+/** For an apply that carries only a free trial, so there is no price count to show. */
+export function freeTrialToast(result: PriceApplyResponse): ResultToast {
+  const applied = result.intro_offer_applied ?? 0;
+  const kept = result.intro_offer_kept ?? 0;
+  const removed = result.intro_offer_removed ?? 0;
+  const lost = result.intro_offer_lost_territories?.length ?? 0;
+  const problem = result.intro_offer_error ?? "";
+  return toast(
+    "Free trial sync finished",
+    [
+      applied > 0 && `Set in ${applied} territories.`,
+      removed > 0 &&
+        `Removed from ${removed} territories that have no price.`,
+      applied === 0 && removed === 0 && lost === 0 && "Nothing changed.",
+      kept > 0 && `${kept} territories already had it.`,
+      problem,
+    ],
+    !!problem,
+  );
+}
+
 export function availabilityUpdateToast(
   result: AppAvailabilityResponse,
 ): ResultToast {
