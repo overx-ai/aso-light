@@ -12,6 +12,11 @@ updated: 2026-12-22
 
 ## [Unreleased]
 
+### Fixed — the metadata editor keeps unsaved text (2026-12-22)
+- Saving one field, syncing or a background refresh reset every other field to the stored text ([bug 051](bugs/051-metadata-editor-wipes-unsaved-edits-on-refetch.md), [docs/006](006-metadata-editor.md)). Only fields without unsaved text are updated now.
+- Text typed during a save or a translation stays. A failed refresh shows a message above the editor instead of closing it.
+- Picking the current locale again no longer resets the form.
+
 ### Fixed — applying a free trial never deletes offers Apple still prices (2026-12-22)
 - Offers in territories whose price was not synced here were deleted at Apple, with no message ([bug 076](bugs/076-free-trial-apply-deletes-live-offers.md), [docs/005](005-subscription-management.md)). The apply now reads prices and offers from Apple, and changes nothing when an answer is missing or incomplete.
 - A changed offer is replaced one territory at a time, and the rest stop after the first loss. The new response fields `intro_offer_applied`, `intro_offer_kept`, `intro_offer_removed` and `intro_offer_lost_territories` say what happened.

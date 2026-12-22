@@ -106,7 +106,8 @@ interface FieldRowProps {
   row: AppMetadataLocalization | undefined;
   original: string;
   draft: string;
-  setDraft: (value: string) => void;
+  /** With `replaces`, only a draft that still equals it is changed. */
+  setDraft: (value: string, replaces?: string) => void;
   onSaved: (submitted: string, stored: string) => void;
   editable: boolean;
   sourceLocale: string | null;
@@ -167,7 +168,7 @@ function FieldRow({
             });
             return;
           }
-          setDraft(item.suggestion);
+          setDraft(item.suggestion, draft);
         },
       },
     );
@@ -346,11 +347,12 @@ export default function LocaleEditor({
     });
   }
 
-  const setDraft = (key: FieldKey, draft: string) =>
-    setDraftState((s) => ({
-      ...s,
-      drafts: { ...s.drafts, [key]: { ...s.drafts[key], draft } },
-    }));
+  const setDraft = (key: FieldKey, draft: string, replaces?: string) =>
+    setDraftState((s) => {
+      const current = s.drafts[key];
+      if (replaces !== undefined && current.draft !== replaces) return s;
+      return { ...s, drafts: { ...s.drafts, [key]: { ...current, draft } } };
+    });
 
   const settleSave = (key: FieldKey, submitted: string, stored: string) =>
     setDraftState((s) => ({
@@ -395,7 +397,7 @@ export default function LocaleEditor({
         row={row}
         original={drafts[cfg.key].server}
         draft={drafts[cfg.key].draft}
-        setDraft={(v) => setDraft(cfg.key, v)}
+        setDraft={(v, replaces) => setDraft(cfg.key, v, replaces)}
         onSaved={(submitted, stored) => settleSave(cfg.key, submitted, stored)}
         editable={editableFields.has(cfg.key)}
         sourceLocale={sourceLocale}
@@ -420,6 +422,8 @@ export default function LocaleEditor({
           data={localeOptions}
           value={selectedLocale}
           onChange={onSelectLocale}
+          // Deselecting would reset the drafts and jump to the first locale.
+          allowDeselect={false}
           searchable
           size="xs"
           style={{ minWidth: 220, flex: 1 }}
