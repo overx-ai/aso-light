@@ -19,7 +19,8 @@ async def app_clash_tool(app_id: int, country: str = "us") -> AppClashOut:
 
     Pure read — calls iTunes Lookup once with all ids batched, then maps the
     response into a flat ``ClashRow`` list. Missing competitors are emitted
-    with whatever data we have locally so the UI can still render them.
+    with whatever data we have locally so the UI can still render them; a
+    failed lookup is an error.
     """
     country = country.strip().lower()
     if len(country) != 2:

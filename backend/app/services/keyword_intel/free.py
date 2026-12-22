@@ -46,7 +46,7 @@ from app.services.keywords.cross_localization import (
     get_indexed_locales_for_territory,
     get_territories_for_locale,
 )
-from app.services.keywords.itunes_search import ITunesSearchService
+from app.services.keywords.itunes_search import ITunesSearchError, ITunesSearchService
 from app.services.keywords.suggestions import ITunesSuggestionsService
 from app.services.keywords.tracker import REFRESH_CONCURRENCY
 
@@ -255,8 +255,13 @@ class FreeKeywordIntel:
             term, storefront.lower(), limit=DIFFICULTY_TOP_N,
         ))[:DIFFICULTY_TOP_N]
 
-    async def difficulty(self, term: str, storefront: str) -> tuple[int, list[str]]:
-        return results_difficulty(await self.top_results(term, storefront), term)
+    async def difficulty(self, term: str, storefront: str) -> tuple[int | None, list[str]]:
+        """``None`` when the search failed: 0 would make the term look like the easiest target."""
+        try:
+            results = await self.top_results(term, storefront)
+        except ITunesSearchError:
+            return None, []
+        return results_difficulty(results, term)
 
     async def score_terms(
         self,
@@ -383,14 +388,22 @@ class FreeKeywordIntel:
             expansion_out[locale] = list(expansion)
             popularity.update(expansion)
 
-            async def candidate(item: tuple[str, int]) -> PackCandidate:
+            async def candidate(item: tuple[str, int]) -> PackCandidate | None:
                 term, term_popularity = item
                 difficulty, _ = await self.difficulty(term, storefront)
+                if difficulty is None:
+                    return None
                 return PackCandidate(term=term, popularity=term_popularity, difficulty=difficulty)
 
-            candidates_by_locale[locale] = await gather_bounded(
+            scored = await gather_bounded(
                 list(popularity.items()), candidate, concurrency=REFRESH_CONCURRENCY,
             )
+            failed = [term for term, found in zip(popularity, scored) if found is None]
+            if failed:
+                warnings.append(
+                    f"{locale}: App Store search failed for {', '.join(failed)}; left out"
+                )
+            candidates_by_locale[locale] = [c for c in scored if c is not None]
 
         fields = pack_storefront(
             candidates_by_locale,

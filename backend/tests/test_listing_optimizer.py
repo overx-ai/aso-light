@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable
 
 import pytest
 from fastapi import HTTPException
@@ -21,6 +22,7 @@ from app.schemas.keyword_intel import VariantPickOut
 from app.schemas.listing import ListingProposal
 from app.services.keyword_intel.free import FreeKeywordIntel, clear_hint_cache
 from app.services.keyword_intel.tokenize import words
+from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.listing.errors import ListingNotBrainstormedError, NoProposalDraftError
 from app.services.listing.proposals import is_valid_proposal, parse_proposals
 from app.services.listing.service import ListingOptimizerService
@@ -53,15 +55,27 @@ class FakeSearch:
         ]
 
 
+class PartlyRefusedSearch(FakeSearch):
+    def __init__(self, refused: Callable[[str], bool]) -> None:
+        self.refused = refused
+
+    async def search_apps(self, term: str, country: str = "us", limit: int = 10) -> list[dict]:
+        if self.refused(term):
+            raise ITunesSearchError
+        return await super().search_apps(term, country, limit)
+
+
 class FakeTranslator:
     model_name = "fake:model"
 
     def __init__(self, proposals: str = "[]") -> None:
         self.proposals = proposals
         self.calls: list[str] = []
+        self.texts: list[str] = []
 
     async def translate(self, text, source_locale, target_locale, field_kind, brand_allowlist=None):
         self.calls.append(field_kind)
+        self.texts.append(text)
         if field_kind == "listing_proposals":
             return self.proposals
         if field_kind == VARIANTS_FIELD_KIND:
@@ -123,11 +137,13 @@ async def _seed(editable_fields: list[str] = ALL_EDITABLE, de_keywords: str = "d
         return app.id
 
 
-def _service(session, app: App, translator: FakeTranslator | None = None) -> ListingOptimizerService:
+def _service(
+    session, app: App, translator: FakeTranslator | None = None, search: FakeSearch | None = None,
+) -> ListingOptimizerService:
     return ListingOptimizerService(
         session, app,
         translator=translator or FakeTranslator(),
-        intel=FreeKeywordIntel(FakeSuggestions(), FakeSearch()),
+        intel=FreeKeywordIntel(FakeSuggestions(), search or FakeSearch()),
     )
 
 
@@ -149,6 +165,42 @@ def test_missing_never_contains_a_using_term():
         assert missing
         assert not missing & using
         assert "diet" not in missing and "food diary" not in missing
+    run_async(go())
+
+
+def test_a_term_whose_search_failed_is_unknown_and_never_proposed():
+    async def go():
+        app_id = await _seed()
+        translator = FakeTranslator()
+        async with async_session_factory() as session:
+            app = await session.get(App, app_id)
+            service = _service(
+                session, app, translator, PartlyRefusedSearch({"food diary", "fasting"}.__contains__),
+            )
+            fresh = await service.brainstorm()
+            stored = await service.stored_brainstorm()
+            await service.propose()
+        for out in (fresh, stored):
+            last = out.using[-1]
+            assert (last.term, last.difficulty, last.value) == ("food diary", None, None)
+            assert out.missing and "fasting" not in {t.term for t in out.missing}
+            assert out.unscored == 2
+        proposed = {c["term"] for c in json.loads(translator.texts[-1])["candidates"]}
+        assert proposed and not proposed & {"food diary", "fasting"}
+    run_async(go())
+
+
+def test_brainstorm_where_every_search_failed_keeps_the_stored_one():
+    async def go():
+        app_id = await _seed()
+        async with async_session_factory() as session:
+            app = await session.get(App, app_id)
+            await _service(session, app).brainstorm()
+            before = await _service(session, app).stored_brainstorm()
+            refused = _service(session, app, search=PartlyRefusedSearch(lambda _term: True))
+            with pytest.raises(ITunesSearchError):
+                await refused.brainstorm()
+            assert await refused.stored_brainstorm() == before
     run_async(go())
 
 

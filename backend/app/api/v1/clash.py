@@ -8,13 +8,13 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1._deps import _get_verified_app
+from app.api.v1._deps import _get_verified_app, itunes_http_exception
 from app.core.security import get_current_user
 from app.db.session import get_session
 from app.models.competitor import CompetitorApp
 from app.schemas.clash import AppClashOut, ClashRow
 from app.services.clash import build_row
-from app.services.keywords.itunes_search import ITunesSearchService
+from app.services.keywords.itunes_search import ITunesSearchError, ITunesSearchService
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -32,7 +32,8 @@ async def app_clash(
     Pure read — calls iTunes Lookup once with all ids batched, then maps the
     response into a flat ``ClashRow`` list. Missing competitors (deleted from
     the App Store, wrong storefront) are emitted with whatever data we have
-    locally so the UI can still render them.
+    locally so the UI can still render them. A failed lookup is a 502, because
+    the same rows would then read as "not in the store".
     """
     user_id = int(current_user["user_id"])
     country = country.lower()
@@ -51,7 +52,10 @@ async def app_clash(
             track_ids.append(str(c.asc_app_id))
 
     svc = ITunesSearchService()
-    lookup = await svc.lookup_apps(track_ids, country=country)
+    try:
+        lookup = await svc.lookup_apps(track_ids, country=country)
+    except ITunesSearchError as exc:
+        raise itunes_http_exception(exc) from exc
     by_id = {str(item.get("trackId")): item for item in lookup}
 
     rows: list[ClashRow] = []

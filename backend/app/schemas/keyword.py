@@ -123,3 +123,4 @@ class CompetitorKeywordResult(BaseModel):
     competitor_rank: int | None = None
     our_rank: int | None = None
     territory_code: str
+    search_failed: bool = False

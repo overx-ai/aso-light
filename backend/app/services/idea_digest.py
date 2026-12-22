@@ -24,6 +24,7 @@ from app.schemas.keyword_intel import NicheOut, NicheScanOut
 from app.services.keyword_intel.free import DEFAULT_STOREFRONT, _Search, storefront_stopwords
 from app.services.keyword_intel.niche import NICHE_MAX_REAL_APPS, product_words
 from app.services.keyword_intel.tokenize import ngrams, words
+from app.services.keywords.itunes_search import ITunesSearchError
 
 logger = logging.getLogger(__name__)
 
@@ -113,15 +114,13 @@ class PacedSearch:
     async def search_apps(self, term: str, country: str = "us", limit: int = 10) -> list[dict]:
         async with self._lock:
             if self._failures >= SEARCH_MAX_CONSECUTIVE_FAILURES:
-                return []
+                raise ITunesSearchError
             await asyncio.sleep(max(0.0, self._next - time.monotonic()))
             self._next = time.monotonic() + self._interval
-            try:
-                results = await self._inner.search_apps(term, country, limit=limit)
-            except ValueError:
-                # A block page can arrive as a 200 with a non-JSON body.
-                results = []
-            self._failures = 0 if results else self._failures + 1
+            self._failures += 1
+            results = await self._inner.search_apps(term, country, limit=limit)
+            if results:
+                self._failures = 0
             return results
 
 

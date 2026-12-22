@@ -25,6 +25,7 @@ from app.services.asc.errors import (
     CredentialDecryptError,
     asc_error_detail,
 )
+from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.play.errors import PlayAPIError, PlayNetworkError, play_error_detail
 
 _PASSTHROUGH_STATUSES = frozenset({
@@ -110,6 +111,10 @@ def asc_http_exception(exc: ASCAPIError) -> HTTPException:
     if isinstance(exc, ASCNetworkError) or exc.status_code in _PASSTHROUGH_STATUSES:
         return HTTPException(status_code=exc.status_code, detail=detail)
     return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=detail)
+
+
+def itunes_http_exception(exc: ITunesSearchError) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
 
 
 async def _get_verified_play_app(

@@ -31,6 +31,7 @@ from app.models.revenuecat_credential import RevenueCatCredential
 from app.models.subscription import Subscription, SubscriptionGroup
 from app.models.user import User
 from app.services.asc.errors import ASCAPIError, CredentialDecryptError
+from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.play.errors import PlayAPIError, play_error_detail
 
 
@@ -95,7 +96,7 @@ def http_to_tool_error(exc: HTTPException) -> ToolError:
 
 
 class AscErrorMiddleware(Middleware):
-    """Map an ASC or Google Play failure no tool caught to the text REST answers with."""
+    """Map an ASC, iTunes or Google Play failure no tool caught to the text REST answers with."""
 
     async def on_call_tool(self, context: MiddlewareContext, call_next):  # type: ignore[override]
         try:
@@ -111,6 +112,8 @@ class AscErrorMiddleware(Middleware):
                     raise ToolError(asc_error_detail(cause)) from cause
                 if isinstance(cause, PlayAPIError):
                     raise ToolError(play_error_detail(cause)) from cause
+                if isinstance(cause, ITunesSearchError):
+                    raise ToolError(str(cause)) from cause
             raise
 
 

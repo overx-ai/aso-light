@@ -16,6 +16,7 @@ from app.services.keyword_intel.niche import (
     is_app_name,
     opportunity,
 )
+from app.services.keywords.itunes_search import ITunesSearchError
 from tests._async_harness import run_async
 
 NOW = datetime(2026, 11, 24, tzinfo=timezone.utc)
@@ -43,6 +44,11 @@ class _FakeSearch:
 
     async def search_apps(self, term: str, country: str = "us", limit: int = 10) -> list[dict]:
         return self.by_term.get(term, [])
+
+
+class _RefusedSearch:
+    async def search_apps(self, term: str, country: str = "us", limit: int = 10) -> list[dict]:
+        raise ITunesSearchError
 
 
 @pytest.fixture(autouse=True)
@@ -185,7 +191,7 @@ def test_title_like_expansion_takes_no_slot(monkeypatch):
 
 def test_failed_lookups_are_counted():
     out = run_async(NicheFinder(
-        suggestions=_FakeHints({"b": ["breathing"]}), search=_FakeSearch({}),
+        suggestions=_FakeHints({"b": ["breathing"]}), search=_RefusedSearch(),
     ).scan(["breathing"], "US"))
     assert (out.skipped, out.niches) == (1, [])
 

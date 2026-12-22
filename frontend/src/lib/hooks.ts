@@ -10,6 +10,7 @@ import {
   availabilityUpdateToast,
   localizationSaveToast,
   priceApplyToast,
+  rankingsRefreshToast,
 } from "@/lib/resultToasts";
 import type {
   ASCCredential,
@@ -102,6 +103,7 @@ import type {
   GrowthRecommendationsOut,
   BrainstormOut,
   GapsOut,
+  RankingRefresh,
   RankingsRefreshOut,
   ProposalsOut,
   ListingProposal,
@@ -1321,7 +1323,7 @@ export function useRefreshKeywordRankings() {
 
   return useMutation({
     mutationFn: async ({ appId }: { appId: string }) => {
-      const response = await api.post<{ recorded: number }>(
+      const response = await api.post<RankingRefresh>(
         `/apps/${appId}/keywords/refresh`,
       );
       return response.data;
@@ -1330,19 +1332,12 @@ export function useRefreshKeywordRankings() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.keywords(variables.appId),
       });
-      notifications.show({
-        title: "Rankings refreshed",
-        message: `Recorded ${data.recorded} ranking(s).`,
-        color: "green",
-      });
+      notifications.show(rankingsRefreshToast(data));
     },
-    onError: () => {
-      notifications.show({
-        title: "Refresh failed",
-        message: "Could not refresh keyword rankings. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Refresh failed",
+      "Could not refresh keyword rankings. Please try again.",
+    ),
   });
 }
 
@@ -1377,13 +1372,10 @@ export function useKeywordSearch() {
       );
       return response.data;
     },
-    onError: () => {
-      notifications.show({
-        title: "Search failed",
-        message: "Could not search keywords. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Search failed",
+      "Could not search keywords. Please try again.",
+    ),
   });
 }
 
@@ -2129,11 +2121,7 @@ export function useRefreshListingRankings(appId: number) {
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.listingGaps(appId) });
-      notifications.show({
-        title: "Rankings refreshed",
-        message: `Recorded ${data.recorded} rankings across ${data.territories.join(", ") || "US"}.`,
-        color: "green",
-      });
+      notifications.show(rankingsRefreshToast(data, data.territories));
     },
     onError: errorToast("Refresh failed", "Could not refresh rankings."),
   });
@@ -3261,6 +3249,8 @@ export function useAppClash(appId: number, country = "us") {
       return response.data;
     },
     enabled: appId > 0,
+    // Every attempt is a live iTunes call, and a refusal outlasts a quick retry.
+    retry: false,
     staleTime: 5 * 60_000,
   });
 }

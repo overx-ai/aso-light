@@ -31,6 +31,7 @@ from app.models.visibility import (
     KeywordVisibilitySnapshot,
     KeywordVisibilityWatch,
 )
+from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.visibility import competitors as competitors_module
 from app.services.visibility.competitors import collect_competitor_sites
 
@@ -221,6 +222,27 @@ def test_collect_competitor_sites_dedup_and_enrichment():
     # Empty-website fallback: no sellerUrl → "" but App Store URL is present.
     assert by_id["300"]["website"] == ""
     assert by_id["300"]["app_store_url"] == "https://apps.apple.com/app/id300"
+
+
+def test_failed_lookup_is_an_error_and_not_apps_without_a_website(monkeypatch):
+    class _RefusedITunes:
+        async def lookup_apps(self, track_ids, country="us", *, client=None):
+            raise ITunesSearchError
+
+    monkeypatch.setattr(competitors_module, "ITunesSearchService", _RefusedITunes)
+
+    async def go() -> None:
+        await _ensure_schema()
+        seeded = await _seed_user_credential_app()
+        await _add_watch_with_results(seeded["app_id"], "coffee", "us", [("100", "Zephyr")])
+        async with async_session_factory() as session:
+            with pytest.raises(HTTPException) as caught:
+                await competitor_sites(
+                    seeded["app_id"], None, {"user_id": seeded["user_id"]}, session,
+                )
+        assert caught.value.status_code == 502
+
+    asyncio.run(go())
 
 
 def test_collect_competitor_sites_empty_when_no_snapshots():

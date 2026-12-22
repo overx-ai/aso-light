@@ -24,6 +24,7 @@ from app.services.idea_digest import (
     chart_topics,
     is_rights_bound,
 )
+from app.services.keywords.itunes_search import ITunesSearchError
 from tests._async_harness import run_async
 
 MONDAY = date(2026, 11, 23)
@@ -151,12 +152,13 @@ def test_paced_search_stops_calling_once_refused():
 
         async def search_apps(self, term, country="us", limit=10):
             Refusing.calls += 1
-            return []
+            raise ITunesSearchError
 
     async def go():
         paced = PacedSearch(Refusing(), interval=0)
         for n in range(SEARCH_MAX_CONSECUTIVE_FAILURES + 4):
-            await paced.search_apps(str(n))
+            with pytest.raises(ITunesSearchError):
+                await paced.search_apps(str(n))
 
     run_async(go())
     assert Refusing.calls == SEARCH_MAX_CONSECUTIVE_FAILURES

@@ -10,7 +10,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.v1._deps import _get_verified_app
+from app.api.v1._deps import _get_verified_app, itunes_http_exception
 from app.core.security import get_current_user
 from app.db.session import get_session
 from app.models.visibility import (
@@ -32,6 +32,7 @@ from app.schemas.visibility import (
     WatchOut,
     is_known_storefront,
 )
+from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.visibility.anomaly import detect_anomalies
 from app.services.visibility.competitors import collect_competitor_sites
 from app.services.visibility.poller import poll_watch
@@ -205,7 +206,10 @@ async def poll_now(
     await _get_verified_app(app_id, user_id, session)
     watch = await _load_watch(session, app_id, watch_id)
 
-    snapshot = await poll_watch(watch, session)
+    try:
+        snapshot = await poll_watch(watch, session)
+    except ITunesSearchError as exc:
+        raise itunes_http_exception(exc) from exc
     await session.commit()
 
     # Reload with results eagerly for the response.

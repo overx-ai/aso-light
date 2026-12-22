@@ -107,9 +107,8 @@ async def _lookup_records(
     client and return a ``{trackId: raw_record}`` map.
 
     Ids are grouped by their representative storefront so each batch uses a
-    coherent ``country`` param; the iTunes service already fails soft (returns
-    ``[]``) on transport errors, so a flaky storefront just yields empty
-    enrichment for those ids rather than raising.
+    coherent ``country`` param. A failed batch raises ``ITunesSearchError``: an
+    export with blank websites would read as "these developers have no site".
     """
     by_country: dict[str, list[str]] = {}
     for track_id in track_ids:

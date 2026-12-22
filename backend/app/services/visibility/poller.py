@@ -28,7 +28,8 @@ async def poll_watch(
 
     Calls iTunes Search, captures the top ``MAX_RESULTS_PER_SNAPSHOT`` rows,
     and creates a snapshot + result rows. Caller is responsible for
-    committing the transaction.
+    committing the transaction. A failed search raises ``ITunesSearchError``
+    and writes nothing.
     """
     svc = search_service or ITunesSearchService()
     results = await svc.search_apps(

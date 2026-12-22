@@ -17,6 +17,20 @@ logger = logging.getLogger(__name__)
 # serial loop. Pairs with the process-global min-interval throttle.
 _BATCH_CONCURRENCY = 5
 
+ITUNES_UNAVAILABLE_DETAIL = (
+    "The App Store did not answer or refused the request. Try again in a few minutes."
+)
+
+
+class ITunesSearchError(Exception):
+    """No usable answer from iTunes, which says nothing about ranks or apps.
+
+    The message is fixed text, never the cause: callers show it to users.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(ITUNES_UNAVAILABLE_DETAIL)
+
 
 def is_valid_track_id(asc_app_id: str) -> bool:
     """True if ``asc_app_id`` is a numeric iTunes track ID.
@@ -51,6 +65,7 @@ class ITunesSearchService:
         """Look up rich metadata for one or more iTunes track IDs.
 
         Returns the raw iTunes lookup payload entries (one per id found).
+        Raises :class:`ITunesSearchError` when iTunes gives no usable answer.
         Useful keys: trackName, sellerName, primaryGenreName, averageUserRating,
         userRatingCount, releaseDate, version, fileSizeBytes, price, currency,
         artworkUrl100, formattedPrice, description, trackContentRating.
@@ -70,30 +85,33 @@ class ITunesSearchService:
         }
         await itunes_throttle()
         if client is not None:
-            return await self._do_lookup(client, params, track_ids, country)
+            return await self._fetch_results(client, self.LOOKUP_URL, params)
         async with httpx.AsyncClient(timeout=15.0) as owned_client:
-            return await self._do_lookup(owned_client, params, track_ids, country)
+            return await self._fetch_results(owned_client, self.LOOKUP_URL, params)
 
     @staticmethod
-    async def _do_lookup(
-        client: httpx.AsyncClient,
-        params: dict[str, Any],
-        track_ids: list[str],
-        country: str,
+    async def _fetch_results(
+        client: httpx.AsyncClient, url: str, params: dict[str, Any],
     ) -> list[dict[str, Any]]:
+        status: int | None = None
         try:
-            response = await client.get(
-                ITunesSearchService.LOOKUP_URL, params=params,
-            )
+            response = await client.get(url, params=params)
+            status = response.status_code
             response.raise_for_status()
-        except httpx.HTTPError:
-            logger.warning(
-                "iTunes lookup failed for ids=%s country=%s",
-                track_ids, country,
-            )
-            return []
-        data = response.json()
-        return list(data.get("results") or [])
+            # A block page can arrive as a 200 with a non-JSON body.
+            data = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            reason, cause = type(exc).__name__, exc
+        else:
+            results = data.get("results") if isinstance(data, dict) else None
+            if isinstance(results, list):
+                return results
+            reason, cause = "no results list", None
+        logger.warning(
+            "iTunes request failed url=%s term=%r country=%r status=%s reason=%s",
+            url, params.get("term") or params.get("id"), params["country"], status, reason,
+        )
+        raise ITunesSearchError from cause
 
     # Fallback storefronts tried (in order) when an app isn't found in the
     # primary country. Covers ~80% of single-region launches. Apps in pre-release
@@ -109,7 +127,8 @@ class ITunesSearchService:
         ids that come back empty (single-region launches). Uses ``artworkUrl512``
         when present so the dashboard card renders crisply on retina; falls back
         through 100 → 60. Missing ids are simply omitted — callers should leave
-        the existing ``icon_url`` untouched on miss.
+        the existing ``icon_url`` untouched on miss. Icons are decoration, so a
+        failed lookup counts as a miss instead of failing the caller's app sync.
         """
         if not track_ids:
             return {}
@@ -124,7 +143,11 @@ class ITunesSearchService:
         for c in countries:
             if not remaining:
                 break
-            for r in await self.lookup_apps(remaining, country=c):
+            try:
+                found = await self.lookup_apps(remaining, country=c)
+            except ITunesSearchError:
+                continue
+            for r in found:
                 track_id = str(r.get("trackId", ""))
                 if not track_id or track_id in out:
                     continue
@@ -177,7 +200,10 @@ class ITunesSearchService:
 
         Returns:
             List of dicts with keys: position, app_id, name, bundle_id, icon_url,
-            rating_count.
+            rating_count. Empty only when iTunes answered with no results.
+
+        Raises:
+            ITunesSearchError: iTunes gave no usable answer.
         """
         await itunes_throttle()
         if client is not None:
@@ -185,32 +211,17 @@ class ITunesSearchService:
         async with httpx.AsyncClient(timeout=15.0) as owned_client:
             return await self._do_search(owned_client, term, country, limit)
 
-    @staticmethod
     async def _do_search(
-        client: httpx.AsyncClient, term: str, country: str, limit: int,
+        self, client: httpx.AsyncClient, term: str, country: str, limit: int,
     ) -> list[dict]:
-        try:
-            response = await client.get(
-                ITunesSearchService.SEARCH_URL,
-                params={
-                    "term": term.strip(),
-                    "country": country,
-                    "media": "software",
-                    "limit": min(limit, 200),
-                },
-            )
-            response.raise_for_status()
-        except httpx.HTTPError:
-            logger.warning(
-                "iTunes search API request failed for term=%r country=%r",
-                term,
-                country,
-            )
-            return []
-
-        data = response.json()
+        found = await self._fetch_results(client, self.SEARCH_URL, {
+            "term": term.strip(),
+            "country": country,
+            "media": "software",
+            "limit": min(limit, 200),
+        })
         results: list[dict] = []
-        for i, result in enumerate(data.get("results", []), start=1):
+        for i, result in enumerate(found, start=1):
             results.append({
                 "position": i,
                 "app_id": str(result.get("trackId", "")),
@@ -228,7 +239,7 @@ class ITunesSearchService:
         terms: list[tuple[str, str]],
         *,
         concurrency: int = _BATCH_CONCURRENCY,
-    ) -> list[list[dict]]:
+    ) -> list[list[dict] | None]:
         """Run several ``search_apps`` calls over a SINGLE shared client with
         bounded concurrency.
 
@@ -238,14 +249,18 @@ class ITunesSearchService:
             concurrency: Max in-flight iTunes requests at once.
 
         Returns:
-            One result list per input pair, in the same order.
+            One result list per input pair, in the same order; ``None`` for a
+            search that failed, so one refusal does not lose the others.
         """
         if not terms:
             return []
         async with httpx.AsyncClient(timeout=15.0) as client:
-            async def _search(pair: tuple[str, str]) -> list[dict]:
+            async def _search(pair: tuple[str, str]) -> list[dict] | None:
                 term, country = pair
-                return await self.search_apps(term, country, client=client)
+                try:
+                    return await self.search_apps(term, country, client=client)
+                except ITunesSearchError:
+                    return None
 
             return await gather_bounded(terms, _search, concurrency=concurrency)
 
@@ -268,6 +283,9 @@ class ITunesSearchService:
 
         Returns:
             Position (1-indexed) or None if not found in top 200.
+
+        Raises:
+            ITunesSearchError: the search failed, so the rank is unknown.
         """
         results = await self.search_apps(term, country, client=client)
         for result in results:

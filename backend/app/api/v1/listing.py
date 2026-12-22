@@ -8,7 +8,7 @@ from typing import Any, TypeVar
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1._deps import _get_verified_app
+from app.api.v1._deps import _get_verified_app, itunes_http_exception
 from app.core.security import get_current_user
 from app.db.session import get_session
 from app.schemas.listing import (
@@ -22,6 +22,7 @@ from app.schemas.listing import (
     ProposeIn,
     RankingsRefreshOut,
 )
+from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.listing.errors import ListingError
 from app.services.listing.service import ListingOptimizerService
 
@@ -42,6 +43,8 @@ async def run_listing(call: Awaitable[T]) -> T:
         return await call
     except ListingError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    except ITunesSearchError as exc:
+        raise itunes_http_exception(exc) from exc
 
 
 @router.get("/{app_id}/listing/brainstorm", response_model=BrainstormOut | None)

@@ -514,6 +514,7 @@ export interface CompetitorKeywordResult {
   competitor_rank: number | null;
   our_rank: number | null;
   territory_code: string;
+  search_failed: boolean;
 }
 
 // ---- Export/Import Types ----
@@ -742,8 +743,8 @@ export interface KeywordCoverageItem {
 export interface BrainstormTerm {
   term: string;
   popularity: number;
-  difficulty: number;
-  value: number;
+  difficulty: number | null;
+  value: number | null;
   popularity_source: string | null;
 }
 
@@ -762,6 +763,7 @@ export interface BrainstormOut {
   competitor_track_id: string | null;
   using: BrainstormTerm[];
   missing: BrainstormTerm[];
+  unscored: number;
   variants: VariantPick[];
 }
 
@@ -782,9 +784,13 @@ export interface GapsOut {
   cells: GapCell[];
 }
 
-export interface RankingsRefreshOut {
-  territories: string[];
+export interface RankingRefresh {
   recorded: number;
+  failed: number;
+}
+
+export interface RankingsRefreshOut extends RankingRefresh {
+  territories: string[];
 }
 
 export interface ListingProposal {

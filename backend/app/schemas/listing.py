@@ -26,8 +26,8 @@ class ScoredProposal(ListingProposal):
 class BrainstormTerm(BaseModel):
     term: str
     popularity: int
-    difficulty: int
-    value: float
+    difficulty: int | None
+    value: float | None
     popularity_source: str | None = None
 
 
@@ -42,6 +42,7 @@ class BrainstormOut(BaseModel):
     competitor_track_id: str | None = None
     using: list[BrainstormTerm] = Field(default_factory=list)
     missing: list[BrainstormTerm] = Field(default_factory=list)
+    unscored: int = 0
     variants: list[VariantPickOut] = Field(default_factory=list)
 
 
@@ -63,6 +64,7 @@ class GapsOut(BaseModel):
 class RankingsRefreshOut(BaseModel):
     territories: list[str]
     recorded: int
+    failed: int = 0
 
 
 class ProposeIn(BaseModel):

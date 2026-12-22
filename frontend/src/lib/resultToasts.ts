@@ -2,6 +2,7 @@ import type {
   AppAvailabilityResponse,
   BulkLocalizationResponse,
   PriceApplyResponse,
+  RankingRefresh,
 } from "@/types";
 
 const MAX_LISTED_ERRORS = 3;
@@ -84,6 +85,23 @@ export function freeTrialToast(result: PriceApplyResponse): ResultToast {
       problem,
     ],
     !!problem,
+  );
+}
+
+export function rankingsRefreshToast(
+  result: RankingRefresh,
+  territories: string[] = [],
+): ResultToast {
+  const scope =
+    territories.length > 0 ? ` across ${territories.join(", ")}` : "";
+  return toast(
+    "Rankings refreshed",
+    [
+      `Recorded ${result.recorded} ranking(s)${scope}.`,
+      result.failed > 0 &&
+        `${result.failed} App Store search(es) failed, so those ranks were not updated.`,
+    ],
+    result.failed > 0,
   );
 }
 

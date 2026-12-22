@@ -722,6 +722,31 @@ function CrossLocalizationTab() {
 
 // ---- Competitors Tab ----
 
+function ComparisonRank({
+  rank,
+  failed,
+}: {
+  rank: number | null;
+  failed: boolean;
+}) {
+  if (rank !== null) {
+    return (
+      <Text size="sm" fw={600}>
+        #{rank}
+      </Text>
+    );
+  }
+  return (
+    <Text
+      size="sm"
+      c="dimmed"
+      title={failed ? "The App Store search failed" : undefined}
+    >
+      {failed ? "Unknown" : "--"}
+    </Text>
+  );
+}
+
 function CompetitorsTab({ appId }: { appId: string }) {
   const { data: competitors, isLoading } = useCompetitors(appId);
   const removeMutation = useRemoveCompetitor();
@@ -873,32 +898,18 @@ function CompetitorsTab({ appId }: { appId: string }) {
                     title: "Our Rank",
                     width: 100,
                     textAlign: "center" as const,
-                    render: (row: CompetitorKeywordResult) =>
-                      row.our_rank !== null ? (
-                        <Text size="sm" fw={600}>
-                          #{row.our_rank}
-                        </Text>
-                      ) : (
-                        <Text size="sm" c="dimmed">
-                          --
-                        </Text>
-                      ),
+                    render: (row: CompetitorKeywordResult) => (
+                      <ComparisonRank rank={row.our_rank} failed={row.search_failed} />
+                    ),
                   },
                   {
                     accessor: "competitor_rank",
                     title: "Competitor Rank",
                     width: 130,
                     textAlign: "center" as const,
-                    render: (row: CompetitorKeywordResult) =>
-                      row.competitor_rank !== null ? (
-                        <Text size="sm" fw={600}>
-                          #{row.competitor_rank}
-                        </Text>
-                      ) : (
-                        <Text size="sm" c="dimmed">
-                          --
-                        </Text>
-                      ),
+                    render: (row: CompetitorKeywordResult) => (
+                      <ComparisonRank rank={row.competitor_rank} failed={row.search_failed} />
+                    ),
                   },
                   {
                     accessor: "territory_code",

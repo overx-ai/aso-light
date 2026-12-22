@@ -40,7 +40,7 @@ class FreeTermScore(BaseModel):
     popularity_source: str
     hints_popularity: int
     asa_popularity: int | None = None
-    difficulty: int
+    difficulty: int | None
 
 
 class MinedCandidate(BaseModel):

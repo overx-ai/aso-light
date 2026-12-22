@@ -6,6 +6,7 @@ Covers:
 * I2 — competitor-keyword check caps the iTunes fan-out and bounds concurrency.
 * I3 — ranking refresh caps (keyword x territory) work and bounds concurrency.
 * M5 — ``add_competitor`` rejects a non-numeric ``asc_app_id``.
+* Bug 068 — a failed iTunes request is reported, never read as "no results".
 
 Backend convention: keep the pytest entrypoint sync and drive coroutines via
 ``asyncio.run`` (see ``tests/conftest.py``).
@@ -15,37 +16,52 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Callable
+from functools import partial
 from types import SimpleNamespace
 
 import app.mcp.context as mcp_context
+import httpx
 import pytest
 from fastapi import HTTPException
+from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from sqlalchemy import select
 
 import app.api.v1.keywords as rest_keywords_module
+import app.services.keywords.itunes_search as itunes_module
+from app.api.v1.clash import app_clash
 from app.api.v1.keywords import (
     COMPETITOR_KEYWORD_CAP,
     add_competitor as rest_add_competitor,
     check_competitor_keywords as rest_check_competitor_keywords,
+    refresh_keyword_rankings,
+    search_keywords,
 )
+from app.api.v1.visibility import poll_now
 from app.core.ratelimit import rate_limit, reset_rate_limit_state
 from app.core.security import encrypt_value, hash_password
 from app.db.base import Base
 from app.db.session import async_session_factory, engine
+from app.mcp.server import mcp
 from app.models.app import App
 from app.models.competitor import CompetitorApp
 from app.models.credential import ASCCredential
-from app.models.keyword import Keyword, KeywordTracking
+from app.models.keyword import Keyword, KeywordRanking, KeywordTracking
 from app.models.personal_access_token import PersonalAccessToken
 from app.models.territory import Territory
 from app.models.user import User
+from app.models.visibility import KeywordVisibilityWatch
 from app.schemas.keyword import CompetitorCreate
+from app.services.idea_digest import SEARCH_MAX_CONSECUTIVE_FAILURES, PacedSearch
 from app.services.keyword_intel.asa_recommendations import _normalize_popularity
+from app.services.keyword_intel.free import FreeKeywordIntel, clear_hint_cache
+from app.services.keyword_intel.niche import NicheFinder
 from app.services.keywords.tracker import (
     MAX_RANKING_CHECKS,
     KeywordRankingTracker,
 )
+from app.services.visibility.queries import latest_snapshot
 
 
 # ---------------------------------------------------------------------------
@@ -277,10 +293,10 @@ def test_refresh_rankings_caps_checks(monkeypatch):
             recorder = _RecordingSearchService()
             tracker.search_service = recorder
 
-            recorded = await tracker.refresh_rankings(seeded["app_id"])
+            result = await tracker.refresh_rankings(seeded["app_id"])
 
         # Hard cap on external rank checks.
-        assert recorded == MAX_RANKING_CHECKS
+        assert (result.recorded, result.failed) == (MAX_RANKING_CHECKS, 0)
         assert recorder.rank_calls == MAX_RANKING_CHECKS
         # Concurrency bounded (refresh uses a Semaphore of 5).
         assert 1 <= recorder.peak_in_flight <= 5
@@ -333,3 +349,237 @@ def test_mcp_add_competitor_rejects_non_numeric_id(monkeypatch):
             )
 
     asyncio.run(go())
+
+
+# ---------------------------------------------------------------------------
+# Bug 068 — a failed iTunes request is reported, never read as "no results"
+# ---------------------------------------------------------------------------
+
+PRIVATE_BODY = "block page 10.0.0.5"
+
+
+def _refused(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(403, text=PRIVATE_BODY)
+
+
+def _not_json(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, text=PRIVATE_BODY)
+
+
+def _no_results_list(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json={"errorMessage": PRIVATE_BODY})
+
+
+def _timeout(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout(PRIVATE_BODY, request=request)
+
+
+def _serp(*track_ids: str) -> httpx.Response:
+    return httpx.Response(200, json={"results": [
+        {"trackId": int(t), "trackName": f"App {t}", "userRatingCount": 1000} for t in track_ids
+    ]})
+
+
+ITunesHandler = Callable[[httpx.Request], httpx.Response]
+
+
+@pytest.fixture
+def itunes(monkeypatch):
+    """Route every iTunes request to a handler; returns the list of requests made."""
+    async def no_throttle() -> None:
+        return None
+
+    monkeypatch.setattr(itunes_module, "itunes_throttle", no_throttle)
+    clear_hint_cache()
+
+    def install(handler: ITunesHandler) -> list[httpx.Request]:
+        requests: list[httpx.Request] = []
+
+        def record(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return handler(request)
+
+        monkeypatch.setattr(
+            httpx, "AsyncClient", partial(httpx.AsyncClient, transport=httpx.MockTransport(record)),
+        )
+        return requests
+
+    return install
+
+
+def _failing_for(suffix: str, failure: ITunesHandler, *track_ids: str) -> ITunesHandler:
+    """``failure`` for terms ending in ``suffix``; the given results for every other term."""
+    return lambda request: (
+        failure(request) if request.url.params["term"].endswith(suffix) else _serp(*track_ids)
+    )
+
+
+async def _stored_ranks(app_id: int) -> dict[str, int | None]:
+    async with async_session_factory() as session:
+        rows = await session.execute(
+            select(Keyword.text, KeywordRanking.rank)
+            .join(KeywordTracking, KeywordTracking.keyword_id == Keyword.id)
+            .join(KeywordRanking, KeywordRanking.tracking_id == KeywordTracking.id)
+            .where(KeywordTracking.app_id == app_id)
+        )
+        return {text[-2:]: rank for text, rank in rows.all()}
+
+
+async def _refresh(seeded: dict[str, int]) -> dict[str, int]:
+    async with async_session_factory() as session:
+        result = await refresh_keyword_rankings(
+            seeded["app_id"], {"user_id": seeded["owner_user_id"]}, session,
+        )
+        await session.commit()
+        return result
+
+
+async def _call_tool(monkeypatch, user_id: int, name: str, args: dict[str, object]) -> str:
+    """The error text an MCP client sees."""
+    monkeypatch.setattr(mcp_context, "get_access_token", lambda: _fake_access_token(user_id))
+    async with Client(mcp) as client:
+        with pytest.raises(ToolError) as caught:
+            await client.call_tool(name, args)
+    return str(caught.value)
+
+
+@pytest.mark.parametrize("failure", [_refused, _not_json, _no_results_list, _timeout])
+def test_refresh_skips_a_failed_search_and_keeps_an_empty_one(itunes, failure):
+    itunes(_failing_for("-1", failure))
+
+    async def go() -> None:
+        await _ensure_schema()
+        seeded = await _seed_app_with_keywords(2)
+        assert await _refresh(seeded) == {"recorded": 1, "failed": 1}
+        assert await _stored_ranks(seeded["app_id"]) == {"-0": None}
+
+    asyncio.run(go())
+
+
+def test_refresh_where_every_search_failed_is_an_error(itunes, monkeypatch):
+    itunes(_refused)
+
+    async def go() -> None:
+        await _ensure_schema()
+        seeded = await _seed_app_with_keywords(2)
+        with pytest.raises(HTTPException) as caught:
+            await _refresh(seeded)
+        assert caught.value.status_code == 502
+        text = await _call_tool(
+            monkeypatch, seeded["owner_user_id"], "keywords_refresh_rankings", {"app_id": seeded["app_id"]},
+        )
+        assert text == itunes_module.ITUNES_UNAVAILABLE_DETAIL
+        assert await _stored_ranks(seeded["app_id"]) == {}
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("failure", [_refused, _not_json])
+def test_failed_keyword_search_is_an_error_with_fixed_text(itunes, monkeypatch, failure):
+    itunes(failure)
+
+    async def go() -> None:
+        with pytest.raises(HTTPException) as caught:
+            await search_keywords("sleep", "us", {"user_id": 1})
+        assert caught.value.status_code == 502
+        assert caught.value.detail == itunes_module.ITUNES_UNAVAILABLE_DETAIL
+        text = await _call_tool(monkeypatch, 1, "keywords_search", {"term": "sleep"})
+        assert text == itunes_module.ITUNES_UNAVAILABLE_DETAIL
+
+    asyncio.run(go())
+
+
+def test_competitor_cells_of_a_failed_search_are_marked_unknown(itunes):
+    itunes(_failing_for("-1", _refused, "2222222222"))
+
+    async def go() -> None:
+        await _ensure_schema()
+        seeded = await _seed_app_with_keywords(2)
+        async with async_session_factory() as session:
+            rows = await rest_check_competitor_keywords(
+                seeded["app_id"], seeded["competitor_id"], {"user_id": seeded["owner_user_id"]}, session,
+            )
+        cells = {r.keyword_text[-2:]: (r.our_rank, r.competitor_rank, r.search_failed) for r in rows}
+        assert cells == {"-0": (None, 1, False), "-1": (None, None, True)}
+
+    asyncio.run(go())
+
+
+class _Hints:
+    """Every term is found by its full text only, so popularity is above zero."""
+
+    async def get_suggestions(self, term: str, country: str = "us") -> list[str]:
+        return [term]
+
+
+def test_failed_search_has_null_difficulty_and_an_empty_one_keeps_zero(itunes):
+    itunes(_failing_for("bad", _refused))
+    out = asyncio.run(FreeKeywordIntel(suggestions=_Hints()).score_terms(["good", "bad"], "US"))
+    assert {s.term: s.difficulty for s in out.scores} == {"good": 0, "bad": None}
+
+
+def test_pack_leaves_out_a_term_whose_search_failed(itunes):
+    itunes(_failing_for("bad", _refused, "1"))
+
+    async def no_variants(_term: str, _locale: str) -> list[str]:
+        return []
+
+    out = asyncio.run(FreeKeywordIntel(suggestions=_Hints()).build_pack(
+        terms=["good", "bad"], storefront="US", source_locale="en-US", locales=["en-US"],
+        variants_for=no_variants, names_by_locale={}, subtitles_by_locale={},
+    ))
+    assert out.values_by_locale == {"en-US": "good"}
+    assert out.warnings == ["en-US: App Store search failed for bad; left out"]
+
+
+def test_failed_poll_writes_no_snapshot(itunes):
+    itunes(_refused)
+
+    async def go() -> None:
+        await _ensure_schema()
+        seeded = await _seed_app_with_keywords(0)
+        async with async_session_factory() as session:
+            watch = KeywordVisibilityWatch(app_id=seeded["app_id"], text="sleep", country="us")
+            session.add(watch)
+            await session.commit()
+            with pytest.raises(HTTPException) as caught:
+                await poll_now(seeded["app_id"], watch.id, {"user_id": seeded["owner_user_id"]}, session)
+            assert caught.value.status_code == 502
+            assert await latest_snapshot(session, watch.id) is None
+            assert watch.last_polled_at is None
+
+    asyncio.run(go())
+
+
+def test_failed_lookup_is_not_shown_as_a_missing_app(itunes):
+    itunes(_refused)
+
+    async def go() -> None:
+        await _ensure_schema()
+        seeded = await _seed_app_with_keywords(0)
+        async with async_session_factory() as session:
+            with pytest.raises(HTTPException) as caught:
+                await app_clash(seeded["app_id"], "us", {"user_id": seeded["owner_user_id"]}, session)
+        assert caught.value.status_code == 502
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("failure", [_refused, _not_json])
+def test_failed_icon_lookup_never_breaks_a_sync(itunes, failure):
+    itunes(failure)
+    app = SimpleNamespace(asc_app_id="1", icon_url="old")
+    assert asyncio.run(itunes_module.ITunesSearchService().backfill_icons([app])) == 0
+    assert app.icon_url == "old"
+
+
+def test_refused_niche_scan_stops_searching_and_finds_nothing(itunes):
+    requests = itunes(_refused)
+    seeds = [f"seed{n}" for n in range(SEARCH_MAX_CONSECUTIVE_FAILURES + 2)]
+    finder = NicheFinder(
+        suggestions=_Hints(), search=PacedSearch(itunes_module.ITunesSearchService(), interval=0),
+    )
+    out = asyncio.run(finder.scan(seeds, "US"))
+    assert out.niches == []
+    assert out.skipped == len(seeds)
+    assert len(requests) == SEARCH_MAX_CONSECUTIVE_FAILURES

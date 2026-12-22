@@ -113,8 +113,8 @@ function TermTable({
                 </Text>
               )}
             </Table.Td>
-            <Table.Td>{t.difficulty}</Table.Td>
-            <Table.Td>{t.value.toFixed(1)}</Table.Td>
+            <Table.Td>{t.difficulty ?? "Unknown"}</Table.Td>
+            <Table.Td>{t.value?.toFixed(1) ?? "Unknown"}</Table.Td>
             {onTrack && (
               <Table.Td>
                 <Button
@@ -251,23 +251,31 @@ function BrainstormResult({
     );
   }
   return (
-    <SimpleGrid cols={{ base: 1, md: 2 }}>
-      <div>
-        <Text fw={600} size="sm" mb="xs">
-          Using ({result.using.length})
-        </Text>
-        <TermTable terms={result.using} />
-      </div>
-      <div>
-        <Text fw={600} size="sm" mb="xs">
-          Missing ({result.missing.length})
-        </Text>
-        <TermTable
-          terms={result.missing}
-          onTrack={(term) => onTrack(term, result.source_locale)}
-        />
-      </div>
-    </SimpleGrid>
+    <Stack gap="sm">
+      {result.unscored > 0 && (
+        <Alert color="yellow" icon={<IconAlertCircle size={16} />}>
+          The App Store search failed for {result.unscored} term(s), so their difficulty is
+          unknown and none of them is listed as missing. Re-run the brainstorm later.
+        </Alert>
+      )}
+      <SimpleGrid cols={{ base: 1, md: 2 }}>
+        <div>
+          <Text fw={600} size="sm" mb="xs">
+            Using ({result.using.length})
+          </Text>
+          <TermTable terms={result.using} />
+        </div>
+        <div>
+          <Text fw={600} size="sm" mb="xs">
+            Missing ({result.missing.length})
+          </Text>
+          <TermTable
+            terms={result.missing}
+            onTrack={(term) => onTrack(term, result.source_locale)}
+          />
+        </div>
+      </SimpleGrid>
+    </Stack>
   );
 }
 

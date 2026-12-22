@@ -8,6 +8,8 @@ chain through :func:`resolve_app`.
 
 from __future__ import annotations
 
+from dataclasses import asdict
+
 from fastmcp.exceptions import ToolError
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -108,7 +110,10 @@ async def keyword_search(
     term: str,
     country: str = "us",
 ) -> list[SearchResult]:
-    """Search iTunes for apps ranking against a keyword term."""
+    """Search iTunes for apps ranking against a keyword term.
+
+    An empty list means no app matched; a failed search is an error.
+    """
     if not term:
         raise ToolError("term must be non-empty")
     service = ITunesSearchService()
@@ -247,13 +252,13 @@ async def remove_tracked_keyword(app_id: int, tracking_id: int) -> dict[str, str
 async def refresh_keyword_rankings(app_id: int) -> dict[str, int]:
     """Refresh rankings for every tracked keyword on the app.
 
-    Returns ``{"recorded": <count>}``.
+    Returns ``{"recorded": <count>, "failed": <count>}``. A failed iTunes search
+    writes no ranking, so the last known rank stays. Errors when every search failed.
     """
     async with session_scope() as session:
         await resolve_app(app_id, session)
         tracker = KeywordRankingTracker(session)
-        recorded = await tracker.refresh_rankings(app_id)
-        return {"recorded": recorded}
+        return asdict(await tracker.refresh_rankings(app_id))
 
 
 @mcp.tool(name="keywords_get_rankings")
@@ -396,7 +401,8 @@ async def score_free_keyword_intel(
     Popularity comes from search-hint prefix depth (0-100, relative, not volume) and is
     replaced by ASA popularity only where ASA is above its floor of 5;
     ``popularity_source`` says which. Difficulty uses the iTunes top 10 (rating counts,
-    titles carrying all the term's words; filler like free/app/best is ignored). ``candidates`` are 1-2-grams mined from those titles and the
+    titles carrying all the term's words; filler like free/app/best is ignored); it is null when the search
+    failed, which says nothing about the term. ``candidates`` are 1-2-grams mined from those titles and the
     app's registered competitors, minus stopwords and the brand token (default: first
     word of the app name). Nothing is tracked or written. Terms are capped per call.
     """
@@ -453,7 +459,8 @@ async def pack_keyword_fields(
     any name/subtitle and never repeating a word across the storefront's locales.
     ``name``/``subtitle`` add a planned name/subtitle to that exclusion. Pass
     ``bulk_preview`` to ``metadata_bulk_preview`` to review the diff. ``warnings`` names
-    terms packed untranslated because no translation could be had.
+    terms packed untranslated because no translation could be had, and terms left out
+    because their App Store search failed.
     """
     cleaned = _clean_terms(terms, MAX_PACK_TERMS)
     storefront = _clean_storefront(storefront)
@@ -631,7 +638,8 @@ async def list_competitor_keywords(
 
     NOTE: this runs one iTunes search per tracked keyword (bounded concurrency),
     capped at the 50 most recently added keywords. Apps with more tracked
-    keywords are truncated.
+    keywords are truncated. ``search_failed`` marks a keyword whose search
+    failed: its ranks are unknown, not "unranked".
     """
     return await _check_competitor_keywords(app_id, competitor_id)
 

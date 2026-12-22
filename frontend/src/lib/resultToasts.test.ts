@@ -5,6 +5,7 @@ import {
   freeTrialToast,
   localizationSaveToast,
   priceApplyToast,
+  rankingsRefreshToast,
 } from "@/lib/resultToasts";
 import type { BulkLocalizationResponse, PriceApplyResponse } from "@/types";
 
@@ -37,6 +38,19 @@ describe("localizationSaveToast", () => {
 
   it("is green when nothing failed", () => {
     expect(localizationSaveToast(saved).color).toBe("green");
+  });
+});
+
+describe("rankingsRefreshToast", () => {
+  it("warns with the count when some searches failed", () => {
+    const toast = rankingsRefreshToast({ recorded: 4, failed: 2 }, ["US", "DE"]);
+    expect(toast.color).toBe("yellow");
+    expect(toast.message).toContain("Recorded 4 ranking(s) across US, DE.");
+    expect(toast.message).toContain("2 App Store search(es) failed");
+  });
+
+  it("is green when every search was answered", () => {
+    expect(rankingsRefreshToast({ recorded: 4, failed: 0 }).color).toBe("green");
   });
 });
 

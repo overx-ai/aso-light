@@ -56,6 +56,7 @@ from app.services.keyword_intel.free import (
 from app.services.keyword_intel.packer import PackCandidate
 from app.services.keywords.concurrency import gather_bounded
 from app.services.keywords.cross_localization import get_indexed_locales_for_territory
+from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.keywords.tracker import REFRESH_CONCURRENCY, KeywordRankingTracker
 from app.services.listing.errors import (
     InvalidProposalError,
@@ -108,25 +109,32 @@ KEYWORDS_FIELD = "keywords"
 
 
 def _term_out(score: FreeTermScore) -> BrainstormTerm:
-    value = PackCandidate(score.term, score.popularity, score.difficulty).value
+    value = (
+        round(PackCandidate(score.term, score.popularity, score.difficulty).value, 2)
+        if score.difficulty is not None else None
+    )
     return BrainstormTerm(
         term=score.term,
         popularity=score.popularity,
         difficulty=score.difficulty,
-        value=round(value, 2),
+        value=value,
         popularity_source=score.popularity_source,
     )
 
 
-def _row_value(row: KeywordIntelCache) -> float:
-    return float((row.extra or {}).get("value", 0.0))
+def _by_value(term: BrainstormTerm) -> tuple[bool, float]:
+    return term.value is None, -(term.value or 0.0)
+
+
+def _row_value(row: KeywordIntelCache) -> float | None:
+    return (row.extra or {}).get("value", 0.0)
 
 
 def _row_out(row: KeywordIntelCache) -> BrainstormTerm:
     return BrainstormTerm(
         term=row.keyword,
         popularity=row.volume_score or 0,
-        difficulty=row.difficulty_score or 0,
+        difficulty=row.difficulty_score,
         value=_row_value(row),
         popularity_source=row.popularity_source,
     )
@@ -247,9 +255,16 @@ class ListingOptimizerService:
         ][:BRAINSTORM_MAX_CANDIDATES]
         candidate_scores = await self.intel.score_terms(pool, storefront, asa_popularity=asa, brand=brand)
 
-        using_terms = sorted((_term_out(s) for s in seed_scores.scores), key=lambda t: -t.value)
-        scored = sorted((_term_out(s) for s in candidate_scores.scores), key=lambda t: -t.value)
-        missing = [t for t in scored if t.value > MISSING_MIN_VALUE and t.term not in using]
+        using_terms = sorted((_term_out(s) for s in seed_scores.scores), key=_by_value)
+        scored = sorted((_term_out(s) for s in candidate_scores.scores), key=_by_value)
+        searched = [*using_terms, *scored]
+        unscored = sum(t.difficulty is None for t in searched)
+        if searched and unscored == len(searched):
+            raise ITunesSearchError
+        missing = [
+            t for t in scored
+            if t.value is not None and t.value > MISSING_MIN_VALUE and t.term not in using
+        ]
 
         variants: list[VariantPickOut] = []
         if not competitor_track_id:
@@ -267,6 +282,7 @@ class ListingOptimizerService:
             competitor_track_id=competitor_track_id,
             using=using_terms,
             missing=missing,
+            unscored=unscored,
             variants=variants,
         )
 
@@ -390,8 +406,9 @@ class ListingOptimizerService:
         return BrainstormOut(
             storefront=storefront,
             source_locale=await self._source_locale(storefront),
-            using=sorted(by_status.get(STATUS_USING, []), key=lambda t: -t.value),
-            missing=sorted(by_status.get(STATUS_MISSING, []), key=lambda t: -t.value),
+            using=sorted(by_status.get(STATUS_USING, []), key=_by_value),
+            missing=sorted(by_status.get(STATUS_MISSING, []), key=_by_value),
+            unscored=sum(row.difficulty_score is None for row in rows),
             variants=[_variant_out(r) for r in await self._variant_rows()],
         )
 
@@ -402,10 +419,12 @@ class ListingOptimizerService:
 
     async def refresh_rankings(self) -> RankingsRefreshOut:
         territories = await self.live_storefronts()
-        recorded = await KeywordRankingTracker(self.session).refresh_rankings(
+        result = await KeywordRankingTracker(self.session).refresh_rankings(
             self.app.id, territories or None,
         )
-        return RankingsRefreshOut(territories=territories, recorded=recorded)
+        return RankingsRefreshOut(
+            territories=territories, recorded=result.recorded, failed=result.failed,
+        )
 
     async def _latest_ranks(self) -> dict[tuple[str, str], int | None]:
         """(keyword casefold, storefront) -> best latest rank across the keyword's trackings."""
@@ -495,7 +514,8 @@ class ListingOptimizerService:
             raise ListingNotBrainstormedError(
                 f"No brainstorm for storefront {storefront} yet; run the brainstorm first."
             )
-        ranked = sorted(rows, key=lambda r: -_row_value(r))
+        valued = [(value, r) for r in rows if (value := _row_value(r)) is not None]
+        ranked = [r for _, r in sorted(valued, key=lambda pair: -pair[0])]
         candidates = ranked[:MAX_PROPOSAL_CANDIDATES]
         current = await self._current(source_locale)
         payload = json.dumps({

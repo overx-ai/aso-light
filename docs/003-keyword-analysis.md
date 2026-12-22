@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-10-28
+updated: 2026-12-23
 ---
 
 # 003 - Keyword Analysis
@@ -61,6 +61,11 @@ GET https://itunes.apple.com/search
 
 Returns up to 200 app results in ranked order. The rank of the user's app = its position in results (1-indexed). If the app doesn't appear in top 200, rank is `null`.
 
+A refusal, a timeout or a body without a `results` list raises `ITunesSearchError` for `/search` and
+`/lookup` alike, so a failure is never read as "no results" ([bug 068](bugs/068-failed-itunes-search-saved-as-unranked.md)).
+REST answers 502, MCP a `ToolError`, both with the same fixed text. Exceptions: app icons are optional, so a failed icon
+lookup is skipped; in the competitor comparison only the failed keyword is marked `search_failed`.
+
 ## Keyword Ranking Tracker
 
 **File**: `backend/app/services/keywords/tracker.py` — `KeywordRankingTracker`
@@ -69,6 +74,9 @@ Given an app and its tracked keywords:
 1. For each `KeywordTracking` record, call `ITunesSearchService.search_apps()`
 2. Find the app's position by matching `asc_app_id`
 3. Store result as `KeywordRanking` record with `recorded_at` timestamp
+
+A failed search writes no row: the last known rank stays. The refresh returns `recorded` and `failed`, and is an
+error when every search failed.
 
 Rank change = `previous_rank - latest_rank` (positive = improved, negative = dropped).
 
@@ -136,7 +144,7 @@ the existing `bulk/apply`.
 
 | Step | REST (`/api/v1/apps/{id}/…`) | What it does |
 |---|---|---|
-| Brainstorm | `GET`/`POST listing/brainstorm` | `using` (own listing n-grams) vs `missing` (scored, not in listing), per-locale native variants. Runs in the background after apps sync for apps without one |
+| Brainstorm | `GET`/`POST listing/brainstorm` | `using` (own listing n-grams) vs `missing` (scored, not in listing), per-locale native variants. A term whose search failed has `null` difficulty and value, is never `missing` or proposed, and counts in `unscored`; if every search failed, the run is an error and the stored result stays. Runs in the background after apps sync for apps without one |
 | Gaps | `GET listing/gaps`, `POST listing/rankings/refresh` | Keyword × market grid; `missing_localized` when the term ranks poorly and its variant is absent. Refresh covers live storefronts, capped by `MAX_TRACKED_TERRITORIES` |
 | Propose | `POST listing/proposals` | LLM → 3 name/subtitle/keyword sets, invalid ones dropped, Σ popularity vs current; counts against the monthly AI cap |
 | Localize | `POST listing/localize` | Chosen set → live locales in batches of 4 (`remaining_locales`); respects `editable_fields`; saves a `listing_drafts` row |

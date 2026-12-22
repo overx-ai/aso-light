@@ -23,6 +23,7 @@ from app.services.keyword_intel.free import (
 )
 from app.services.keyword_intel.tokenize import core_words, covers_core, segments, words
 from app.services.keywords.concurrency import gather_bounded
+from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.keywords.tracker import REFRESH_CONCURRENCY
 
 MAX_NICHE_TERMS = 60
@@ -188,9 +189,12 @@ class NicheFinder:
             popularity = await self._intel.popularity(term, storefront)
             if popularity < NICHE_MIN_POPULARITY:
                 return None
-            results = await self._intel.top_results(term, storefront)
-            # search_apps swallows HTTP errors as []; a searched term never has zero results,
-            # so scoring one would rank an outage as a wide-open niche.
+            try:
+                results = await self._intel.top_results(term, storefront)
+            except ITunesSearchError:
+                results = []
+            # A searched term never has zero results, so an empty answer is as suspect as a
+            # failed one: scoring it would rank an outage as a wide-open niche.
             if not results:
                 skipped += 1
                 return None

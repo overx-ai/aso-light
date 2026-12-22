@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import asdict
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -10,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.v1._deps import _get_verified_app
+from app.api.v1._deps import _get_verified_app, itunes_http_exception
 from app.core.ratelimit import rate_limit
 from app.core.security import get_current_user
 from app.db.session import get_session
@@ -31,6 +32,7 @@ from app.schemas.keyword import (
 )
 from app.services.keywords.cross_localization import get_cross_localization_table
 from app.services.keywords.itunes_search import (
+    ITunesSearchError,
     ITunesSearchService,
     is_valid_track_id,
 )
@@ -128,7 +130,10 @@ async def search_keywords(
     the shared backend IP.
     """
     service = ITunesSearchService()
-    results = await service.search_apps(term, country)
+    try:
+        results = await service.search_apps(term, country)
+    except ITunesSearchError as exc:
+        raise itunes_http_exception(exc) from exc
     return [SearchResult(**r) for r in results]
 
 
@@ -333,14 +338,19 @@ async def refresh_keyword_rankings(
     current_user: dict[str, Any] = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, int]:
-    """Refresh rankings for all tracked keywords of an app."""
+    """Refresh rankings for all tracked keywords of an app.
+
+    ``failed`` counts the iTunes searches that gave no answer; they write no
+    ranking. 502 when every search failed.
+    """
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
 
     tracker = KeywordRankingTracker(session)
-    recorded = await tracker.refresh_rankings(app_id)
-
-    return {"recorded": recorded}
+    try:
+        return asdict(await tracker.refresh_rankings(app_id))
+    except ITunesSearchError as exc:
+        raise itunes_http_exception(exc) from exc
 
 
 # ------------------------------------------------------------------
@@ -510,7 +520,7 @@ async def _compute_competitor_keyword_matrix(
     for keyword_text, search_results in zip(keyword_texts, batch, strict=True):
         our_rank: int | None = None
         comp_rank: int | None = None
-        for sr in search_results:
+        for sr in search_results or []:
             if sr["app_id"] == our_app_id:
                 our_rank = sr["position"]
             if sr["app_id"] == competitor_app_id:
@@ -521,6 +531,7 @@ async def _compute_competitor_keyword_matrix(
                 competitor_rank=comp_rank,
                 our_rank=our_rank,
                 territory_code="US",
+                search_failed=search_results is None,
             )
         )
     return results
