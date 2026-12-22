@@ -4,7 +4,7 @@ title: "Saving one metadata field wipes unsaved edits in the others"
 status: open
 priority: p1
 created: 2026-12-02
-updated: 2026-12-02
+updated: 2026-12-22
 source: review 2026-12-02
 repo: aso-light
 files: frontend/src/components/metadata/LocaleEditor.tsx, frontend/src/components/metadata/localeDraft.ts, frontend/src/components/metadata/localeDraft.test.ts
@@ -20,12 +20,31 @@ Metadata → edit description and keywords → save description: the keywords ed
 
 ## Root cause
 
-Object identity of `localeGroup` is used as the reset trigger.
+The reset effect ran whenever `localeGroup` changed identity, and every new snapshot builds a new one. It did not look
+at whether a field had unsaved text. Every save refetches the snapshot, so every save reset all nine fields, also the
+text typed into the saved field while the request ran.
+
+A second way to lose the text: `MetadataPage` replaced the whole editor with an error when a refetch failed.
 
 ## Fix
 
-Reset drafts only when the locale changes; on a refetch, update a field's draft only if it is not dirty (draft equals the previous server value). Put that merge in a pure function so it is testable.
+- `reconcileDrafts` in `frontend/src/components/metadata/localeDraft.ts` decides per field. The draft follows the
+  server only if it equals the previous server value. A new app, locale, or AppInfo or version id resets the field.
+- When a save finishes, the text that was sent counts as the previous server value. A value the server normalised
+  replaces the draft; text typed during the save stays and is unsaved.
+- `LocaleEditor` calls it during render when the snapshot, app or locale changes. The effect is gone.
+- The field rows remount when the locale changes, so a save or translation started in one locale no longer writes into
+  another.
+- `MetadataPage` shows a failed refetch above the editor and keeps the editor.
+
+Unchanged: switching the locale discards unsaved edits without a warning.
+
+Known limit: if the server value of a field with unsaved text changes, the user's text stays and nothing shows the
+newer value. Saving overwrites it.
 
 ## Regression test
 
-`localeDraft.test.ts`: a refetch with one dirty field keeps it and refreshes the clean ones; switching locale resets all.
+`frontend/src/components/metadata/localeDraft.test.ts`: a refetch with one dirty field keeps it and refreshes the clean
+ones; a server change under a dirty field keeps the text; switching the locale resets all; another version resets only
+the version fields; a saved field is clean and follows the server; text typed during the save stays; a first save that
+creates the localization keeps the other fields. The component wiring has no automated test.

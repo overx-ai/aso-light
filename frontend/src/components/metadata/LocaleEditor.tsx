@@ -26,10 +26,15 @@ import type {
   MetadataKind,
 } from "@/types";
 import {
+  FIELD_CONFIGS,
   fieldsForKind,
   type FieldConfig,
   type FieldKey,
 } from "@/components/metadata/fieldConfig";
+import {
+  reconcileDrafts,
+  type ServerField,
+} from "@/components/metadata/localeDraft";
 import { localeWithCode } from "@/components/metadata/localeLabel";
 import CharLimitCounter from "@/components/metadata/CharLimitCounter";
 import KeywordCoverageBadge from "@/components/metadata/KeywordCoverageBadge";
@@ -73,13 +78,36 @@ function rowValue(row: AppMetadataLocalization | undefined, key: FieldKey): stri
   return raw ?? "";
 }
 
+function serverFields(
+  appId: number,
+  locale: string | null,
+  group: LocaleGroup | undefined,
+  state: AppMetadataSnapshot["state"],
+): Record<string, ServerField> {
+  return Object.fromEntries(
+    FIELD_CONFIGS.map(({ key, kind }) => {
+      const isAppInfo = kind === "app_info";
+      const parentId = isAppInfo ? state.app_info_id : state.editable_version_id;
+      return [
+        key,
+        {
+          scope: `${appId}/${locale}/${parentId}`,
+          server: rowValue(isAppInfo ? group?.appInfo : group?.version, key),
+        },
+      ];
+    }),
+  );
+}
+
 interface FieldRowProps {
   appId: number;
   field: FieldConfig;
   locale: string;
   row: AppMetadataLocalization | undefined;
+  original: string;
   draft: string;
   setDraft: (value: string) => void;
+  onSaved: (submitted: string, stored: string) => void;
   editable: boolean;
   sourceLocale: string | null;
 }
@@ -89,8 +117,10 @@ function FieldRow({
   field,
   locale,
   row,
+  original,
   draft,
   setDraft,
+  onSaved,
   editable,
   sourceLocale,
 }: FieldRowProps) {
@@ -98,7 +128,6 @@ function FieldRow({
   const createMutation = useCreateLocale(appId);
   const updateMutation = useUpdateLocale(appId);
 
-  const original = rowValue(row, field.key);
   const dirty = draft !== original;
   const isSaving = updateMutation.isPending || createMutation.isPending;
   const overLimit = field.charLimit != null && draft.length > field.charLimit;
@@ -106,11 +135,11 @@ function FieldRow({
   const onSave = () => {
     if (!editable || !dirty || overLimit) return;
     const body: LocaleUpsertIn = { [field.key]: draft } as LocaleUpsertIn;
-    if (row) {
-      updateMutation.mutate({ kind: field.kind, locale, body });
-    } else {
-      createMutation.mutate({ kind: field.kind, locale, body });
-    }
+    const save = row ? updateMutation : createMutation;
+    save.mutate(
+      { kind: field.kind, locale, body },
+      { onSuccess: (stored) => onSaved(draft, rowValue(stored, field.key)) },
+    );
   };
 
   const canTranslate =
@@ -300,32 +329,38 @@ export default function LocaleEditor({
     [snapshot.state.editable_fields],
   );
 
-  // Per-field draft state, keyed by field name. Reset whenever the locale
-  // changes or the snapshot is refreshed (synced_at bump triggers re-render).
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-
   const localeGroup = selectedLocale ? grouped.get(selectedLocale) : undefined;
 
-  useEffect(() => {
-    if (!localeGroup) {
-      setDrafts({});
-      return;
-    }
-    const next: Record<string, string> = {};
-    for (const cfg of [
-      ...fieldsForKind("app_info"),
-      ...fieldsForKind("version"),
-    ]) {
-      const row = cfg.kind === "app_info" ? localeGroup.appInfo : localeGroup.version;
-      next[cfg.key] = rowValue(row, cfg.key);
-    }
-    setDrafts(next);
-  }, [
-    localeGroup?.appInfo?.synced_at,
-    localeGroup?.version?.synced_at,
-    selectedLocale,
-    localeGroup,
-  ]);
+  const server = useMemo(
+    () => serverFields(appId, selectedLocale, localeGroup, snapshot.state),
+    [appId, selectedLocale, localeGroup, snapshot.state],
+  );
+  const [{ syncedWith, drafts }, setDraftState] = useState(() => ({
+    syncedWith: server,
+    drafts: reconcileDrafts({}, server),
+  }));
+  if (syncedWith !== server) {
+    setDraftState({
+      syncedWith: server,
+      drafts: reconcileDrafts(drafts, server),
+    });
+  }
+
+  const setDraft = (key: FieldKey, draft: string) =>
+    setDraftState((s) => ({
+      ...s,
+      drafts: { ...s.drafts, [key]: { ...s.drafts[key], draft } },
+    }));
+
+  const settleSave = (key: FieldKey, submitted: string, stored: string) =>
+    setDraftState((s) => ({
+      ...s,
+      drafts: reconcileDrafts(
+        s.drafts,
+        { [key]: { scope: s.drafts[key].scope, server: stored } },
+        { [key]: submitted },
+      ),
+    }));
 
   const coverageQuery = useKeywordCoverage(appId);
   const coverageForLocale = useMemo(() => {
@@ -351,13 +386,17 @@ export default function LocaleEditor({
     const row = kind === "app_info" ? localeGroup?.appInfo : localeGroup?.version;
     return fieldsForKind(kind).map((cfg) => (
       <FieldRow
-        key={cfg.key}
+        // Remounting per scope drops the callbacks of a save or translation
+        // that was started for another locale.
+        key={`${drafts[cfg.key].scope}/${cfg.key}`}
         appId={appId}
         field={cfg}
         locale={selectedLocale ?? ""}
         row={row}
-        draft={drafts[cfg.key] ?? ""}
-        setDraft={(v) => setDrafts((d) => ({ ...d, [cfg.key]: v }))}
+        original={drafts[cfg.key].server}
+        draft={drafts[cfg.key].draft}
+        setDraft={(v) => setDraft(cfg.key, v)}
+        onSaved={(submitted, stored) => settleSave(cfg.key, submitted, stored)}
         editable={editableFields.has(cfg.key)}
         sourceLocale={sourceLocale}
       />

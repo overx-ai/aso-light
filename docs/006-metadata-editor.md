@@ -117,7 +117,7 @@ Error mapping:
 | Component | Purpose |
 |-----------|---------|
 | `MetadataHeader.tsx` | App name, "Sync from ASC" button, editable-state badge (green/yellow/gray), relative-time last-sync chip |
-| `LocaleEditor.tsx` | Single-locale form with App Info + Version columns. Per-field `<CharLimitCounter>`. Inline "Translate from..." button → Claude suggestions as clickable chips (cached → gray, fresh → blue). Read-only badge when field not in `editable_fields`. Save disabled while pristine OR over char limit. |
+| `LocaleEditor.tsx` | Single-locale form with App Info + Version columns. Per-field `<CharLimitCounter>`. Inline "Translate from..." button → Claude suggestions as clickable chips (cached → gray, fresh → blue). Read-only badge when field not in `editable_fields`. Save disabled while pristine OR over char limit. A refetch updates only fields without unsaved text (`localeDraft.ts`); switching the locale, or a new version being edited, discards unsaved text. |
 | `MetadataGrid.tsx` | mantine-datatable: rows = locales, columns = name/subtitle/keywords/promo (truncated 60ch). Row click → switches to single-locale tab. |
 | `BulkFanoutDrawer.tsx` | Right-side 50% drawer. Field/source/value/targets form. Auto-fills value from source locale. Preview table → diff inspection → Apply. 50-locale cap enforced client-side too. |
 | `CharLimitCounter.tsx` | `{value.length}/{limit}` chip, colored by state |

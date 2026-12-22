@@ -56,14 +56,15 @@ export default function MetadataPage() {
     );
   }
 
-  if (error) {
-    return (
-      <Container size="xl">
-        <Alert color="red" icon={<IconAlertCircle size={16} />} title="Failed to load metadata">
-          {(error as Error).message ?? "Unknown error"}
-        </Alert>
-      </Container>
-    );
+  const errorAlert = error && (
+    <Alert color="red" icon={<IconAlertCircle size={16} />} title="Failed to load metadata">
+      {(error as Error).message ?? "Unknown error"}
+    </Alert>
+  );
+
+  // With a snapshot in hand the editor stays mounted: it holds unsaved text.
+  if (errorAlert && !snapshot) {
+    return <Container size="xl">{errorAlert}</Container>;
   }
 
   if (snapshot == null) {
@@ -86,6 +87,7 @@ export default function MetadataPage() {
           syncing={sync.isPending}
           onSync={() => sync.mutate(appId)}
         />
+        {errorAlert}
         <Tabs
           value={activeTab}
           onChange={(v) => setActiveTab((v as ActiveTab) ?? "single")}
