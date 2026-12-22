@@ -6,6 +6,9 @@ are re-pointed, so new purchases get the new product while the mobile app's
 offering and package identifiers stay the same. The old RevenueCat product is
 left active.
 
+The entitlements can gain the new product at any time. Packages feed live
+paywalls, so they wait until Apple has approved it.
+
 Everything is read before the first write, and any read that fails stops the
 swap: a holder that could not be read must not be taken for one that does not
 carry the old product.
@@ -27,6 +30,10 @@ logger = logging.getLogger(__name__)
 OLD_PRODUCT_LEFT_ACTIVE_DETAIL = (
     "left active: existing subscribers still bill on it; archive it by hand "
     "once none remain"
+)
+PACKAGES_WAITING_DETAIL = (
+    "{count} package(s) still point to the old product: submit the new product "
+    "for review, and once Apple has approved it run the retry for this operation"
 )
 
 
@@ -64,8 +71,10 @@ class RevenueCatProductSwap:
         new_store_id: str,
         product_type: str = "subscription",
         display_name: str | None = None,
+        *,
+        new_product_approved: bool,
     ) -> dict[str, Any]:
-        """Run the full swap.
+        """Run the swap; without Apple's approval, everything but the packages.
 
         Returns:
             Dict with per-step status (used by the orchestrator to write
@@ -204,7 +213,49 @@ class RevenueCatProductSwap:
                 )
         self._close_counted_step(steps["attach_to_entitlements"])
 
-        # 5. Attach new product to packages
+        # 5. Move the packages, or leave every one of them as it is
+        packages_waiting = 0 if new_product_approved else len(attached_packages)
+        if packages_waiting:
+            for name in ("attach_to_packages", "detach_old_from_packages"):
+                steps[name].update(
+                    status="skipped", total=packages_waiting,
+                    detail=PACKAGES_WAITING_DETAIL.format(count=packages_waiting),
+                )
+        else:
+            await self._repoint_packages(
+                old_product_id, new_product_id, packages_to_attach,
+                repointed_packages, steps, errors,
+            )
+
+        # The old product is never archived here: it is what maps existing
+        # subscribers' renewals to their entitlement, and whether RevenueCat
+        # keeps granting access for an archived product is unverified.
+        steps["archive_old_product"].update(
+            status="skipped", detail=OLD_PRODUCT_LEFT_ACTIVE_DETAIL,
+        )
+
+        return {
+            "steps": steps,
+            "errors": errors,
+            "old_product_id": old_product_id,
+            "new_product_id": new_product_id,
+            "packages_waiting": packages_waiting,
+            "attached_entitlements": attached_entitlement_ids,
+            "attached_packages": [
+                {"offering_id": off, "package_id": pkg}
+                for off, pkg in attached_packages
+            ],
+        }
+
+    async def _repoint_packages(
+        self,
+        old_product_id: str,
+        new_product_id: str,
+        packages_to_attach: list[tuple[str, str]],
+        repointed_packages: list[tuple[str, str]],
+        steps: dict[str, Any],
+        errors: list[str],
+    ) -> None:
         steps["attach_to_packages"].update(
             total=len(packages_to_attach), status="running",
         )
@@ -221,7 +272,7 @@ class RevenueCatProductSwap:
                 )
         self._close_counted_step(steps["attach_to_packages"])
 
-        # 6. Detach the old product, only from packages that now carry the new one
+        # Detach the old product, only from packages that now carry the new one
         steps["detach_old_from_packages"].update(
             total=len(repointed_packages), status="running",
         )
@@ -236,22 +287,3 @@ class RevenueCatProductSwap:
                     f"detach_old_from_packages[{off_id}/{pkg_id}]: {exc}"
                 )
         self._close_counted_step(steps["detach_old_from_packages"])
-
-        # The old product is never archived here: it is what maps existing
-        # subscribers' renewals to their entitlement, and whether RevenueCat
-        # keeps granting access for an archived product is unverified.
-        steps["archive_old_product"].update(
-            status="skipped", detail=OLD_PRODUCT_LEFT_ACTIVE_DETAIL,
-        )
-
-        return {
-            "steps": steps,
-            "errors": errors,
-            "old_product_id": old_product_id,
-            "new_product_id": new_product_id,
-            "attached_entitlements": attached_entitlement_ids,
-            "attached_packages": [
-                {"offering_id": off, "package_id": pkg}
-                for off, pkg in attached_packages
-            ],
-        }

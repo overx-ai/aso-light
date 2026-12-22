@@ -36,14 +36,30 @@ a product is created. The only path to change either is:
 3. Archive the old product so new acquisitions stop while existing
    subscribers keep billing.
 4. Add the new `productId` to the RevenueCat entitlements that hold the old
-   one, and re-point offering packages from the old `productId` to the new one.
+   one.
+5. Once Apple has approved the new product, re-point offering packages from the
+   old `productId` to the new one.
 
 The clone subsystem (`POST /apps/{app_id}/subscriptions/{sub_id}/clone` with
 `auto_archive=true`, `swap_revenuecat=true`, or the `swap_subscription_product`
-MCP tool) does all four steps in a single operation. `auto_archive` and
-`swap_revenuecat` both default to `false` on the REST body, the web modal and the
-MCP tools alike: the old product is archived and RevenueCat is rewired only when
-the caller asks for it.
+MCP tool) does steps 1–4 in a single operation, and step 5 too if the new product
+is already approved. `auto_archive` and `swap_revenuecat` both default to `false`
+on the REST body and the MCP tools. In the web window, archiving is off by default
+and "Update RevenueCat" is **on**.
+
+**Packages wait for Apple's approval.** A new product cannot be bought until Apple
+approves it, and submitting it is manual. The operation reads the new product's
+state from Apple; anything but `APPROVED`, or a failed read, leaves every package
+as it is. `attach_to_packages` and `detach_old_from_packages` are then `skipped`
+with the number of waiting packages, and the operation is `partial`. Submit the
+new product, and after the approval retry the operation: `clone_retry_operation`,
+or reopen the clone window on the old product and open the unfinished operation.
+A retry of an operation whose App Store Connect steps all completed writes nothing
+at Apple. A retry after a failed App Store Connect step runs the clone again, also
+on a product that is approved by then.
+
+With `auto_archive` the old product goes off sale at once, before the new one is
+approved, so new customers can buy neither until the approval.
 
 The archive runs only after a complete clone. If any earlier step failed
 (availability, localizations, prices, intro offers, review screenshot), the
@@ -66,13 +82,14 @@ what Apple uses to enforce "one intro offer per group lifetime."
 
 ## 2. What the backend has already done for you
 
-After a successful swap (`status == "done"`):
+After a finished swap (`status == "done"`; `partial` means a retry is still needed):
 
 - New subscription/IAP exists in App Store Connect with the new `productId`,
   in the same subscription group, with localizations / prices / intro offers /
   review screenshot copied from the source.
-- Old subscription/IAP is archived. Existing subscribers keep billing on it
-  until they cancel or their renewal lapses; new acquisitions are blocked.
+- With `auto_archive`, the old subscription is archived. Existing subscribers keep
+  billing on it until they cancel or their renewal lapses; new acquisitions are
+  blocked. Apple has no API to archive an IAP, so an old IAP stays live.
 - If RevenueCat was configured (`swap_revenuecat=true` and an RC credential
   exists on the app):
   - Every entitlement that referenced the old `productId` now references the
@@ -240,7 +257,8 @@ group-level invariants continue to work without any iOS or backend change:
      each step's status.)
 2. **RevenueCat dashboard** (if RC is wired)
    - Every entitlement that referenced the old product references both products.
-   - Every offering package points at the new product.
+   - Every offering package points at the new product (only after the approval and
+     the retry).
    - The old product is still active in RC and attached to no package.
    - The MCP tool's `revenuecat_steps` field confirms each of these.
 3. **Sandbox**
@@ -304,8 +322,8 @@ id (`x.v2 → x.v3`).
 If RC step failed (`revenuecat_steps` shows errors) but ASC step succeeded:
 retry the operation (`POST /apps/{app_id}/clone-operations/{op_id}/retry` or
 the `clone_retry_operation` tool) — it only finishes what is missing. To fix it
-by hand instead, attach the new productId to the entitlements + packages that
-hold the old one, then detach the old one **from the packages only**. Never
+by hand instead, and only once Apple has approved the new product, attach the new
+productId to the entitlements + packages that hold the old one, then detach the old one **from the packages only**. Never
 detach the old productId from an entitlement: existing subscribers bill on it.
 
 ---

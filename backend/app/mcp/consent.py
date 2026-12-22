@@ -47,7 +47,7 @@ _MAX_PENDING = 512
 
 _SWAP_REVENUECAT_IMPACT = (
     "can add the new product to RevenueCat entitlements (the old one stays "
-    "attached) and re-point offering packages to it"
+    "attached) and re-point offering packages to it once Apple has approved it"
 )
 
 # Tool -> what it destroys, in the caller's words. Membership in this mapping IS

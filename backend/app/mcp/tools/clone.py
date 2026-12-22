@@ -57,10 +57,11 @@ async def clone_get_operation(app_id: int, op_id: int) -> CloneOperationOut:
 
 @mcp.tool(name="clone_retry_operation")
 async def clone_retry_operation(app_id: int, op_id: int) -> CloneOperationOut:
-    """Re-run a clone/swap for the same target productId.
+    """Finish a clone/swap for the same target productId.
 
-    Idempotent — the cloners detect already-created ASC objects and skip
-    successful steps, so this is safe after a partial failure. Ungated by
+    Run it after Apple approves the new product to move the RevenueCat packages:
+    when the App Store Connect steps all completed, nothing is written at Apple.
+    After a failed step the clone runs again and skips most of what exists. Ungated by
     design: it resumes an operation the user already consented to.
     """
     async with session_scope() as session:

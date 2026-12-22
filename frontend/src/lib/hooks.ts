@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
 import api, { apiErrorMessage } from "@/lib/api";
+import { failedStepCount, packagesWaitingDetail } from "@/lib/cloneOperation";
 import {
   availabilityUpdateToast,
   localizationSaveToast,
@@ -2311,15 +2312,19 @@ export function useCloneSubOrIAP() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.cloneOperations(variables.appId),
       });
-      const failedSteps = [
-        ...data.asc_steps,
-        ...data.revenuecat_steps,
-      ].filter((s) => s.status === "failed").length;
+      const failedSteps = failedStepCount(data);
+      const waiting = packagesWaitingDetail(data);
       if (data.status === "done") {
         notifications.show({
           title: "Clone complete",
-          message: `New product ${data.target_product_id} created and RevenueCat updated.`,
+          message: `New product ${data.target_product_id} created.`,
           color: "green",
+        });
+      } else if (waiting && failedSteps === 0) {
+        notifications.show({
+          title: "New product created, packages not switched yet",
+          message: waiting,
+          color: "yellow",
         });
       } else if (data.status === "partial") {
         notifications.show({

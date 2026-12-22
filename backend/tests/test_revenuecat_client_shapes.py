@@ -391,7 +391,9 @@ async def test_a_full_swap(connect):
         "pkg_year": [], "pkg_month": ["prod_play", "prod_old"], "pkg_play": ["prod_play"],
     }
 
-    result = await RevenueCatProductSwap(connect(server), IOS_APP).swap(OLD_STORE_ID, NEW_STORE_ID)
+    result = await RevenueCatProductSwap(connect(server), IOS_APP).swap(
+        OLD_STORE_ID, NEW_STORE_ID, new_product_approved=True,
+    )
 
     assert result["errors"] == []
     assert server.entitlements == {
@@ -440,7 +442,9 @@ async def test_a_swap_that_cannot_read_everything_writes_nothing(connect, break_
     server.packages["pkg_b"] = ["prod_old"]
     break_server(server)
 
-    result = await RevenueCatProductSwap(connect(server), None).swap(OLD_STORE_ID, NEW_STORE_ID)
+    result = await RevenueCatProductSwap(connect(server), None).swap(
+        OLD_STORE_ID, NEW_STORE_ID, new_product_approved=True,
+    )
 
     assert len(result["errors"]) == 1
     assert "failed" in {step["status"] for step in result["steps"].values()}

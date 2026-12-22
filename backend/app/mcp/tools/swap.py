@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1._deps import _get_asc_client_for_app
 from app.api.v1.clone import (
     _IAP_TYPE_TO_RC,
+    RC_PACKAGES_WAITING_WARNING,
     RC_SWAP_GATED_WARNING,
     _row_to_out,
     finalize_swap,
@@ -62,6 +63,7 @@ def _ios_checklist(
     rc_swap_ok: bool,
     target_asc_id: str | None,
     warnings: list[str] | None = None,
+    rc_swap_requested: bool = True,
 ) -> list[str]:
     """Compose the iOS-side checklist from the swap outcome.
 
@@ -97,6 +99,23 @@ def _ios_checklist(
         items.append(
             "Do not change iOS yet: the retry finishes the new product and then "
             f"updates RevenueCat. Path 1 / Path 2 guidance: {IOS_DOC_PATH}.",
+        )
+    elif RC_PACKAGES_WAITING_WARNING in warnings:
+        items += [
+            "Submit the new product for review in App Store Connect. Only after "
+            "Apple approves it, run clone_retry_operation for this operation: it "
+            "moves the RevenueCat packages and writes nothing at Apple. Do not "
+            "attach the new productId to a package by hand before that.",
+            "Do not ship an iOS change that uses the new productId yet. Path 1 / "
+            f"Path 2 guidance for after the approval: {IOS_DOC_PATH}.",
+        ]
+    elif rc_connected and not rc_swap_requested:
+        items.append(
+            "RevenueCat was not updated, because this call did not ask for it: "
+            "offerings still return the old productId and no entitlement grants "
+            "the new one. Attach the new productId to the entitlements that hold "
+            "the old one now, and to the packages only after Apple approves it. "
+            f"Then follow Path 1 / Path 2 in {IOS_DOC_PATH}.",
         )
     elif rc_connected and not rc_swap_ok:
         items += [
@@ -136,11 +155,12 @@ def _to_swap_response(
     target_asc_id: str | None,
     warnings: list[str],
     archive_status: str | None,
+    rc_swap_requested: bool,
 ) -> SwapResponse:
     return SwapResponse(
         **op_out_dict,
         ios_checklist=_ios_checklist(
-            rc_connected, rc_swap_ok, target_asc_id, warnings,
+            rc_connected, rc_swap_ok, target_asc_id, warnings, rc_swap_requested,
         ),
         ios_doc_url=IOS_DOC_PATH,
         transition_window_note=(
@@ -195,6 +215,7 @@ async def _finalize_swap(
         target_asc_id=op.target_asc_id,
         warnings=health["warnings"],
         archive_status=archive_status,
+        rc_swap_requested=swap_revenuecat,
     )
 
 
@@ -219,7 +240,9 @@ async def swap_subscription_product(
     + review screenshot, archives the old subscription (if ``auto_archive``),
     then adds the new productId to RevenueCat entitlements (the old one stays
     attached) and re-points offering packages to it (if ``swap_revenuecat`` and
-    RC is configured).
+    RC is configured). Packages move only once Apple has approved the new
+    product: until then the operation is ``partial``, and
+    ``clone_retry_operation`` after the approval finishes it.
 
     Returns a SwapResponse including an iOS-side checklist tailored to the
     actual outcome.
@@ -296,8 +319,9 @@ async def swap_iap(
     """Swap an IAP's productId end-to-end (ASC + RevenueCat).
 
     Same shape as ``swap_subscription_product`` but for non-renewing /
-    consumable / non-consumable IAPs. Apple has no IAP-archive API, so the old
-    IAP stays live whatever ``auto_archive`` says.
+    consumable / non-consumable IAPs, including the wait for Apple's approval.
+    Apple has no IAP-archive API, so the old IAP stays live whatever
+    ``auto_archive`` says.
     """
     async with session_scope() as session:
         user_id = get_user_id()

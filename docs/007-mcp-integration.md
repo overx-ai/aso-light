@@ -188,6 +188,8 @@ apply path will tell you so with a 409. Background:
 5. `clone_get_operation(app_id, op_id)` to read per-step status afterwards, and
    `clone_retry_operation` to resume a partial failure — a swap is a long
    multi-step operation, and these are how you avoid going blind mid-flight.
+   RevenueCat packages move only after Apple approves the new product: run
+   `clone_retry_operation` then.
 
 **Optimize keywords for a locale**
 1. `aso_aso_check(app_id)` → see metadata gaps

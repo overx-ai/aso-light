@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Modal,
   Stack,
@@ -21,10 +21,16 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import {
+  useCloneOperations,
   useClonePreview,
   useCloneSubOrIAP,
   useRetryCloneOperation,
 } from "@/lib/hooks";
+import {
+  failedStepCount,
+  findWaitingOperation,
+  packagesWaitingDetail,
+} from "@/lib/cloneOperation";
 import type {
   CloneOperationOut,
   CloneScope,
@@ -120,6 +126,7 @@ export default function CloneVersionBumpModal({
   const previewQuery = useClonePreview(appId, opened ? targetKey : null);
   const cloneMutation = useCloneSubOrIAP();
   const retryMutation = useRetryCloneOperation();
+  const operationsQuery = useCloneOperations(opened ? appId : "");
 
   const [newProductId, setNewProductId] = useState("");
   const [newName, setNewName] = useState("");
@@ -142,14 +149,18 @@ export default function CloneVersionBumpModal({
   }, [previewQuery.data, operation]);
 
   const preview = previewQuery.data;
-  const failedSteps = useMemo(() => {
-    if (!operation) return 0;
-    return [...operation.asc_steps, ...operation.revenuecat_steps].filter(
-      (s) => s.status === "failed",
-    ).length;
-  }, [operation]);
+  const failedSteps = operation ? failedStepCount(operation) : 0;
+  const packagesWaiting = operation ? packagesWaitingDetail(operation) : null;
 
   if (!target) return null;
+
+  const waitingOperation = operation
+    ? undefined
+    : findWaitingOperation(
+        operationsQuery.data ?? [],
+        target.kind,
+        target.kind === "subscription" ? target.subId : target.iapId,
+      );
 
   const handleSubmit = () => {
     cloneMutation.mutate(
@@ -209,6 +220,27 @@ export default function CloneVersionBumpModal({
           changes.
         </Alert>
 
+        {waitingOperation ? (
+          <Alert
+            color="yellow"
+            icon={<IconAlertCircle size={16} />}
+            variant="light"
+            title={`Not finished: ${waitingOperation.target_product_id}`}
+          >
+            <Stack gap="xs" align="flex-start">
+              <Text size="sm">{packagesWaitingDetail(waitingOperation)}</Text>
+              <Button
+                size="xs"
+                variant="light"
+                color="yellow"
+                onClick={() => setOperation(waitingOperation)}
+              >
+                Open this operation
+              </Button>
+            </Stack>
+          </Alert>
+        ) : null}
+
         {previewQuery.isLoading ? (
           <Group>
             <Loader size="sm" />
@@ -242,9 +274,10 @@ export default function CloneVersionBumpModal({
             {preview.revenuecat_connected ? (
               preview.revenuecat_old_product_found ? (
                 <Text size="xs" c="dimmed">
-                  RevenueCat: will swap on{" "}
-                  {preview.revenuecat_attached_entitlements} entitlement(s)
-                  and {preview.revenuecat_attached_packages} package(s).
+                  RevenueCat: will add the new product to{" "}
+                  {preview.revenuecat_attached_entitlements} entitlement(s) now.{" "}
+                  {preview.revenuecat_attached_packages} package(s) change only
+                  after Apple approves the new product.
                 </Text>
               ) : (
                 <Text size="xs" c="orange">
@@ -408,10 +441,16 @@ export default function CloneVersionBumpModal({
             </Stack>
             {operation.error_log.length > 0 ? (
               <Alert
-                color="red"
-                icon={<IconX size={16} />}
+                color={failedSteps > 0 ? "red" : "yellow"}
+                icon={
+                  failedSteps > 0 ? (
+                    <IconX size={16} />
+                  ) : (
+                    <IconAlertCircle size={16} />
+                  )
+                }
                 variant="light"
-                title={`${operation.error_log.length} error(s)`}
+                title={`${operation.error_log.length} ${failedSteps > 0 ? "error(s)" : "warning(s)"}`}
               >
                 <Stack gap={2}>
                   {operation.error_log.slice(0, 6).map((err, i) => (
@@ -438,14 +477,16 @@ export default function CloneVersionBumpModal({
             >
               Run clone
             </Button>
-          ) : failedSteps > 0 ? (
+          ) : failedSteps > 0 || packagesWaiting ? (
             <Button
               onClick={handleRetry}
               loading={retryMutation.isPending}
               leftSection={<IconRefresh size={16} />}
               color="yellow"
             >
-              Retry {failedSteps} failed step(s)
+              {failedSteps > 0
+                ? `Retry ${failedSteps} failed step(s)`
+                : "Retry after Apple's approval"}
             </Button>
           ) : (
             <Button onClick={handleClose} color="green">

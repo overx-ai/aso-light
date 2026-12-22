@@ -54,6 +54,10 @@ The client was written without a recorded response, and the only swap test used 
 
 Not known from the document: whether one package may hold two App Store products at once. Attach still runs before detach (bug 041), so if RevenueCat refuses, the old product stays and the operation is `partial`.
 
+**Packages wait for Apple's approval.** With working requests the swap would have moved live packages to a product Apple had not approved, which nobody can buy. `finalize_swap` now reads the new product's state from Apple. Unless it is `APPROVED`, the entitlements gain the new product but both package steps are `skipped`, and the operation is `partial` with a warning. A retry of an operation whose Apple steps all completed runs only the RevenueCat part, because a second clone run writes to the product again (availability, screenshot, an IAP's whole price schedule). The clone window finds the unfinished operation again and offers the retry. `rc_swap_ok` is false while packages wait and when no RevenueCat swap was requested.
+
 ## Regression test
 
 `backend/tests/test_revenuecat_client_shapes.py`: the real client against a fake server that answers 404 and 400 for whatever the document does not have. Covers pages and nested pages, the host check, package and entitlement writes, a new current offering, the product search, a non-renewing product, a full swap, and swaps that must write nothing because something could not be read.
+
+`backend/tests/test_swap_waits_for_approval.py`: packages stay as they are while the product is in review, has no state or cannot be read; a retry after the approval moves them without a write at Apple, for a subscription and an IAP; an approved product moves them at once; the MCP checklist while packages wait and when no swap was requested.

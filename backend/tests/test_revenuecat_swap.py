@@ -79,7 +79,9 @@ class _FakeClient:
 
 
 def _swap(client: _FakeClient) -> dict[str, Any]:
-    return run_async(RevenueCatProductSwap(client, "app1").swap(OLD_STORE_ID, NEW_STORE_ID))
+    return run_async(RevenueCatProductSwap(client, "app1").swap(
+        OLD_STORE_ID, NEW_STORE_ID, new_product_approved=True,
+    ))
 
 
 def test_swap_keeps_the_old_product_on_its_entitlements():
