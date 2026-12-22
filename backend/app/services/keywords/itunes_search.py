@@ -41,6 +41,15 @@ def is_valid_track_id(asc_app_id: str) -> bool:
     return asc_app_id.strip().isdigit()
 
 
+def _usable_results(data: Any) -> list[dict[str, Any]] | None:
+    if not isinstance(data, dict) or data.get("errorMessage"):
+        return None
+    results = data.get("results")
+    if not isinstance(results, list) or not all(isinstance(r, dict) for r in results):
+        return None
+    return results
+
+
 class _HasIconAndAscId(Protocol):
     """Minimal duck-type for ``backfill_icons`` — works on ORM rows or any object
     with an ``asc_app_id`` and a writable ``icon_url`` attribute."""
@@ -83,11 +92,16 @@ class ITunesSearchService:
             "media": "software",
             "entity": "software",
         }
+        return await self._throttled_fetch(client, self.LOOKUP_URL, params)
+
+    async def _throttled_fetch(
+        self, client: httpx.AsyncClient | None, url: str, params: dict[str, Any],
+    ) -> list[dict[str, Any]]:
         await itunes_throttle()
         if client is not None:
-            return await self._fetch_results(client, self.LOOKUP_URL, params)
+            return await self._fetch_results(client, url, params)
         async with httpx.AsyncClient(timeout=15.0) as owned_client:
-            return await self._fetch_results(owned_client, self.LOOKUP_URL, params)
+            return await self._fetch_results(owned_client, url, params)
 
     @staticmethod
     async def _fetch_results(
@@ -103,10 +117,10 @@ class ITunesSearchService:
         except (httpx.HTTPError, ValueError) as exc:
             reason, cause = type(exc).__name__, exc
         else:
-            results = data.get("results") if isinstance(data, dict) else None
-            if isinstance(results, list):
+            results = _usable_results(data)
+            if results is not None:
                 return results
-            reason, cause = "no results list", None
+            reason, cause = "unusable body", None
         logger.warning(
             "iTunes request failed url=%s term=%r country=%r status=%s reason=%s",
             url, params.get("term") or params.get("id"), params["country"], status, reason,
@@ -205,16 +219,7 @@ class ITunesSearchService:
         Raises:
             ITunesSearchError: iTunes gave no usable answer.
         """
-        await itunes_throttle()
-        if client is not None:
-            return await self._do_search(client, term, country, limit)
-        async with httpx.AsyncClient(timeout=15.0) as owned_client:
-            return await self._do_search(owned_client, term, country, limit)
-
-    async def _do_search(
-        self, client: httpx.AsyncClient, term: str, country: str, limit: int,
-    ) -> list[dict]:
-        found = await self._fetch_results(client, self.SEARCH_URL, {
+        found = await self._throttled_fetch(client, self.SEARCH_URL, {
             "term": term.strip(),
             "country": country,
             "media": "software",

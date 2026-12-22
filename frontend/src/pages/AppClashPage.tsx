@@ -19,6 +19,7 @@ import {
   IconSwords,
 } from "@tabler/icons-react";
 import TrackedKeywordIntelPanel from "@/components/keywords/TrackedKeywordIntelPanel";
+import { apiErrorMessage } from "@/lib/api";
 import { useApp, useAppClash, useTrackedKeywords } from "@/lib/hooks";
 import type { ClashRow } from "@/types";
 
@@ -204,15 +205,17 @@ export default function AppClashPage() {
               allowDeselect={false}
             />
             {clashQuery.isLoading && <Loader size="xs" mt="xl" />}
-            <Text size="xs" c="dimmed" mt="xl">
-              {rows.length} app{rows.length === 1 ? "" : "s"}
-            </Text>
+            {!clashQuery.error && (
+              <Text size="xs" c="dimmed" mt="xl">
+                {rows.length} app{rows.length === 1 ? "" : "s"}
+              </Text>
+            )}
           </Group>
         </Paper>
 
         {clashQuery.error ? (
           <Alert color="red" icon={<IconAlertCircle size={16} />}>
-            Could not load clash data.
+            {apiErrorMessage(clashQuery.error, "Could not load clash data.")}
           </Alert>
         ) : rows.length === 0 ? (
           <Alert color="yellow" icon={<IconAlertCircle size={16} />}>

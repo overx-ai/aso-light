@@ -1,7 +1,7 @@
 ---
 id: 068
 title: "A failed iTunes search is saved as 'not ranked' and scored as difficulty 0"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-22
 updated: 2026-12-23
@@ -13,7 +13,7 @@ release:
 
 # BUG 068 - A failed iTunes search is saved as 'not ranked' and scored as difficulty 0
 
-> **TL;DR** — `search_apps` returns `[]` when Apple answers 403/5xx, so an outage looks like an empty result. Rank history records a false drop, visibility stores an empty snapshot, and difficulty becomes 0, which makes the term look like the easiest target.
+> **TL;DR** — When an App Store search failed, the app treated it as an empty result: a false "not ranked", an empty visibility snapshot and a difficulty of 0. A failure now stores nothing, shows as unknown and is reported. Old false rows cannot be told apart and stay.
 
 ## Symptom
 
@@ -25,7 +25,7 @@ Make `/search` return 403 and refresh rankings. Expected: no row, failure report
 
 ## Fix
 
-- `ITunesSearchError` for an HTTP failure, a timeout or an unusable body, for `/search` and `/lookup`. Fixed text for users; status and term go to the log. REST answers 502, MCP `ToolError`.
+- `ITunesSearchError` for an HTTP failure, a timeout or an unusable body (not JSON, an `errorMessage`, no `results` list, or entries that are not objects), for `/search` and `/lookup`. Fixed text for users; status and term go to the log. REST answers 502, MCP `ToolError`.
 - Rank refresh: a failed search writes no row. The result has `recorded` and `failed`; it is an error when every search failed.
 - Visibility poll: no snapshot, `last_polled_at` unchanged.
 - Competitor comparison: a failed keyword has `search_failed: true`, and the page shows "Unknown".

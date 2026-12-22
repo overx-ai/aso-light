@@ -995,6 +995,7 @@ function AddCompetitorModal({
       { term: trimmed, country },
       {
         onSuccess: (out) => setResults(out),
+        onError: () => setResults([]),
       },
     );
     // We intentionally exclude `search` from deps to avoid re-run loops
@@ -1099,7 +1100,11 @@ function AddCompetitorModal({
             </Stack>
           ) : results.length === 0 ? (
             <Stack align="center" justify="center" mih={260} c="dimmed">
-              <Text size="sm">No apps found for "{trimmedTerm}"</Text>
+              <Text size="sm">
+                {search.isError
+                  ? "The App Store search failed"
+                  : `No apps found for "${trimmedTerm}"`}
+              </Text>
             </Stack>
           ) : (
             <Stack gap={0}>

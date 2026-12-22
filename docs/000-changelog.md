@@ -12,6 +12,11 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a failed App Store search is reported, not saved as "not ranked" (2026-12-23)
+- An outage or refusal looked like an empty result: rankings dropped to "not ranked", difficulty became 0 and visibility stored an empty snapshot ([bug 068](bugs/068-failed-itunes-search-saved-as-unranked.md), [docs/003](003-keyword-analysis.md)). Nothing is stored for a failed search now, and rows saved by past failures stay.
+- A ranking refresh returns `failed` beside `recorded`, a comparison row has `search_failed`, a brainstorm has `unscored`, and `difficulty` can be null.
+- Search, visibility poll, App Clash and competitor sites answer with an error (502, or a tool error in MCP) instead of empty data.
+
 ### Fixed — RevenueCat changes really reach RevenueCat, and a swap protects the live paywall (2026-12-23)
 - Attaching, detaching and deleting packages, updating entitlements and offerings, and every list over 50 items used requests that RevenueCat's v2 API does not have ([bug 062](bugs/062-revenuecat-client-shapes-do-not-match-the-v2-api.md), [docs/006](006-product-swap-ios-integration.md)). They follow the published document now. Not yet tested against a live project.
 - A swap moves live packages only after Apple has approved the new product and the entitlements grant it. Until then the operation is `partial`; retry it after the approval, from the clone window or with `clone_retry_operation`.

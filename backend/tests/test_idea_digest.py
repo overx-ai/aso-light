@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from datetime import date, timedelta
 
@@ -162,6 +163,28 @@ def test_paced_search_stops_calling_once_refused():
 
     run_async(go())
     assert Refusing.calls == SEARCH_MAX_CONSECUTIVE_FAILURES
+
+
+def test_paced_search_counts_only_consecutive_failures():
+    answered = SEARCH_MAX_CONSECUTIVE_FAILURES - 1
+
+    class Flaky:
+        calls = 0
+
+        async def search_apps(self, term, country="us", limit=10):
+            Flaky.calls += 1
+            if term == str(answered):
+                return [{"name": "Found"}]
+            raise ITunesSearchError
+
+    async def go():
+        paced = PacedSearch(Flaky(), interval=0)
+        for n in range(3 * SEARCH_MAX_CONSECUTIVE_FAILURES):
+            with contextlib.suppress(ITunesSearchError):
+                await paced.search_apps(str(n))
+
+    run_async(go())
+    assert Flaky.calls == answered + 1 + SEARCH_MAX_CONSECUTIVE_FAILURES
 
 
 def test_daily_run_keeps_the_best_new_ideas_and_round_trips_cards(store):

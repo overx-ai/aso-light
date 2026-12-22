@@ -109,10 +109,9 @@ KEYWORDS_FIELD = "keywords"
 
 
 def _term_out(score: FreeTermScore) -> BrainstormTerm:
-    value = (
-        round(PackCandidate(score.term, score.popularity, score.difficulty).value, 2)
-        if score.difficulty is not None else None
-    )
+    value: float | None = None
+    if score.difficulty is not None:
+        value = round(PackCandidate(score.term, score.popularity, score.difficulty).value, 2)
     return BrainstormTerm(
         term=score.term,
         popularity=score.popularity,
@@ -514,9 +513,8 @@ class ListingOptimizerService:
             raise ListingNotBrainstormedError(
                 f"No brainstorm for storefront {storefront} yet; run the brainstorm first."
             )
-        valued = [(value, r) for r in rows if (value := _row_value(r)) is not None]
-        ranked = [r for _, r in sorted(valued, key=lambda pair: -pair[0])]
-        candidates = ranked[:MAX_PROPOSAL_CANDIDATES]
+        valued = [r for r in rows if _row_value(r) is not None]
+        candidates = sorted(valued, key=_row_value, reverse=True)[:MAX_PROPOSAL_CANDIDATES]
         current = await self._current(source_locale)
         payload = json.dumps({
             "current": current.model_dump(),

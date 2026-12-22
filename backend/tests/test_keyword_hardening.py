@@ -370,6 +370,14 @@ def _no_results_list(_request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json={"errorMessage": PRIVATE_BODY})
 
 
+def _broken_entries(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json={"results": [PRIVATE_BODY]})
+
+
+def _empty_with_error(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json={"results": [], "errorMessage": PRIVATE_BODY})
+
+
 def _timeout(request: httpx.Request) -> httpx.Response:
     raise httpx.ReadTimeout(PRIVATE_BODY, request=request)
 
@@ -443,7 +451,9 @@ async def _call_tool(monkeypatch, user_id: int, name: str, args: dict[str, objec
     return str(caught.value)
 
 
-@pytest.mark.parametrize("failure", [_refused, _not_json, _no_results_list, _timeout])
+@pytest.mark.parametrize("failure", [
+    _refused, _not_json, _no_results_list, _broken_entries, _empty_with_error, _timeout,
+])
 def test_refresh_skips_a_failed_search_and_keeps_an_empty_one(itunes, failure):
     itunes(_failing_for("-1", failure))
 

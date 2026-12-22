@@ -189,9 +189,10 @@ def test_title_like_expansion_takes_no_slot(monkeypatch):
     assert run_async(finder.candidates(["yoga"], "US")) == ["yoga", "yoga timer"]
 
 
-def test_failed_lookups_are_counted():
+@pytest.mark.parametrize("search", [_RefusedSearch(), _FakeSearch({})])
+def test_failed_and_empty_lookups_are_counted(search):
     out = run_async(NicheFinder(
-        suggestions=_FakeHints({"b": ["breathing"]}), search=_RefusedSearch(),
+        suggestions=_FakeHints({"b": ["breathing"]}), search=search,
     ).scan(["breathing"], "US"))
     assert (out.skipped, out.niches) == (1, [])
 

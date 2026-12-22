@@ -61,7 +61,7 @@ GET https://itunes.apple.com/search
 
 Returns up to 200 app results in ranked order. The rank of the user's app = its position in results (1-indexed). If the app doesn't appear in top 200, rank is `null`.
 
-A refusal, a timeout or a body without a `results` list raises `ITunesSearchError` for `/search` and
+A refusal, a timeout or an unusable body (not JSON, an `errorMessage`, no proper `results` list) raises `ITunesSearchError` for `/search` and
 `/lookup` alike, so a failure is never read as "no results" ([bug 068](bugs/068-failed-itunes-search-saved-as-unranked.md)).
 REST answers 502, MCP a `ToolError`, both with the same fixed text. Exceptions: app icons are optional, so a failed icon
 lookup is skipped; in the competitor comparison only the failed keyword is marked `search_failed`.

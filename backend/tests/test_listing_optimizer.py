@@ -204,6 +204,27 @@ def test_brainstorm_where_every_search_failed_keeps_the_stored_one():
     run_async(go())
 
 
+def test_first_brainstorm_where_every_search_failed_pays_and_stores_nothing():
+    async def go():
+        app_id = await _seed()
+        translator = FakeTranslator()
+        async with async_session_factory() as session:
+            app = await session.get(App, app_id)
+            keyword = Keyword(text=f"macro tracker {uuid.uuid4().hex[:6]}", locale="en-US")
+            session.add(keyword)
+            await session.flush()
+            session.add(KeywordTracking(app_id=app.id, keyword_id=keyword.id))
+            await session.flush()
+            refused = _service(session, app, translator, PartlyRefusedSearch(lambda _term: True))
+            with pytest.raises(ITunesSearchError):
+                await refused.brainstorm()
+            assert translator.calls == []
+            assert await refused.stored_brainstorm() is None
+            await _service(session, app, translator).brainstorm()
+            assert translator.calls
+    run_async(go())
+
+
 def test_missing_localized_fires_when_source_ranks_low_and_variant_absent():
     assert classify_keyword(
         "calorie counter", "Kcal", "Ernährung", "diät",
