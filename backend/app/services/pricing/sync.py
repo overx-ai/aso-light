@@ -70,9 +70,19 @@ async def refresh_iap_prices_for_apply(
     caller re-submits untouched territories from the returned rows. Raises
     :class:`IAPScheduleUnsyncedError` when we hold no prices but Apple does:
     the user has never seen the prices this apply would act on.
+
+    Territories and price points always come from Apple; the amount of a
+    price point we already store does not, or a worldwide IAP would take minutes.
     """
-    schedule = await ASCPricingService(client).get_iap_price_schedule(iap.asc_iap_id)
     rows = await _iap_rows(session, iap.id)
+    known_amounts = {
+        row.price_point_id: (row.customer_price, row.proceeds)
+        for row in rows.values()
+        if row.price_point_id and row.customer_price > 0
+    }
+    schedule = await ASCPricingService(client).get_iap_price_schedule(
+        iap.asc_iap_id, known_amounts,
+    )
     if schedule and not rows:
         raise IAPScheduleUnsyncedError(
             "Sync IAP prices before applying — the schedule replace "

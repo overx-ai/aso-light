@@ -103,7 +103,10 @@ The sync route and MCP tool use the same mirror (`sync_iap_prices`).
 - A failed or incomplete read raises `ASCAPIError`: no row changes and nothing is sent to Apple.
 - Only the price in effect today (Apple's Pacific day) is mirrored. A change scheduled for later is not
   stored, and the schedule replace drops it at Apple. Two prices in effect for one territory are refused.
-- The read costs at least one throttled call per manual price, so an apply to a worldwide IAP is slow.
+- Territories and price points always come from Apple, but the amount of a price point already stored locally
+  is reused. With an unchanged cache the read is two calls (175 manual prices); each price point we do not
+  know, or hold as 0, adds at least one. An explicit sync reuses nothing, so it is the way to correct a wrong
+  local amount, and it still costs at least one throttled call per manual price.
 
 An empty cache has two causes the DB cannot tell apart:
 
@@ -187,7 +190,7 @@ user already consented to.
 |------|--------|
 | `backend/tests/test_iap_lifecycle.py` | Immutability contract, empty-PATCH refusal, `familySharable` spelling, the 404 probe's three branches, IDOR guard, guard-to-404 mapping |
 | `backend/tests/test_pricing_fixes.py` | Apply refuses when Apple holds unsynced prices; apply proceeds on a never-priced IAP; preserve loop keeps untouched territories |
-| `backend/tests/test_iap_apply_stale_cache.py` | Apply keeps live prices over cached ones, sync deletes dropped territories, write-back, failed and incomplete reads (REST and MCP) |
+| `backend/tests/test_iap_apply_stale_cache.py` | Apply keeps live prices over cached ones, sync deletes dropped territories, write-back, failed and incomplete reads (REST and MCP), apply looks up only unknown amounts |
 | `backend/tests/test_consent.py` | The two deletes are gated; the three status reads are annotated read-only |
 
 Verified end to end against the live account: create → sync (0 prices) → preview (204 territories) →

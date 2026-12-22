@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
@@ -986,7 +987,11 @@ class ASCPricingService:
     # IAP Price Schedule
     # ------------------------------------------------------------------
 
-    async def get_iap_price_schedule(self, iap_id: str) -> list[dict]:
+    async def get_iap_price_schedule(
+        self,
+        iap_id: str,
+        known_amounts: Mapping[str, tuple[float, float]] | None = None,
+    ) -> list[dict]:
         """Fetch current prices for an IAP via the v2 price schedule.
 
         Apple's ``?include=manualPrices`` parameter silently caps the
@@ -1003,6 +1008,10 @@ class ASCPricingService:
 
         The result is the whole schedule or an ``ASCAPIError``: the price
         sync deletes the local row of every territory missing from it.
+
+        Resolving an amount costs at least one request per price.
+        ``known_amounts`` (price_point_id → customer_price, proceeds) skips it
+        for those ids; their entries have an empty ``currency_code``.
 
         Returns:
             List of enriched price dicts with territory_code, customer_price,
@@ -1088,6 +1097,19 @@ class ASCPricingService:
                 separators=(",", ":"),
             )
             pp_id = base64.b64encode(pp_payload.encode()).decode().rstrip("=")
+
+            if known_amounts and pp_id in known_amounts:
+                customer_price, proceeds = known_amounts[pp_id]
+                result.append({
+                    "territory_code": terr_a3,
+                    "customer_price": customer_price,
+                    "proceeds": proceeds,
+                    "currency_code": "",
+                    "price_point_id": pp_id,
+                    "start_date": pi["start_date"],
+                    "end_date": pi["end_date"],
+                })
+                continue
 
             # Fetch all price points for this territory via v2
             # and find the one matching our pp_num

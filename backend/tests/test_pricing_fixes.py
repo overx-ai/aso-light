@@ -303,7 +303,7 @@ def _patch_asc(monkeypatch, *, live_schedule: list[dict]) -> list[dict]:
     async def _client(app, session):
         return _StubClient()
 
-    async def _schedule(self, iap_id):
+    async def _schedule(self, iap_id, known_amounts=None):
         return live_schedule
 
     async def _tiers(self, alpha2, product_asc_id):

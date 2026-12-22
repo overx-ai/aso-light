@@ -7,21 +7,23 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 from fastmcp.exceptions import ToolError
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.api.v1 import pricing as pricing_routes
 from app.db.session import async_session_factory
 from app.mcp import context as mcp_context
 from app.mcp.server import mcp
 from app.mcp.tools import pricing as mcp_pricing
-from app.models.iap import IAPPrice
+from app.models.iap import IAPPrice, InAppPurchase
 from app.models.territory import Territory
 from app.schemas.pricing import PriceApplyRequest
 from app.services.asc.errors import ASCAPIError
-from app.services.asc.price_point_cache import PricePointCache
+from app.services.asc.price_point_cache import PricePointCache, compute_price_point_id
 from app.services.asc.pricing import ASCPricingService
+from app.services.pricing.sync import refresh_iap_prices_for_apply, sync_iap_prices
 from app.services.pricing.versions import list_versions
 from tests._async_harness import run_async
+from tests.test_iap_lifecycle import _RecordingClient
 from tests.test_iap_price_read_failures import _MANUAL_PRICES_URL, _ScheduleClient
 from tests.test_pricing_fixes import _cache_prices, _seed_iap_fixture, _StubClient
 
@@ -66,7 +68,7 @@ def apple(monkeypatch) -> _FakeApple:
     async def _client(app, session):
         return _StubClient()
 
-    async def _schedule(self, iap_id):
+    async def _schedule(self, iap_id, known_amounts=None):
         return fake.read()
 
     async def _set(self, iap_id, price_entries, base_territory_alpha3="USA"):
@@ -308,3 +310,69 @@ async def test_an_incomplete_schedule_raises_instead_of_shrinking(fragment, body
     with pytest.raises(ASCAPIError) as err:
         await ASCPricingService(client).get_iap_price_schedule("IAP_1")  # type: ignore[arg-type]
     assert err.value.status_code == 502
+
+
+ALPHA3 = {"US": "USA", "DE": "DEU", "FR": "FRA"}
+TIERS = {"10": "4.99", "20": "5.99"}
+
+
+class _AppleHTTP(_RecordingClient):
+    """Answers the schedule and price-point URLs for ``tiers`` (alpha-3 -> tier)."""
+
+    def set_schedule(self, asc_iap_id: str, tiers: dict[str, str]) -> None:
+        self.http.calls.clear()
+        self.http.responses = {
+            "/iapPriceSchedule": (200, {"data": {"relationships": {
+                "manualPrices": {"links": {"related": _MANUAL_PRICES_URL}},
+            }}}),
+            _MANUAL_PRICES_URL: (200, {"data": [
+                {"type": "inAppPurchasePrices", "id": compute_price_point_id(asc_iap_id, code, tier)}
+                for code, tier in tiers.items()
+            ]}),
+        } | {
+            f"filter[territory]={code}": (200, {"data": [
+                {"id": compute_price_point_id(asc_iap_id, code, tier),
+                 "attributes": {"customerPrice": price, "proceeds": "3.5"}}
+                for tier, price in TIERS.items()
+            ]})
+            for code in tiers
+        }
+
+    def looked_up(self) -> list[str]:
+        return [
+            code for _, url, _ in self.http.calls if "/pricePoints" in url
+            for code in ALPHA3.values() if f"filter[territory]={code}" in url
+        ]
+
+
+async def _refresh_after_sync(changed: dict[str, str], stored_zero: str | None = None):
+    """Sync three territories at tier 10, apply ``changed`` at Apple, refresh."""
+    _, iap_id, _ = await _seed_iap_fixture()
+    client = _AppleHTTP()
+    tiers = dict.fromkeys(ALPHA3.values(), "10")
+    async with async_session_factory() as session:
+        iap = await session.get(InAppPurchase, iap_id)
+        for _ in range(2):
+            client.set_schedule(iap.asc_iap_id, tiers)
+            await sync_iap_prices(session, client, iap)  # type: ignore[arg-type]
+            assert client.looked_up() == list(tiers), "an explicit sync trusts no stored amount"
+        if stored_zero:
+            territory_id = select(Territory.id).where(Territory.code == stored_zero).scalar_subquery()
+            await session.execute(
+                update(IAPPrice).where(IAPPrice.territory_id == territory_id).values(customer_price=0)
+            )
+        await session.commit()
+    client.set_schedule(iap.asc_iap_id, tiers | changed)
+    async with async_session_factory() as session:
+        await refresh_iap_prices_for_apply(session, client, iap)  # type: ignore[arg-type]
+    prices = {code: price for code, (_, price) in (await _rows(iap_id)).items()}
+    return client.looked_up(), prices
+
+
+@pytest.mark.parametrize("changed, stored_zero, looked_up, prices", [
+    ({}, None, [], {"US": 4.99, "DE": 4.99, "FR": 4.99}),
+    ({"DEU": "20"}, None, ["DEU"], {"US": 4.99, "DE": 5.99, "FR": 4.99}),
+    ({}, "FR", ["FRA"], {"US": 4.99, "DE": 4.99, "FR": 4.99}),
+], ids=["unchanged", "one-changed", "stored-zero"])
+def test_the_apply_read_looks_up_only_unknown_amounts(changed, stored_zero, looked_up, prices):
+    assert run_async(_refresh_after_sync(changed, stored_zero)) == (looked_up, prices)
