@@ -939,9 +939,10 @@ class ASCPricingService:
         manual_prices_data: list[dict] = []
 
         for entry in price_entries:
-            # Curly-brace local-id format Apple requires for inline creation.
+            code = entry["territory_code"]
             start, end = entry.get("start_date"), entry.get("end_date")
-            local_id = "${" + "-".join(filter(None, (entry["territory_code"], start))) + "}"
+            # Curly-brace local-id format Apple requires for inline creation.
+            local_id = "${" + (f"{code}-{start}" if start else code) + "}"
             dates = {k: v for k, v in (("startDate", start), ("endDate", end)) if v}
             manual_prices_data.append({
                 "type": "inAppPurchasePrices",

@@ -12,6 +12,10 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — applying in-app purchase prices keeps scheduled changes (2026-12-23)
+- An apply cancelled every price change scheduled in App Store Connect, and a temporary price lost its end date. Both are sent back now; an apply changes only today's price ([bug 071](bugs/071-iap-apply-drops-scheduled-price-changes.md), [docs/017](017-iap-lifecycle-and-price-schedules.md)).
+- The apply response has `notices`, shown on the page: scheduled changes that still apply where you changed a price, and changes Apple does not list afterwards.
+
 ### Fixed — the listing audit accepts full fields and finds repeated words (2026-12-23)
 - The audit no longer warns about a field that is 95-100% used; only a field over Apple's limit is an error. The `near-limit` code is gone.
 - Repeated words are found one by one: next to punctuation in the name ("Refresher:") and across phrases (`sleep timer,sleep sounds`) ([bug 070](bugs/070-listing-audit-warns-about-full-fields.md)).

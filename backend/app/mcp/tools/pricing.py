@@ -1847,7 +1847,7 @@ async def apply_iap_prices(
     """Apply IAP prices via ASC (single-batch schedule replace, ±50% safety).
 
     Only today's price changes. Changes scheduled in App Store Connect stay, also in the
-    territories applied here; ``notices`` names those, and any Apple did not keep.
+    territories applied here; ``notices`` names those, and any Apple does not list afterwards.
     """
     body = PriceApplyRequest.model_validate(request)
     async with session_scope() as session:
@@ -1956,11 +1956,11 @@ async def apply_iap_prices(
         if price_entries and base_alpha3 is not None:
             async with await _get_asc_client_for_app(app, session) as client:
                 try:
-                    lost = await submit_iap_schedule(
+                    notices = await submit_iap_schedule(
                         client, iap, base, price_entries, base_alpha3,
+                        submitted_codes,
                     )
                     applied = submitted_count
-                    notices = lost or base.notices(submitted_codes)
                 except ASCAPIError as exc:
                     failed += submitted_count
                     errors.append(f"Batch apply failed: {asc_error_detail(exc)}")

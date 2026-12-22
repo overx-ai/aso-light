@@ -1715,11 +1715,11 @@ async def apply_iap_prices(
     if price_entries and base_alpha3 is not None:
         async with await _get_asc_client_for_app(app, session) as client:
             try:
-                lost = await submit_iap_schedule(
+                notices = await submit_iap_schedule(
                     client, iap, base, price_entries, base_alpha3,
+                    submitted_codes,
                 )
                 applied = submitted_count
-                notices = lost or base.notices(submitted_codes)
             except ASCAPIError as exc:
                 failed += submitted_count
                 errors.append(f"Batch apply failed: {exc.message}")

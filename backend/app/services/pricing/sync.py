@@ -36,6 +36,10 @@ IAP_PRICE_AMBIGUOUS_DETAIL = (
     "App Store Connect returned two current prices for {territory} "
     "on this in-app purchase."
 )
+IAP_UPCOMING_AMBIGUOUS_DETAIL = (
+    "App Store Connect returned two prices for {territory} that start on {date} "
+    "on this in-app purchase."
+)
 IAP_TERRITORY_UNKNOWN_DETAIL = (
     "App Store Connect lists prices for territories this app does not know "
     "({territories}). Applying would reset them."
@@ -48,20 +52,23 @@ IAP_PRICES_GONE_DETAIL = (
     "App Store Connect reports no current prices for this in-app purchase, but "
     "prices are stored here. Sync IAP prices and check them before applying."
 )
+SCHEDULE_DATE_FIELDS = ("start_date", "end_date")
 IAP_CHANGE_KEPT_NOTICE = (
-    "{territory}: the price still changes to {price:g} on {date}, as scheduled in App Store Connect."
+    "{territory}: the price still changes to {price:.2f} on {date}, as scheduled in App Store Connect."
 )
 IAP_END_KEPT_NOTICE = (
     "{territory}: the new price ends on {date}, the end date set in App Store Connect."
 )
 IAP_CHANGES_LOST_NOTICE = (
-    "Apple did not keep these scheduled price changes: {changes}. "
+    "Apple does not list these scheduled price changes yet: {changes}. "
     "Check them in App Store Connect."
 )
 IAP_CHANGES_UNCHECKED_NOTICE = (
-    "Prices were applied, but the scheduled price changes could not be checked "
-    "({detail}). Check them in App Store Connect."
+    "Apple accepted the price schedule, but the scheduled price changes could not be "
+    "checked ({detail}). Check them in App Store Connect."
 )
+IAP_READ_BACK_OUTDATED_DETAIL = "Apple does not list the new prices yet"
+IAP_READ_BACK_FAILED_DETAIL = "Apple's answer could not be read"
 SUBSCRIPTION_UNSYNCED_DETAIL = (
     "App Store Connect has prices for this subscription that are not synced here "
     "({territories}). Sync prices and check them before applying."
@@ -102,7 +109,8 @@ async def sync_iap_prices(
 ) -> list[IAPPrice]:
     """Make the IAP's rows equal to the prices in effect at Apple; return them."""
     schedule = await ASCPricingService(client).get_iap_price_schedule(iap.asc_iap_id)
-    prices, unknown = await _current_iap_prices(session, schedule)
+    territory_map = await get_territory_map(session)
+    prices, unknown = _current_iap_prices(territory_map, schedule, _apple_today())
     if unknown:
         logger.warning(
             "IAP %s has Apple prices for unknown territories: %s",
@@ -137,12 +145,19 @@ class IAPApplyBase:
             and row.price_point_id
         ]
         return [
-            entry | ({"end_date": end} if (end := self.end_dates.get(entry["territory_code"])) else {})
+            entry | {"end_date": self.end_dates[entry["territory_code"]]}
+            if entry["territory_code"] in self.end_dates
+            else entry
             for entry in (*changed, *untouched)
         ]
 
-    def notices(self, changed_codes: Collection[str]) -> list[str]:
-        """What a user who changed these prices should know about their later dates."""
+    def notices(
+        self, changed_codes: Collection[str], lost: Collection[tuple[str, str]] = (),
+    ) -> list[str]:
+        """What a user who changed these prices should know about their later dates.
+
+        ``lost`` holds the (territory, date) changes reported as missing instead.
+        """
         out: list[str] = []
         for code in sorted(changed_codes):
             changes = [entry for entry in self.upcoming if entry["territory_code"] == code]
@@ -151,9 +166,10 @@ class IAPApplyBase:
                     territory=code, price=entry["customer_price"], date=entry["start_date"],
                 )
                 for entry in changes
+                if (code, entry["start_date"]) not in lost
             ]
             end = self.end_dates.get(code)
-            if end and not changes:
+            if end and (code, end) not in lost and all(e["start_date"] != end for e in changes):
                 out.append(IAP_END_KEPT_NOTICE.format(territory=code, date=end))
         return out
 
@@ -164,11 +180,12 @@ async def submit_iap_schedule(
     base: IAPApplyBase,
     todays_entries: list[dict[str, Any]],
     base_territory_alpha3: str,
+    changed_codes: Collection[str],
 ) -> list[str]:
-    """Replace Apple's schedule; return notices about changes Apple did not keep.
+    """Replace Apple's schedule; return the notices for a user who changed these prices.
 
-    Apple documents the dates on this request but not how strictly it honours them, so
-    a schedule with dates is read back.
+    Raises only for the write itself. Apple documents the dates on this
+    request but not how strictly it honours them, so a schedule with dates is read back.
     """
     service = ASCPricingService(client)
     entries = [*todays_entries, *base.upcoming]
@@ -177,24 +194,70 @@ async def submit_iap_schedule(
         price_entries=entries,
         base_territory_alpha3=base_territory_alpha3,
     )
-    dated = [entry for entry in entries if entry.get("start_date") or entry.get("end_date")]
-    if not dated:
+    changes = _scheduled_changes(entries)
+    if not changes:
         return []
-    # Amounts do not matter here; passing them saves a request per price.
-    known_amounts = {entry["price_point_id"]: (0.0, 0.0) for entry in entries}
-    try:
-        kept = await service.get_iap_price_schedule(iap.asc_iap_id, known_amounts)
-    except ASCAPIError as exc:
-        return [IAP_CHANGES_UNCHECKED_NOTICE.format(detail=asc_error_detail(exc))]
-    starts = {(entry["price_point_id"], entry["start_date"]) for entry in kept}
-    ends = {(entry["price_point_id"], entry["end_date"]) for entry in kept}
-    lost = [
-        f"{entry['territory_code']} on {entry.get('start_date') or entry['end_date']}"
-        for entry in dated
-        if (entry.get("start_date") and (entry["price_point_id"], entry["start_date"]) not in starts)
-        or (entry.get("end_date") and (entry["price_point_id"], entry["end_date"]) not in ends)
+    listed, problem = await _read_back_schedule(service, iap, base, entries)
+    if problem:
+        return [
+            IAP_CHANGES_UNCHECKED_NOTICE.format(detail=problem), *base.notices(changed_codes),
+        ]
+    listed_dates = {
+        (entry["price_point_id"], field, entry[field])
+        for entry in listed for field in SCHEDULE_DATE_FIELDS
+    }
+    lost = {
+        (entry["territory_code"], entry[field])
+        for entry, field in changes
+        if (entry["price_point_id"], field, entry[field]) not in listed_dates
+    }
+    kept = base.notices(changed_codes, lost)
+    if not lost:
+        return kept
+    named = named_territories([f"{code} on {day}" for code, day in sorted(lost)])
+    return [IAP_CHANGES_LOST_NOTICE.format(changes=named), *kept]
+
+
+def _scheduled_changes(entries: list[dict[str, Any]]) -> list[tuple[dict[str, Any], str]]:
+    """Each entry with the date field that changes its territory's price.
+
+    An end date on which the territory's next price starts is no change of its own, and
+    Apple's documented schedules leave it out.
+    """
+    starts = {(entry["territory_code"], entry.get("start_date")) for entry in entries}
+    return [
+        (entry, field)
+        for entry in entries for field in SCHEDULE_DATE_FIELDS
+        if entry.get(field)
+        and (field == "start_date" or (entry["territory_code"], entry[field]) not in starts)
     ]
-    return [IAP_CHANGES_LOST_NOTICE.format(changes=named_territories(lost))] if lost else []
+
+
+async def _read_back_schedule(
+    service: ASCPricingService,
+    iap: InAppPurchase,
+    base: IAPApplyBase,
+    entries: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], str]:
+    """Apple's schedule after a write, or why it cannot be judged."""
+    # Amounts do not matter here; passing them saves a request per price, also for the
+    # replaced prices an outdated answer still lists.
+    points = {entry["price_point_id"] for entry in entries}
+    replaced = {row.price_point_id for row in base.prices if row.price_point_id}
+    try:
+        listed = await service.get_iap_price_schedule(
+            iap.asc_iap_id, dict.fromkeys(points | replaced, (0.0, 0.0)),
+        )
+    except ASCAPIError as exc:
+        return [], asc_error_detail(exc)
+    except Exception:
+        # Apple has changed by now: raising would lose the version and the local save.
+        logger.exception("Schedule read-back failed for IAP %s", iap.id)
+        return [], IAP_READ_BACK_FAILED_DETAIL
+    todays_points = {e["price_point_id"] for e in entries if not e.get("start_date")}
+    if not todays_points <= {entry["price_point_id"] for entry in listed}:
+        return [], IAP_READ_BACK_OUTDATED_DETAIL
+    return listed, ""
 
 
 async def refresh_iap_prices_for_apply(
@@ -223,8 +286,10 @@ async def refresh_iap_prices_for_apply(
     )
     if schedule and not stored:
         raise IAPScheduleUnsyncedError(IAP_NEVER_SYNCED_DETAIL)
-    prices, unknown = await _current_iap_prices(session, schedule)
-    end_dates, upcoming, unknown_later = await _dated_iap_prices(session, schedule)
+    territory_map = await get_territory_map(session)
+    today = _apple_today()
+    prices, unknown = _current_iap_prices(territory_map, schedule, today)
+    end_dates, upcoming, unknown_later = _dated_iap_prices(territory_map, schedule, today)
     if unknown := [*unknown, *unknown_later]:
         raise _refused_schedule(
             IAP_TERRITORY_UNKNOWN_DETAIL.format(territories=", ".join(unknown)),
@@ -318,12 +383,14 @@ async def _mirror_iap_prices(
     return mirrored
 
 
-async def _current_iap_prices(
-    session: AsyncSession, schedule: list[dict[str, Any]],
+def _apple_today() -> date:
+    return datetime.now(APPLE_PRICING_TZ).date()
+
+
+def _current_iap_prices(
+    territory_map: Mapping[str, Territory], schedule: list[dict[str, Any]], today: date,
 ) -> tuple[dict[int, dict[str, Any]], list[str]]:
     """Prices in effect by territory id, and the codes we have no territory for."""
-    territory_map = await get_territory_map(session)
-    today = datetime.now(APPLE_PRICING_TZ).date()
     prices: dict[int, dict[str, Any]] = {}
     unknown: list[str] = []
     for code, entry in _prices_in_effect(schedule, today).items():
@@ -335,24 +402,30 @@ async def _current_iap_prices(
     return prices, unknown
 
 
-async def _dated_iap_prices(
-    session: AsyncSession, schedule: list[dict[str, Any]],
+def _dated_iap_prices(
+    territory_map: Mapping[str, Territory], schedule: list[dict[str, Any]], today: date,
 ) -> tuple[dict[str, str], list[dict[str, Any]], list[str]]:
     """End dates of today's prices, the entries that start later, and unknown codes."""
-    territory_map = await get_territory_map(session)
-    today = datetime.now(APPLE_PRICING_TZ).date()
     end_dates = {
         territory_map[code].code: entry["end_date"]
         for code, entry in _prices_in_effect(schedule, today).items()
         if entry.get("end_date") and code in territory_map
     }
     later = [entry for entry in schedule if _start_key(entry) > today.isoformat()]
-    upcoming = [
-        entry | {"territory_code": territory_map[entry["territory_code"]].code}
-        for entry in later if entry["territory_code"] in territory_map
-    ]
+    upcoming: dict[tuple[str, str], dict[str, Any]] = {}
+    for entry in later:
+        territory = territory_map.get(entry["territory_code"])
+        if territory is None:
+            continue
+        entry = entry | {"territory_code": territory.code}
+        start = entry["start_date"]
+        same_start = upcoming.setdefault((territory.code, start), entry)
+        if any(same_start[key] != entry[key] for key in ("price_point_id", "end_date")):
+            raise _refused_schedule(
+                IAP_UPCOMING_AMBIGUOUS_DETAIL.format(territory=territory.code, date=start),
+            )
     unknown = sorted({e["territory_code"] for e in later} - territory_map.keys())
-    return end_dates, upcoming, unknown
+    return end_dates, list(upcoming.values()), unknown
 
 
 def _refused_schedule(detail: str) -> ASCAPIError:
