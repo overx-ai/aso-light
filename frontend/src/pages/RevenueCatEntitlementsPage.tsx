@@ -226,12 +226,12 @@ function EntitlementsPanel({ appId }: { appId: string }) {
                           confirmAction({
                             title: "Archive entitlement",
                             message: `Archive "${ent.lookup_key}" in RevenueCat? It cannot be restored from ASO Light.`,
-                            confirmLabel: "Archive entitlement",
                             destructive: true,
                             onConfirm: () =>
                               archive.mutate({ appId, entitlementId: ent.id }),
                           })
                         }
+                        aria-label="Archive entitlement"
                       >
                         <IconArchive size={16} />
                       </ActionIcon>
@@ -385,12 +385,12 @@ function PackageRow({
                 confirmAction({
                   title: "Delete package",
                   message: `Delete "${pkg.lookup_key}" from RevenueCat? Apps that show this offering stop selling it, and it cannot be restored.`,
-                  confirmLabel: "Delete package",
                   destructive: true,
                   onConfirm: () =>
                     remove.mutate({ appId, offeringId, packageId: pkg.id }),
                 })
               }
+              aria-label="Delete package"
             >
               <IconArchive size={16} />
             </ActionIcon>
@@ -667,7 +667,6 @@ function OfferingsPanel({ appId }: { appId: string }) {
                       confirmAction({
                         title: "Archive offering",
                         message: `Archive "${off.lookup_key}" in RevenueCat? It cannot be restored from ASO Light.`,
-                        confirmLabel: "Archive offering",
                         destructive: true,
                         onConfirm: () =>
                           archive.mutate({ appId, offeringId: off.id }),

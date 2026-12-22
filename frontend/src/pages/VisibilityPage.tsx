@@ -338,7 +338,6 @@ export default function VisibilityPage() {
                         confirmAction({
                           title: "Stop watching",
                           message: `Stop watching "${r.text}" (${r.country.toUpperCase()})? All its saved snapshots are deleted.`,
-                          confirmLabel: "Stop watching",
                           destructive: true,
                           onConfirm: () => deleteMutation.mutate(r.id),
                         });
@@ -347,6 +346,7 @@ export default function VisibilityPage() {
                         deleteMutation.isPending &&
                         deleteMutation.variables === r.id
                       }
+                      aria-label="Stop watching"
                     >
                       <IconTrash size={14} />
                     </ActionIcon>

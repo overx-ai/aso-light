@@ -8,7 +8,7 @@ const SOURCES = import.meta.glob<string>("/src/**/*.{ts,tsx}", {
   import: "default",
   eager: true,
 });
-const NATIVE_CONFIRM = /^((window|globalThis)\.)?confirm$/;
+const NATIVE_CONFIRM = /^((window|globalThis|self)(\?\.|\.))?confirm$/;
 
 function nativeConfirmCalls(path: string, code: string): string[] {
   const source = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, true);
@@ -30,12 +30,7 @@ function nativeConfirmCalls(path: string, code: string): string[] {
 describe("confirmAction", () => {
   const ask = () => {
     const onConfirm = vi.fn();
-    confirmAction({
-      title: "Post reply",
-      message: "Post it?",
-      confirmLabel: "Post reply",
-      onConfirm,
-    });
+    confirmAction({ title: "Post reply", message: "Post it?", onConfirm });
     return onConfirm;
   };
 

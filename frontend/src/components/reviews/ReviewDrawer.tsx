@@ -24,7 +24,7 @@ import {
   IconStarFilled,
   IconTrash,
 } from "@tabler/icons-react";
-import { confirmAction } from "@/lib/confirm";
+import { answerConfirm, confirmAction } from "@/lib/confirm";
 import {
   useCreateReply,
   useDeleteReply,
@@ -111,6 +111,13 @@ export default function ReviewDrawer({
     setTranslationCached(false);
   }, [opened, reviewId, review?.theme, existingResponse?.body]);
 
+  // A refetch or a late AI draft can change the reply under an open question, whose action still
+  // holds the old text and response id. Posting over a reply that has just appeared replaces it.
+  useEffect(
+    () => () => answerConfirm(false),
+    [opened, reviewId, reply, existingResponse?.id, existingResponse?.body],
+  );
+
   if (!review && reviewQuery.isLoading) {
     return (
       <Drawer opened={opened} onClose={onClose} position="right" size="lg" title="Review">
@@ -171,7 +178,6 @@ export default function ReviewDrawer({
       confirmAction({
         title: "Update reply",
         message: `Replace your reply to ${reviewLabel}? The new text is public on the App Store.`,
-        confirmLabel: "Update reply",
         onConfirm: () =>
           updateReply.mutate({
             reviewId: review.id,
@@ -183,7 +189,6 @@ export default function ReviewDrawer({
       confirmAction({
         title: "Post reply",
         message: `Post your reply to ${reviewLabel}? It is public on the App Store.`,
-        confirmLabel: "Post reply",
         onConfirm: () =>
           createReply.mutate({ reviewId: review.id, body: reply }),
       });
@@ -195,7 +200,6 @@ export default function ReviewDrawer({
     confirmAction({
       title: "Delete reply",
       message: `Delete your reply to ${reviewLabel}? The public reply is removed from the App Store.`,
-      confirmLabel: "Delete reply",
       destructive: true,
       onConfirm: () =>
         deleteReply.mutate({
@@ -360,6 +364,7 @@ export default function ReviewDrawer({
                     variant="subtle"
                     onClick={onDelete}
                     loading={deleteReply.isPending}
+                    aria-label="Delete reply"
                   >
                     <IconTrash size={16} />
                   </ActionIcon>

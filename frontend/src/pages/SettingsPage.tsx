@@ -592,7 +592,6 @@ function PersonalAccessTokensSection() {
                         confirmAction({
                           title: "Revoke token",
                           message: `Revoke "${t.name}"? Every client that uses it loses access at once, and it cannot be restored.`,
-                          confirmLabel: "Revoke token",
                           destructive: true,
                           onConfirm: () => revokeMutation.mutate(t.id),
                         })

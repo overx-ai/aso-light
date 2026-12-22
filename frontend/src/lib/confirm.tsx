@@ -12,7 +12,8 @@ import {
 interface ConfirmRequest {
   title: string;
   message: string;
-  confirmLabel: string;
+  /** Defaults to the title. */
+  confirmLabel?: string;
   destructive?: boolean;
   onConfirm: () => void;
 }
@@ -48,9 +49,9 @@ export function answerConfirm(confirmed: boolean): void {
 
 export function ConfirmDialog() {
   const { opened, request } = useSyncExternalStore(subscribe, () => state);
-  const { pathname } = useLocation();
+  const { key: locationKey } = useLocation();
 
-  useEffect(() => () => answerConfirm(false), [pathname]);
+  useEffect(() => () => answerConfirm(false), [locationKey]);
 
   // Every open Mantine modal closes on Escape through its own window listener. This one has to run
   // first to keep the modal or drawer below open, so mount ConfirmDialog before the pages.
@@ -71,6 +72,7 @@ export function ConfirmDialog() {
       onClose={() => answerConfirm(false)}
       closeOnEscape={false}
       title={request?.title}
+      closeButtonProps={{ "aria-label": "Cancel" }}
       size="sm"
       zIndex={getDefaultZIndex("popover")}
     >
@@ -88,7 +90,7 @@ export function ConfirmDialog() {
             color={request?.destructive ? "red" : undefined}
             onClick={() => answerConfirm(true)}
           >
-            {request?.confirmLabel}
+            {request?.confirmLabel ?? request?.title}
           </Button>
         </Group>
       </Stack>

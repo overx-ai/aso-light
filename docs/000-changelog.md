@@ -12,6 +12,10 @@ updated: 2026-12-22
 
 ## [Unreleased]
 
+### Fixed — public replies and other irreversible actions ask first (2026-12-22)
+- Posting, updating and deleting a public review reply; submitting, stopping and deleting an experiment; deleting a treatment, a visibility watch or an introductory offer; revoking a token; archiving a RevenueCat entitlement or offering ([bug 054](bugs/054-irreversible-actions-have-no-confirm.md)). They ran on one click.
+- The browser's own confirm windows are replaced by the same dialog (`frontend/src/lib/confirm.tsx`). Cancel is the default.
+
 ### Fixed — the metadata editor keeps unsaved text (2026-12-22)
 - Saving one field, syncing or a background refresh reset every other field to the stored text ([bug 051](bugs/051-metadata-editor-wipes-unsaved-edits-on-refetch.md), [docs/006](006-metadata-editor.md)). Only fields without unsaved text are updated now.
 - Text typed during a save or a translation stays. A failed refresh shows a message above the editor instead of closing it.

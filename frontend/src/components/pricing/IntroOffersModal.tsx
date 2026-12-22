@@ -28,6 +28,7 @@ import { freeTrialToast } from "@/lib/resultToasts";
 import api from "@/lib/api";
 import { INTRO_DURATION_OPTIONS } from "@/components/pricing/subscriptionConstants";
 import type {
+  IntroOffer,
   IntroOfferDuration,
   IntroOfferMode,
   PriceApplyRequest,
@@ -40,6 +41,17 @@ const MODE_OPTIONS: { value: IntroOfferMode; label: string }[] = [
   { value: "PAY_AS_YOU_GO", label: "Pay as you go" },
   { value: "PAY_UP_FRONT", label: "Pay up front" },
 ];
+
+function deleteOfferMessage(offer: IntroOffer): string {
+  const territory = offer.territory_code ?? "an unknown territory";
+  const dates = [
+    offer.start_date && `from ${offer.start_date}`,
+    offer.end_date && `until ${offer.end_date}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return `Delete the offer in ${territory}${dates && ` (${dates})`}? New subscribers there will not get it.`;
+}
 
 interface Props {
   appId: string;
@@ -181,7 +193,7 @@ export default function IntroOffersModal({
               <Table.Tbody>
                 {offers.map((o) => (
                   <Table.Tr key={o.id}>
-                    <Table.Td>{o.territory_code ?? "Worldwide"}</Table.Td>
+                    <Table.Td>{o.territory_code ?? "Unknown"}</Table.Td>
                     <Table.Td>{o.offer_mode}</Table.Td>
                     <Table.Td>{o.duration}</Table.Td>
                     <Table.Td>{o.number_of_periods}</Table.Td>
@@ -193,13 +205,14 @@ export default function IntroOffersModal({
                         onClick={() =>
                           confirmAction({
                             title: "Delete introductory offer",
-                            message: `Delete the offer in ${o.territory_code ?? "every territory"}? It is live there, and new subscribers stop getting it.`,
+                            message: deleteOfferMessage(o),
                             confirmLabel: "Delete offer",
                             destructive: true,
                             onConfirm: () => deleteMutation.mutate(o.id),
                           })
                         }
                         loading={deleteMutation.isPending}
+                        aria-label="Delete introductory offer"
                       >
                         <IconTrash size={14} />
                       </ActionIcon>

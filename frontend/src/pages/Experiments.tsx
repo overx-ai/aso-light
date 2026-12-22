@@ -242,7 +242,6 @@ function ManageTreatments({
                 confirmAction({
                   title: "Delete treatment",
                   message: `Delete "${t.name ?? t.id}"? Its screenshots are deleted from App Store Connect too.`,
-                  confirmLabel: "Delete treatment",
                   destructive: true,
                   onConfirm: () => deleteTreatment.mutate(t.id),
                 })
@@ -461,8 +460,7 @@ export default function ExperimentsPage() {
                           onClick={() =>
                             confirmAction({
                               title: "Stop experiment",
-                              message: `Stop "${exp.name ?? exp.id}"? The test ends for all App Store visitors and cannot be resumed.`,
-                              confirmLabel: "Stop experiment",
+                              message: `Stop "${exp.name ?? exp.id}"? If the test is running, it ends for all App Store visitors. A stopped test cannot be resumed.`,
                               onConfirm: () =>
                                 updateExperiment.mutate({
                                   experimentId: exp.id,
@@ -485,7 +483,6 @@ export default function ExperimentsPage() {
                             confirmAction({
                               title: "Delete experiment",
                               message: `Delete "${exp.name ?? exp.id}"? Its treatments and screenshots are deleted from App Store Connect too.`,
-                              confirmLabel: "Delete experiment",
                               destructive: true,
                               onConfirm: () => deleteExperiment.mutate(exp.id),
                             })
