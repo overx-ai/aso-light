@@ -4,7 +4,7 @@ title: "App-level price schedules (paid apps) — read, preview, apply"
 status: draft
 created: 2026-08-17
 tasks: []
-updated: 2026-08-26
+updated: 2026-12-22
 ---
 
 
@@ -18,6 +18,7 @@ updated: 2026-08-26
 > current portfolio is free-with-subscription, which the existing 44 pricing tools already cover fully.
 > Approving it now would have a loop build a speculative module against an API nobody calls. Promote to
 > `approved` the day a paid app exists — the design below is ready to go at that point.
+> Owner confirmed on 2026-12-22: no paid app is planned, so this stays a draft.
 
 ## Problem
 

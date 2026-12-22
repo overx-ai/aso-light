@@ -4,12 +4,12 @@ title: "Daily unattended sync job"
 status: approved
 priority: p1
 created: 2026-12-02
-updated: 2026-12-02
+updated: 2026-12-22
 repo: aso-light
 source: review 2026-12-02
 release:
 story:
-depends_on: []
+depends_on: [037]
 conflicts_with: []
 tasks: []
 ---
