@@ -159,7 +159,8 @@ def test_a_skipped_apply_is_still_a_version(monkeypatch):
 
 
 def test_versions_count_per_product(monkeypatch):
-    _patch_asc(monkeypatch, live_schedule=[])
+    live: list[dict] = []
+    _patch_asc(monkeypatch, live_schedule=live)
 
     async def go():
         from app.db.session import async_session_factory
@@ -176,8 +177,9 @@ def test_versions_count_per_product(monkeypatch):
             other_id = other.id
         request = {"items": [{"territory_code": "US", "price_point_id": "pp-x"}]}
         await _apply_iap(app_id, iap_id, user_id, request)
-        await _apply_iap(app_id, iap_id, user_id, request)
         await _apply_iap(app_id, other_id, user_id, request)
+        live.extend(_live_prices(["US"]))
+        await _apply_iap(app_id, iap_id, user_id, request)
         return (await _versions(app_id, "iap", iap_id),
                 await _versions(app_id, "iap", other_id))
 

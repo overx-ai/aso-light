@@ -102,19 +102,23 @@ The sync route and MCP tool use the same mirror (`sync_iap_prices`).
 
 - A failed or incomplete read raises `ASCAPIError`: no row changes and nothing is sent to Apple.
 - Only the price in effect today (Apple's Pacific day) is mirrored. A change scheduled for later is not
-  stored, and the schedule replace drops it at Apple. Two prices in effect for one territory are refused.
+  stored, and the schedule replace drops it at Apple ([bug 071](bugs/071-iap-apply-drops-scheduled-price-changes.md)).
+  Two prices in effect for one territory are refused.
+- A price in a territory missing from our `territories` table cannot be re-submitted, so the apply is refused
+  with a 502 that names the code. An explicit sync logs a warning and continues.
 - Territories and price points always come from Apple, but the amount of a price point already stored locally
   is reused. With an unchanged cache the read is two calls (175 manual prices); each price point we do not
   know, or hold as 0, adds at least one. An explicit sync reuses nothing, so it is the way to correct a wrong
   local amount, and it still costs at least one throttled call per manual price.
 
-An empty cache has two causes the DB cannot tell apart:
+When only one side holds prices, the apply stops:
 
 | Cache | Apple | Meaning | Behaviour |
 |-------|-------|---------|-----------|
 | empty | has prices | never synced — the user has not seen the prices being replaced | **409 / ToolError**, "Sync IAP prices before applying" |
 | empty | no schedule | nothing exists to preserve | **proceed** |
-| warm  | any | cache refreshed from Apple | proceed |
+| warm  | has prices | cache refreshed from Apple | proceed |
+| warm  | no current price | Apple's answer would drop every stored price | **409 / ToolError**; an explicit sync accepts it and clears the rows |
 
 The guard uses the same single read. Consulting the DB alone is what produced
 the false positive: a freshly created IAP was refused, and the sync it recommended 404'd, so a product

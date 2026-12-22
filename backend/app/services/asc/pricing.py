@@ -1038,14 +1038,11 @@ class ASCPricingService:
             await self.get_iap_detail(iap_id)
             return []
         _raise_for_asc_error(raw)
-        related = (
-            raw.json()
-            .get("data", {})
-            .get("relationships", {})
-            .get("manualPrices", {})
-            .get("links", {})
-            .get("related")
-        )
+        try:
+            manual_prices = raw.json()["data"]["relationships"]["manualPrices"]
+            related = manual_prices["links"]["related"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise _unreadable_iap_schedule() from exc
         if not related:
             raise _unreadable_iap_schedule()
 
@@ -1056,18 +1053,19 @@ class ASCPricingService:
             await self.client._throttle()
             page_raw = await http.get(next_url)
             _raise_for_asc_error(page_raw)
-            page = page_raw.json()
-            if "data" not in page:
-                raise _unreadable_iap_schedule()
-            manual_items.extend(page["data"])
-            next_url = page.get("links", {}).get("next")
+            try:
+                page = page_raw.json()
+                manual_items.extend(page["data"])
+            except (ValueError, KeyError, TypeError) as exc:
+                raise _unreadable_iap_schedule() from exc
+            next_url = (page.get("links") or {}).get("next")
 
         # 3. Decode base64 ids → {t: territory_alpha3, p: price_point_num}
         prices_info: list[dict] = []
         for item in manual_items:
-            pid = item["id"]
-            padded = pid + "=" * (4 - len(pid) % 4)
             try:
+                pid = item["id"]
+                padded = pid + "=" * (4 - len(pid) % 4)
                 info = _json.loads(base64.b64decode(padded))
                 territory, point = info["t"], info["p"]
             except (ValueError, KeyError, TypeError) as exc:
@@ -1097,17 +1095,19 @@ class ASCPricingService:
                 separators=(",", ":"),
             )
             pp_id = base64.b64encode(pp_payload.encode()).decode().rstrip("=")
+            entry = {
+                "territory_code": terr_a3,
+                "price_point_id": pp_id,
+                "start_date": pi["start_date"],
+                "end_date": pi["end_date"],
+            }
 
             if known_amounts and pp_id in known_amounts:
                 customer_price, proceeds = known_amounts[pp_id]
-                result.append({
-                    "territory_code": terr_a3,
+                result.append(entry | {
                     "customer_price": customer_price,
                     "proceeds": proceeds,
                     "currency_code": "",
-                    "price_point_id": pp_id,
-                    "start_date": pi["start_date"],
-                    "end_date": pi["end_date"],
                 })
                 continue
 
@@ -1164,14 +1164,10 @@ class ASCPricingService:
                     "detail": IAP_PRICE_POINT_MISSING_DETAIL.format(territory=terr_a3),
                 }]})
 
-            result.append({
-                "territory_code": terr_a3,
+            result.append(entry | {
                 "customer_price": customer_price,
                 "proceeds": proceeds,
                 "currency_code": currency_code,
-                "price_point_id": pp_id,
-                "start_date": pi["start_date"],
-                "end_date": pi["end_date"],
             })
 
         return result

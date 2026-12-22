@@ -27,9 +27,8 @@ tasks: []
 
 ## Architecture
 
-- New module `app/services/pricing/sync.py` with `sync_subscription_prices(session, client, subscription)` and `sync_iap_prices(session, client, iap)`.
-- Both share one private upsert helper. Today four near-identical loops do this: `api/v1/pricing.py` (`sync_subscription_prices`, `sync_iap_prices`) and the same two names in `mcp/tools/pricing.py`.
-- Move `_get_territory_map` from the router into the service module and import it back, so the service never imports from `app/api`.
+- `app/services/pricing/sync.py` exists since bug 044, with `sync_iap_prices(session, client, iap)` and `get_territory_map`. What is left: `sync_subscription_prices(session, client, subscription)`, and the IAP `GET` price routes (REST and MCP), which still have their own upsert loop ([bug 073](../bugs/073-iap-price-read-caches-scheduled-prices.md)).
+- Both share one private upsert helper. The subscription loop is still written twice, in `api/v1/pricing.py` and `mcp/tools/pricing.py`.
 - Callers keep ownership checks, the ASC client and error mapping (`asc_http_exception` in REST, `ToolError` in MCP). The service lets `ASCAPIError` through.
 - **Not in scope:** price-point (tier) sync, which already lives in `PricePointCache`, and price apply (spec 028).
 

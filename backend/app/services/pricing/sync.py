@@ -27,6 +27,18 @@ IAP_PRICE_AMBIGUOUS_DETAIL = (
     "App Store Connect returned two current prices for {territory} "
     "on this in-app purchase."
 )
+IAP_TERRITORY_UNKNOWN_DETAIL = (
+    "App Store Connect lists prices for territories this app does not know "
+    "({territories}). Applying would reset them."
+)
+IAP_NEVER_SYNCED_DETAIL = (
+    "Sync IAP prices before applying — the schedule replace "
+    "would reset untouched territories."
+)
+IAP_PRICES_GONE_DETAIL = (
+    "App Store Connect reports no current prices for this in-app purchase, but "
+    "prices are stored here. Sync IAP prices and check them before applying."
+)
 
 
 async def get_territory_map(session: AsyncSession) -> dict[str, Territory]:
@@ -56,40 +68,50 @@ async def sync_iap_prices(
 ) -> list[IAPPrice]:
     """Make the IAP's rows equal to the prices in effect at Apple; return them."""
     schedule = await ASCPricingService(client).get_iap_price_schedule(iap.asc_iap_id)
-    return await _mirror_iap_schedule(
-        session, iap, schedule, await _iap_rows(session, iap.id),
-    )
+    prices, unknown = await _current_iap_prices(session, schedule)
+    if unknown:
+        logger.warning(
+            "IAP %s has Apple prices for unknown territories: %s",
+            iap.id, ", ".join(unknown),
+        )
+    return await _mirror_iap_prices(session, iap.id, prices)
 
 
 async def refresh_iap_prices_for_apply(
     session: AsyncSession, client: ASCClient, iap: InAppPurchase,
 ) -> list[IAPPrice]:
-    """:func:`sync_iap_prices` for an apply, refusing a never-synced IAP.
+    """:func:`sync_iap_prices` for an apply, refusing what it cannot preserve.
 
     Apple replaces the ENTIRE ``iapPriceSchedule`` on every apply, so the
     caller re-submits untouched territories from the returned rows. Raises
-    :class:`IAPScheduleUnsyncedError` when we hold no prices but Apple does:
-    the user has never seen the prices this apply would act on.
+    :class:`IAPScheduleUnsyncedError` when only one side holds prices: either
+    the user has never seen Apple's, or Apple's answer would drop every stored
+    price, and with it the safety band. A price in a territory we do not know
+    cannot be re-submitted and raises ``ASCAPIError``.
 
     Territories and price points always come from Apple; the amount of a
     price point we already store does not, or a worldwide IAP would take minutes.
     """
-    rows = await _iap_rows(session, iap.id)
+    stored = await _iap_rows(session, iap.id)
     known_amounts = {
         row.price_point_id: (row.customer_price, row.proceeds)
-        for row in rows.values()
+        for row in stored.values()
         if row.price_point_id and row.customer_price > 0
     }
     schedule = await ASCPricingService(client).get_iap_price_schedule(
         iap.asc_iap_id, known_amounts,
     )
-    if schedule and not rows:
-        raise IAPScheduleUnsyncedError(
-            "Sync IAP prices before applying — the schedule replace "
-            "would reset untouched territories."
+    if schedule and not stored:
+        raise IAPScheduleUnsyncedError(IAP_NEVER_SYNCED_DETAIL)
+    prices, unknown = await _current_iap_prices(session, schedule)
+    if unknown:
+        raise _refused_schedule(
+            IAP_TERRITORY_UNKNOWN_DETAIL.format(territories=", ".join(unknown)),
         )
-    refreshed = await _mirror_iap_schedule(session, iap, schedule, rows)
-    # No DB transaction may stay open across the caller's write to Apple.
+    if stored and not prices:
+        raise IAPScheduleUnsyncedError(IAP_PRICES_GONE_DETAIL)
+    refreshed = await _mirror_iap_prices(session, iap.id, prices)
+    # Release the write lock before the caller's slow write to Apple.
     await session.commit()
     return refreshed
 
@@ -113,55 +135,77 @@ async def store_applied_iap_prices(
 
 
 async def _iap_rows(session: AsyncSession, iap_id: int) -> dict[int, IAPPrice]:
-    result = await session.execute(select(IAPPrice).where(IAPPrice.iap_id == iap_id))
+    # populate_existing: a row loaded before a slow Apple call may have changed
+    # since, and SQLAlchemy skips the UPDATE of a value equal to the loaded one.
+    result = await session.execute(
+        select(IAPPrice)
+        .where(IAPPrice.iap_id == iap_id)
+        .execution_options(populate_existing=True)
+    )
     return {row.territory_id: row for row in result.scalars()}
 
 
-async def _mirror_iap_schedule(
-    session: AsyncSession,
-    iap: InAppPurchase,
-    schedule: list[dict[str, Any]],
-    rows: dict[int, IAPPrice],
+async def _mirror_iap_prices(
+    session: AsyncSession, iap_id: int, prices: dict[int, dict[str, Any]],
 ) -> list[IAPPrice]:
-    prices = _prices_in_effect(
-        schedule,
-        await get_territory_map(session),
-        datetime.now(APPLE_PRICING_TZ).date(),
-    )
+    rows = await _iap_rows(session, iap_id)
     for territory_id, row in rows.items():
         if territory_id not in prices:
             await session.delete(row)
-    mirrored = _upsert_iap_rows(session, iap.id, rows, prices)
+    mirrored = _upsert_iap_rows(session, iap_id, rows, prices)
     await session.flush()
     return mirrored
 
 
+async def _current_iap_prices(
+    session: AsyncSession, schedule: list[dict[str, Any]],
+) -> tuple[dict[int, dict[str, Any]], list[str]]:
+    """Prices in effect by territory id, and the codes we have no territory for."""
+    territory_map = await get_territory_map(session)
+    today = datetime.now(APPLE_PRICING_TZ).date()
+    prices: dict[int, dict[str, Any]] = {}
+    unknown: list[str] = []
+    for code, entry in _prices_in_effect(schedule, today).items():
+        territory = territory_map.get(code)
+        if territory is None:
+            unknown.append(code)
+        else:
+            prices[territory.id] = entry
+    return prices, unknown
+
+
+def _refused_schedule(detail: str) -> ASCAPIError:
+    return ASCAPIError(502, {"errors": [{"detail": detail}]})
+
+
+def _start_key(entry: dict[str, Any]) -> str:
+    """ISO start date; an undated entry sorts before every dated one."""
+    return entry.get("start_date") or ""
+
+
 def _prices_in_effect(
-    schedule: list[dict[str, Any]],
-    territory_map: dict[str, Territory],
-    today: date,
-) -> dict[int, dict[str, Any]]:
-    """Territory id → the entry that applies on ``today`` (Apple's Pacific day).
+    schedule: list[dict[str, Any]], today: date,
+) -> dict[str, dict[str, Any]]:
+    """Apple's territory code → the entry that applies on ``today`` (Pacific day).
 
     A schedule also lists changes that have not started yet. An apply submits
     undated prices, so passing one of those on would put it live immediately.
     """
     today_key = today.isoformat()
-    in_effect: dict[int, tuple[str, dict[str, Any]]] = {}
+    started: dict[str, list[dict[str, Any]]] = {}
     for entry in schedule:
-        territory = territory_map.get(entry["territory_code"])
-        start = entry.get("start_date") or ""
         end = entry.get("end_date")
-        if territory is None or start > today_key or (end and end <= today_key):
-            continue
-        known = in_effect.get(territory.id)
-        if known is None or start > known[0]:
-            in_effect[territory.id] = (start, entry)
-        elif start == known[0] and entry["price_point_id"] != known[1]["price_point_id"]:
-            raise ASCAPIError(502, {"errors": [{
-                "detail": IAP_PRICE_AMBIGUOUS_DETAIL.format(territory=territory.code),
-            }]})
-    return {territory_id: entry for territory_id, (_, entry) in in_effect.items()}
+        if _start_key(entry) <= today_key and not (end and end <= today_key):
+            started.setdefault(entry["territory_code"], []).append(entry)
+
+    in_effect: dict[str, dict[str, Any]] = {}
+    for code, entries in started.items():
+        latest_start = max(_start_key(entry) for entry in entries)
+        latest = [e for e in entries if _start_key(e) == latest_start]
+        if len({e["price_point_id"] for e in latest}) > 1:
+            raise _refused_schedule(IAP_PRICE_AMBIGUOUS_DETAIL.format(territory=code))
+        in_effect[code] = latest[0]
+    return in_effect
 
 
 def _upsert_iap_rows(

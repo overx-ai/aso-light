@@ -12,6 +12,10 @@ updated: 2026-12-22
 
 ## [Unreleased]
 
+### Fixed — an IAP price change keeps prices set in App Store Connect (2026-12-22)
+- Applying IAP prices re-sent every untouched territory from the local cache, so a price changed in App Store Connect since the last sync was silently overwritten ([bug 044](bugs/044-iap-schedule-replace-trusts-stale-cache.md), [docs/017](017-iap-lifecycle-and-price-schedules.md)). Each apply now reads Apple's schedule first, compares the ±50% band with the live price, and stores what it applied.
+- An apply is refused, with nothing sent, when that read fails or is incomplete, when Apple reports no prices but some are stored, or when Apple lists an unknown territory. A sync now deletes prices Apple no longer has.
+
 ### Fixed — a repeated Ads sync no longer multiplies the metrics (2026-12-22)
 - Every sync inserted a second copy of each daily metric row, so impressions, taps, installs and spend grew with the number of syncs ([bug 005](bugs/005-asa-metric-resync-duplicates-null-storefront-rows.md)). A search term matched by several keywords is now summed instead of stored once per keyword.
 - Migration `b5e2c8d4f6a1` removes the existing copies and keeps the newest. Run one sync with `full_backfill` per Ads credential afterwards: it restores correct search-term sums for the last 90 days.

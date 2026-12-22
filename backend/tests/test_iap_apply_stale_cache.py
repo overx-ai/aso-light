@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 from fastmcp.exceptions import ToolError
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from app.api.v1 import pricing as pricing_routes
 from app.db.session import async_session_factory
@@ -20,7 +22,11 @@ from app.schemas.pricing import PriceApplyRequest
 from app.services.asc.errors import ASCAPIError
 from app.services.asc.price_point_cache import PricePointCache, compute_price_point_id
 from app.services.asc.pricing import ASCPricingService
-from app.services.pricing.sync import refresh_iap_prices_for_apply, sync_iap_prices
+from app.services.pricing.sync import (
+    _prices_in_effect,
+    refresh_iap_prices_for_apply,
+    sync_iap_prices,
+)
 from app.services.pricing.versions import list_versions
 from tests._async_harness import run_async
 from tests.test_iap_lifecycle import _RecordingClient
@@ -46,6 +52,7 @@ class _FakeApple:
         self.submitted: list[dict[str, str]] = []
         self.read_error: ASCAPIError | None = None
         self.write_error: ASCAPIError | None = None
+        self.during_read: Callable[[], Awaitable[None]] | None = None
 
     def read(self) -> list[dict]:
         self.reads += 1
@@ -69,6 +76,8 @@ def apple(monkeypatch) -> _FakeApple:
         return _StubClient()
 
     async def _schedule(self, iap_id, known_amounts=None):
+        if fake.during_read:
+            await fake.during_read()
         return fake.read()
 
     async def _set(self, iap_id, price_entries, base_territory_alpha3="USA"):
@@ -298,11 +307,78 @@ def test_two_prices_in_effect_for_one_territory_are_refused(monkeypatch, apple, 
     assert apple.submitted == []
 
 
+def test_a_later_start_wins_whatever_the_order_of_the_entries():
+    entries = [_live("DE", "pp-low"), _live("DE", "pp-mid"), _live("DE", "pp-high", start="2026-01-01")]
+
+    for schedule in (entries, entries[::-1]):
+        assert _prices_in_effect(schedule, date(2026, 6, 1)) == {"DE": entries[2]}
+
+
+def test_an_unknown_territory_blocks_the_apply_but_not_the_sync(monkeypatch, apple, surface):
+    apple.schedule = [_live("DE", "pp-mid"), _live("QQQ", "pp-low")]
+
+    async def go():
+        ids = await _seed(monkeypatch, ["DE"])
+        with pytest.raises(surface.error, match="QQQ"):
+            await surface.apply(ids, _items("pp-low", "US"))
+        return await surface.sync(ids), await _rows(ids[1])
+
+    result, rows = run_async(go())
+    assert apple.submitted == []
+    assert result.prices_synced == 1
+    assert rows == {"DE": ("pp-mid", 5.99)}
+
+
+def test_stored_prices_apple_no_longer_reports_need_a_sync_first(monkeypatch, apple, surface):
+    async def go():
+        ids = await _seed(monkeypatch, ["DE"])
+        with pytest.raises(surface.error, match="reports no current prices"):
+            await surface.apply(ids, _items("pp-low", "US"))
+        kept = await _rows(ids[1])
+        await surface.sync(ids)
+        await surface.apply(ids, _items("pp-low", "US"))
+        return kept
+
+    assert run_async(go()) == {"DE": ("pp-de", 4.99)}
+    assert apple.submitted == [{"US": "pp-low"}]
+
+
+def test_rows_changed_during_the_schedule_read_are_still_mirrored(monkeypatch, apple, surface):
+    apple.schedule = [_live("DE", "pp-de"), _live("FR", "pp-fr")]
+
+    async def go():
+        ids = await _seed(monkeypatch, ["DE", "FR"])
+
+        def rows_of(code: str):
+            territory_id = select(Territory.id).where(Territory.code == code).scalar_subquery()
+            return IAPPrice.iap_id == ids[1], IAPPrice.territory_id == territory_id
+
+        async def other_session():
+            async with async_session_factory() as session:
+                await session.execute(delete(IAPPrice).where(*rows_of("DE")))
+                await session.execute(
+                    update(IAPPrice).where(*rows_of("FR")).values(price_point_id="pp-old", customer_price=1)
+                )
+                await session.commit()
+
+        apple.during_read = other_session
+        await surface.apply(ids, _items("pp-low", "US"))
+        return await _rows(ids[1])
+
+    assert run_async(go()) == {"US": ("pp-low", 4.99), "DE": ("pp-de", 4.99), "FR": ("pp-fr", 4.99)}
+
+
 @pytest.mark.parametrize("fragment, body", [
     ("/iapPriceSchedule", {"data": {"relationships": {}}}),
     (_MANUAL_PRICES_URL, {"links": {}}),
     (_MANUAL_PRICES_URL, {"data": [{"type": "inAppPurchasePrices", "id": "not-base64-json"}]}),
-], ids=["no-prices-link", "page-without-data", "undecodable-price"])
+    ("/iapPriceSchedule", {"data": None}),
+    (_MANUAL_PRICES_URL, {"data": None}),
+    (_MANUAL_PRICES_URL, {"data": [{"type": "inAppPurchasePrices"}]}),
+], ids=[
+    "no-prices-link", "page-without-data", "undecodable-price",
+    "null-schedule", "null-page", "price-without-id",
+])
 async def test_an_incomplete_schedule_raises_instead_of_shrinking(fragment, body):
     client = _ScheduleClient((200, {"data": []}))
     client.http.responses[fragment] = (200, body)

@@ -28,11 +28,12 @@ class ASCRequestInvalidError(Exception):
 
 
 class IAPScheduleUnsyncedError(Exception):
-    """Applying prices to an IAP whose existing Apple prices were never synced.
+    """Applying prices to an IAP that has prices on one side only.
 
     Apple replaces the ENTIRE ``iapPriceSchedule`` on every apply. An empty
     ``IAPPrice`` cache while Apple holds manual prices means the user chose
-    the new prices without having seen the current ones.
+    the new prices without having seen the current ones. Stored prices while
+    Apple reports none mean a sync has to settle which is true.
 
     REST maps this to 409; MCP maps it to ``ToolError``.
     """

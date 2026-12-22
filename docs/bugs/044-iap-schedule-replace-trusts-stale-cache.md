@@ -1,7 +1,7 @@
 ---
 id: 044
 title: "IAP whole-schedule replace re-submits stale cached prices"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-02
 updated: 2026-12-22
@@ -12,7 +12,7 @@ files: backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/
 
 # BUG 044 - IAP whole-schedule replace re-submits stale cached prices
 
-> **TL;DR** — IAP apply rebuilds Apple's whole schedule from local `IAPPrice` rows with no freshness check, never drops rows Apple no longer has, and does not update the rows afterwards. A change made in App Store Connect since the last sync is silently overwritten.
+> **TL;DR** — IAP apply rebuilt Apple's whole schedule from local rows that nothing kept current, so a price changed in App Store Connect since the last sync was silently overwritten. Every apply now starts from Apple's live schedule and refuses when that read is incomplete. Nothing to do.
 
 ## Symptom
 
@@ -38,7 +38,10 @@ band and the saved version compared against the same stale rows.
 - It also returns each entry's start and end date. Only the price in effect today is mirrored: without this,
   the live re-read would have submitted a scheduled future price as the current one. Two different prices in
   effect for one territory are refused.
-- Not fixed here: a scheduled future change is still dropped by the schedule replace, as before.
+- An apply is refused, with nothing sent, when Apple reports no current prices while we hold some (409 / `ToolError`)
+  and when Apple lists a territory we do not know (502). An explicit sync accepts both.
+- Known amounts are reused, so an unchanged worldwide IAP costs 2 Apple reads per apply instead of 177.
+- Not fixed here: scheduled changes are still dropped ([bug 071](071-iap-apply-drops-scheduled-price-changes.md)).
 
 ## Regression test
 
