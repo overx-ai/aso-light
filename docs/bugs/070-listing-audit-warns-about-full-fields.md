@@ -1,10 +1,10 @@
 ---
 id: 070
 title: "Listing audit warns about well-filled fields and misses repeated words"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 source: audit
 repo: aso-light
 files: backend/app/services/aso_check/audit.py, backend/app/services/keyword_intel/tokenize.py, backend/tests/test_listing_audit.py
@@ -13,7 +13,7 @@ release:
 
 # BUG 070 - Listing audit warns about well-filled fields and misses repeated words
 
-> **TL;DR** — `near-limit` raises a warning at 95% of the character limit, so a fully used keyword field looks like a problem. On Refresher all 21 warnings were this rule. Repeated words are missed when punctuation or a phrase is involved.
+> **TL;DR** — The listing audit warned about well-filled fields and missed repeated words next to punctuation or inside phrases. Both are fixed. The shared word splitter also cut Hindi, Thai and Tamil words into pieces: if you applied a suggested keyword field in those languages before 2026-12-23, check it for single letters.
 
 ## Symptom
 
@@ -29,7 +29,8 @@ three letters. The field packer writes what it returns, so it could fill a keywo
 ## Fix
 
 Delete the `near-limit` rule. Compare word by word with `words()` from `keyword_intel/tokenize.py`, which now keeps a
-word together with its combining marks. A word repeated across phrases (`sleep timer,sleep sounds`) is a duplicate.
+word together with its combining marks. A word repeated across phrases (`sleep timer,sleep sounds`) is a duplicate. Two spellings of one word are equal: composed
+and decomposed accents, `İstanbul` and `istanbul`.
 
 ## Regression test
 

@@ -47,6 +47,13 @@ def test_a_word_keeps_its_vowel_signs(word):
     assert words(f"{word}, {word}! ❤\ufe0f") == [word, word]
 
 
+@pytest.mark.parametrize(("one", "other"), [
+    ("cafe\u0301", "caf\u00e9"), ("İstanbul", "istanbul"), ("نیم\u200c", "نیم"), ("4\ufe0f\u20e3", "4"),
+])
+def test_two_spellings_of_a_word_are_equal(one, other):
+    assert words(one) == words(other) == [other]
+
+
 def test_hindi_words_are_compared_and_packed_whole():
     assert _flagged("kw-redundant", name="ध्यान ऐप", keywords="नींद,ध्यान") == {"ध्यान"}
 

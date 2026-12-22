@@ -12,6 +12,11 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — the listing audit accepts full fields and finds repeated words (2026-12-23)
+- The audit no longer warns about a field that is 95-100% used; only a field over Apple's limit is an error. The `near-limit` code is gone.
+- Repeated words are found one by one: next to punctuation in the name ("Refresher:") and across phrases (`sleep timer,sleep sounds`) ([bug 070](bugs/070-listing-audit-warns-about-full-fields.md)).
+- Hindi, Thai and Tamil words were cut at their vowel signs, so a suggested keyword field could hold single letters and scores compared letters. Words stay whole now, and scores for these languages can change.
+
 ### Fixed — a new language no longer overwrites a related one (2026-12-23)
 - Saving product texts for UK English next to US English replaced the US text at Apple. The Chinese, Portuguese, Spanish and French pairs had the same fault, for subscriptions and in-app purchases, on the page and through MCP ([bug 093](bugs/093-saving-product-texts-overwrites-sibling-language.md)).
 - A bulk save refuses a second row for the same language, and lists a language whose update Apple refused with its old text.

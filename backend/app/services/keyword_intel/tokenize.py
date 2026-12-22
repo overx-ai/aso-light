@@ -12,14 +12,19 @@ _SEGMENT_BREAK = re.compile(r"[:|,&.()/+!?;·•–—]+|\s-\s")
 # Stops before U+FE00: the variation selectors there belong to emoji.
 _MARKS = "".join(c for c in map(chr, range(0x0300, 0xFE00)) if unicodedata.category(c).startswith("M"))
 _JOINERS = "\u200c\u200d"
-_WORD = re.compile(rf"\w[\w{_MARKS}{_JOINERS}]*")
+_WORD = re.compile(rf"\w[\w{_MARKS}]*(?:[{_JOINERS}]+[\w{_MARKS}]+)*")
 # Words a searcher adds that a competing title rarely carries: "sleep sounds free" is
 # served by "Sleep Sounds" apps. English only.
 SEARCH_MODIFIERS = frozenset({"free", "app", "apps", "best", "top", "the", "a", "an", "for", "with", "and", "by", "of"})
 
 
+def _fold(text: str) -> str:
+    """One spelling per word: composed letters, and "İ" as plain "i" (casefold leaves a dot mark behind)."""
+    return unicodedata.normalize("NFC", text.casefold()).replace("i\u0307", "i")
+
+
 def words(text: str | None) -> list[str]:
-    return _WORD.findall((text or "").casefold())
+    return _WORD.findall(_fold(text or ""))
 
 
 def segments(text: str | None) -> list[list[str]]:
@@ -33,7 +38,7 @@ def ngrams(
     brand: str | None = None,
 ) -> list[str]:
     """1..max_n-grams; a gram is dropped if it contains the brand or starts/ends with a stopword."""
-    folded_brand = brand.casefold() if brand else None
+    folded_brand = _fold(brand) if brand else None
     out: list[str] = []
     for tokens in segments(text):
         for n in range(1, max_n + 1):
