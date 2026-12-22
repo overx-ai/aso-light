@@ -22,6 +22,11 @@ IAP_PRICE_POINT_MISSING_DETAIL = (
     "of this in-app purchase."
 )
 
+IAP_SCHEDULE_UNREADABLE_DETAIL = (
+    "App Store Connect returned an incomplete price schedule for this "
+    "in-app purchase."
+)
+
 # Apple's price schedule runs on US Pacific days, not UTC.
 APPLE_PRICING_TZ = ZoneInfo("America/Los_Angeles")
 
@@ -58,6 +63,10 @@ def _raise_for_asc_error(raw: httpx.Response) -> None:
     if not isinstance(body, dict):
         body = {}
     raise ASCAPIError(raw.status_code, body)
+
+
+def _unreadable_iap_schedule() -> ASCAPIError:
+    return ASCAPIError(502, {"errors": [{"detail": IAP_SCHEDULE_UNREADABLE_DETAIL}]})
 
 
 class ASCPricingService:
@@ -992,9 +1001,13 @@ class ASCPricingService:
         ``[]`` — otherwise a product created through the API could never be
         read or priced through it.
 
+        The result is the whole schedule or an ``ASCAPIError``: the price
+        sync deletes the local row of every territory missing from it.
+
         Returns:
             List of enriched price dicts with territory_code, customer_price,
-            proceeds, currency_code, and price_point_id.
+            proceeds, currency_code, price_point_id, start_date and end_date.
+            A territory with a scheduled change has several entries.
         """
         import base64
         import json as _json
@@ -1024,33 +1037,38 @@ class ASCPricingService:
             .get("links", {})
             .get("related")
         )
+        if not related:
+            raise _unreadable_iap_schedule()
 
         # 2. Paginate the related endpoint to collect every manual price.
         manual_items: list[dict] = []
-        next_url = f"{related}?limit=200" if related else None
+        next_url = f"{related}?limit=200"
         while next_url:
             await self.client._throttle()
             page_raw = await http.get(next_url)
             _raise_for_asc_error(page_raw)
             page = page_raw.json()
-            manual_items.extend(page.get("data", []))
+            if "data" not in page:
+                raise _unreadable_iap_schedule()
+            manual_items.extend(page["data"])
             next_url = page.get("links", {}).get("next")
 
         # 3. Decode base64 ids → {t: territory_alpha3, p: price_point_num}
         prices_info: list[dict] = []
         for item in manual_items:
-            if item.get("type") != "inAppPurchasePrices":
-                continue
             pid = item["id"]
             padded = pid + "=" * (4 - len(pid) % 4)
             try:
                 info = _json.loads(base64.b64decode(padded))
-            except Exception:
-                continue
+                territory, point = info["t"], info["p"]
+            except (ValueError, KeyError, TypeError) as exc:
+                raise _unreadable_iap_schedule() from exc
+            attributes = item.get("attributes") or {}
             prices_info.append({
-                "territory_alpha3": info.get("t", ""),
-                "price_point_num": info.get("p", ""),
-                "price_id": pid,
+                "territory_alpha3": territory,
+                "price_point_num": point,
+                "start_date": attributes.get("startDate"),
+                "end_date": attributes.get("endDate"),
             })
 
         if not prices_info:
@@ -1130,6 +1148,8 @@ class ASCPricingService:
                 "proceeds": proceeds,
                 "currency_code": currency_code,
                 "price_point_id": pp_id,
+                "start_date": pi["start_date"],
+                "end_date": pi["end_date"],
             })
 
         return result

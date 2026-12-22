@@ -4,7 +4,7 @@ title: "IAP whole-schedule replace re-submits stale cached prices"
 status: open
 priority: p1
 created: 2026-12-02
-updated: 2026-12-02
+updated: 2026-12-22
 source: review 2026-12-02
 repo: aso-light
 files: backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/tests/test_iap_apply_stale_cache.py
@@ -20,14 +20,30 @@ files: backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/
 
 ## Root cause
 
-The cache is treated as Apple's current schedule, but nothing keeps it current.
+Both apply flows took the `IAPPrice` rows as Apple's current schedule, but nothing kept them current. Only an
+explicit sync wrote them, it never deleted a row, and an apply did not store what it had just sent. Apple
+replaces the whole schedule on each apply, so every stale row went back to Apple as a live price. The ±50%
+band and the saved version compared against the same stale rows.
 
 ## Fix
 
-- Inside apply, re-read the schedule from Apple and build the preserve list from that answer (one read per apply), in a helper shared by REST and MCP.
-- On sync, delete local rows for territories missing from Apple's answer.
-- After a successful apply, write the applied price points back to the local rows.
+- New `backend/app/services/pricing/sync.py`, used by the sync route, the MCP sync tool and both applies:
+  - `sync_iap_prices` reads the whole schedule, then upserts the rows and deletes those of territories Apple
+    no longer lists.
+  - `refresh_iap_prices_for_apply` does the same for an apply, with the empty-cache guard on the same single
+    read (replaces `_assert_iap_schedule_replaceable`; still 409 / `ToolError`).
+  - `store_applied_iap_prices` writes the applied points back once Apple has accepted them.
+- `get_iap_price_schedule` raises when the schedule has no price link, a page has no data or a price id cannot
+  be decoded. It used to skip these, which would now delete rows.
+- It also returns each entry's start and end date. Only the price in effect today is mirrored: without this,
+  the live re-read would have submitted a scheduled future price as the current one. Two different prices in
+  effect for one territory are refused.
+- Not fixed here: a scheduled future change is still dropped by the schedule replace, as before.
 
 ## Regression test
 
-`backend/tests/test_iap_apply_stale_cache.py`: the cache says territory X is at point A, the fake Apple says B; applying to territory Y preserves B for X.
+`backend/tests/test_iap_apply_stale_cache.py`, on REST and MCP: the live point is preserved over the cached
+one; a territory Apple dropped is not re-submitted and a sync deletes its row; applied points are stored and
+kept by the next apply; a failed read changes no row and sends nothing; a refused apply stores nothing new;
+the safety band uses the live price; the guard reads once; a scheduled price is never submitted as current.
+Plus three incomplete-schedule reads. 21 of 23 failed before the fix; the two that passed pin the guard.

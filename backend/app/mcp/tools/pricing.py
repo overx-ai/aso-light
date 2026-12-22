@@ -24,7 +24,6 @@ from app.api.v1._deps import _get_asc_client_for_app, asc_error_detail
 from app.api.v1.pricing import (
     ALPHA3_TO_ALPHA2,
     _assert_family_sharing_supported,
-    _assert_iap_schedule_replaceable,
     _build_preview_item,
     _bulk_sync_localizations,
     _get_territory_map,
@@ -109,6 +108,11 @@ from app.services.export.excel import ExcelExportService
 from app.services.pricing.currency import effective_currency
 from app.services.pricing.preview import build_preview_items
 from app.services.pricing.safety import keeps_current_price, safety_skip_item
+from app.services.pricing.sync import (
+    refresh_iap_prices_for_apply,
+    store_applied_iap_prices,
+    sync_iap_prices as sync_iap_price_rows,
+)
 from app.services.pricing.versions import (
     get_version,
     list_versions,
@@ -1814,55 +1818,15 @@ async def sync_iap_prices(app_id: int, iap_id: int) -> SyncPricesResponse:
     async with session_scope() as session:
         app = await resolve_app(app_id, session)
         iap = await _get_verified_iap(iap_id, app.id, session)
-        territory_map = await _get_territory_map(session)
 
         async with await _get_asc_client_for_app(app, session) as client:
-            pricing_service = ASCPricingService(client)
             try:
-                prices_data = await pricing_service.get_iap_price_schedule(
-                    iap.asc_iap_id
-                )
+                prices = await sync_iap_price_rows(session, client, iap)
             except ASCAPIError as exc:
                 raise _asc_error(exc)
 
-        now = datetime.now(timezone.utc)
-        prices_synced = 0
-        existing_result = await session.execute(
-            select(IAPPrice).where(IAPPrice.iap_id == iap.id)
-        )
-        existing_by_territory = {
-            p.territory_id: p for p in existing_result.scalars().all()
-        }
-
-        for price_item in prices_data:
-            territory_code = price_item.get("territory_code", "")
-            territory = territory_map.get(territory_code)
-            if territory is None:
-                continue
-            customer_price = price_item.get("customer_price", 0.0)
-            proceeds = price_item.get("proceeds", 0.0)
-            pp_id = price_item.get("price_point_id")
-
-            price_record = existing_by_territory.get(territory.id)
-            if price_record:
-                price_record.customer_price = customer_price
-                price_record.proceeds = proceeds
-                price_record.price_point_id = pp_id
-                price_record.synced_at = now
-            else:
-                price_record = IAPPrice(
-                    iap_id=iap.id,
-                    territory_id=territory.id,
-                    customer_price=customer_price,
-                    proceeds=proceeds,
-                    price_point_id=pp_id,
-                    synced_at=now,
-                )
-                session.add(price_record)
-            prices_synced += 1
-        await session.flush()
         return SyncPricesResponse(
-            prices_synced=prices_synced, price_points_synced=0,
+            prices_synced=len(prices), price_points_synced=0,
         )
 
 
@@ -1990,15 +1954,11 @@ async def apply_iap_prices(
         app = await resolve_app(app_id, session)
         iap = await _get_verified_iap(iap_id, app.id, session)
 
-        current_prices_result = await session.execute(
-            select(IAPPrice).where(IAPPrice.iap_id == iap.id)
-        )
-        current_prices = current_prices_result.scalars().all()
-
         try:
-            await _assert_iap_schedule_replaceable(
-                session, app, iap, current_prices,
-            )
+            async with await _get_asc_client_for_app(app, session) as client:
+                current_prices = await refresh_iap_prices_for_apply(
+                    session, client, iap,
+                )
         except IAPScheduleUnsyncedError as exc:
             raise ToolError(str(exc))
         except ASCAPIError as exc:
@@ -2022,6 +1982,7 @@ async def apply_iap_prices(
         skipped_items: list[PriceApplySkippedItem] = []
         resolved: dict[str, float] = {}
         price_entries: list[dict] = []
+        accepted: dict[int, dict[str, Any]] = {}
 
         for item in body.items:
             tc = item.territory_code
@@ -2047,13 +2008,13 @@ async def apply_iap_prices(
                         )
                         continue
 
-            new_price: float | None = None
-            for pp in territory_pps:
-                if pp["price_point_id"] == item.price_point_id:
-                    new_price = pp["customer_price"]
-                    break
+            chosen = next(
+                (pp for pp in territory_pps
+                 if pp["price_point_id"] == item.price_point_id),
+                None,
+            )
 
-            if new_price is None:
+            if chosen is None:
                 failed += 1
                 errors.append(
                     f"Territory {tc}: price_point_id "
@@ -2061,6 +2022,7 @@ async def apply_iap_prices(
                 )
                 continue
 
+            new_price = chosen["customer_price"]
             resolved[tc] = new_price
 
             skip = safety_skip_item(
@@ -2078,6 +2040,8 @@ async def apply_iap_prices(
                 "territory_code": tc,
                 "price_point_id": item.price_point_id,
             })
+            if tc in territory_map:
+                accepted[territory_map[tc].id] = chosen
 
         # Preserve untouched manual territories (Apple replaces the whole
         # schedule). ``submitted_count`` is the user-facing applied total;
@@ -2139,6 +2103,8 @@ async def apply_iap_prices(
                 ALPHA3_TO_ALPHA2[base_alpha3] if base_alpha3 else None
             ),
         )
+        if applied:
+            await store_applied_iap_prices(session, iap_id, accepted)
         return response
 
 

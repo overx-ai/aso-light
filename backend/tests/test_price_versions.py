@@ -23,6 +23,7 @@ import app.models  # noqa: F401,E402
 from _async_harness import run_async  # noqa: E402
 from test_pricing_fixes import (  # noqa: E402
     _cache_prices,
+    _live_prices,
     _patch_asc,
     _seed_iap_fixture,
 )
@@ -75,7 +76,7 @@ def _by_code(version) -> dict[str, dict]:
 
 
 def test_iap_apply_saves_the_whole_schedule_and_its_config(monkeypatch):
-    _patch_asc(monkeypatch, live_schedule=[])
+    _patch_asc(monkeypatch, live_schedule=_live_prices(["DE", "FR"]))
 
     async def go():
         app_id, iap_id, user_id = await _seed_iap_fixture()
@@ -130,7 +131,7 @@ def test_a_skipped_apply_is_still_a_version(monkeypatch):
     """The skip is the evidence; dropping it hides why prices didn't move."""
     from app.services.asc.price_point_cache import PricePointCache
 
-    _patch_asc(monkeypatch, live_schedule=[])
+    _patch_asc(monkeypatch, live_schedule=_live_prices(["US", "DE"]))
 
     async def _tiers(self, alpha2, product_asc_id):
         return [{"price_point_id": "pp-big", "customer_price": 19.99,
@@ -310,7 +311,7 @@ def test_a_rejected_batch_records_the_requested_territories_as_failed(
     from app.services.asc.errors import ASCAPIError
     from app.services.asc.pricing import ASCPricingService
 
-    _patch_asc(monkeypatch, live_schedule=[])
+    _patch_asc(monkeypatch, live_schedule=_live_prices(["DE"]))
 
     async def _reject(self, iap_id, price_entries, base_territory_alpha3="USA"):
         raise ASCAPIError(409, {"errors": [{"detail": "rejected"}]})

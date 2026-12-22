@@ -28,12 +28,11 @@ class ASCRequestInvalidError(Exception):
 
 
 class IAPScheduleUnsyncedError(Exception):
-    """Applying IAP prices would reset territories we have never read.
+    """Applying prices to an IAP whose existing Apple prices were never synced.
 
-    Apple replaces the ENTIRE ``iapPriceSchedule`` on every apply, so the
-    caller re-submits untouched territories from the local ``IAPPrice`` cache.
-    An empty cache while Apple holds manual prices means that padding is
-    impossible and the apply would silently reset live prices.
+    Apple replaces the ENTIRE ``iapPriceSchedule`` on every apply. An empty
+    ``IAPPrice`` cache while Apple holds manual prices means the user chose
+    the new prices without having seen the current ones.
 
     REST maps this to 409; MCP maps it to ``ToolError``.
     """

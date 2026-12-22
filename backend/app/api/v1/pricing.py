@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any, get_args
 
@@ -92,6 +91,12 @@ from app.services.pricing.safety import (
     exceeds_safety_band,
     keeps_current_price,
     safety_skip_item,
+)
+from app.services.pricing.sync import (
+    get_territory_map as _get_territory_map,
+    refresh_iap_prices_for_apply,
+    store_applied_iap_prices,
+    sync_iap_prices as sync_iap_price_rows,
 )
 from app.services.pricing.versions import (
     get_version,
@@ -243,28 +248,6 @@ async def _get_verified_product(
     if product_kind == "iap":
         return await _get_verified_iap(product_ref_id, app_id, session)
     return await _get_verified_subscription(product_ref_id, app_id, session)
-
-
-async def _get_territory_map(session: AsyncSession) -> dict[str, Territory]:
-    """Return a dict mapping territory code -> Territory ORM object.
-
-    Supports both ISO alpha-2 (our DB) and alpha-3 (ASC API) lookups.
-
-    NOTE: Because the same Territory appears under both alpha-2 and
-    alpha-3 keys, callers that need to iterate unique territories
-    should use ``_unique_territories(territory_map)`` instead of
-    ``territory_map.values()``.
-    """
-    result = await session.execute(select(Territory))
-    territories = result.scalars().all()
-    tmap: dict[str, Territory] = {}
-    for t in territories:
-        tmap[t.code] = t  # alpha-2: "US", "GB", etc.
-        # Also map alpha-3 ASC territory IDs
-        alpha3 = ALPHA2_TO_ALPHA3.get(t.code)
-        if alpha3:
-            tmap[alpha3] = t
-    return tmap
 
 
 def _unique_territories(territory_map: dict[str, Territory]) -> list[Territory]:
@@ -1219,43 +1202,6 @@ async def _upsert_iap_row(
     return record
 
 
-async def _assert_iap_schedule_replaceable(
-    session: AsyncSession,
-    app: App,
-    iap: InAppPurchase,
-    current_prices: Sequence[IAPPrice],
-) -> None:
-    """Refuse an apply that would silently reset untouched territories.
-
-    Apple replaces the ENTIRE ``iapPriceSchedule`` on every apply, so the
-    preserve loop re-submits untouched territories from the local
-    ``IAPPrice`` cache. An empty cache has two very different causes and the
-    DB cannot tell them apart:
-
-    * the IAP has prices at Apple we have never synced — applying would wipe
-      every territory not in this request;
-    * the IAP has no prices at all (just created) — there is nothing to
-      preserve and the apply is safe.
-
-    Only Apple knows which, so ask, and only on the empty-cache path. Raises
-    :class:`IAPScheduleUnsyncedError` (REST → 409, MCP → ToolError) for the
-    first case.
-    """
-    if current_prices:
-        return
-
-    async with await _get_asc_client_for_app(app, session) as client:
-        live_prices = await ASCPricingService(client).get_iap_price_schedule(
-            iap.asc_iap_id
-        )
-
-    if live_prices:
-        raise IAPScheduleUnsyncedError(
-            "Sync IAP prices before applying — the schedule replace "
-            "would reset untouched territories."
-        )
-
-
 def _assert_family_sharing_supported(
     iap: InAppPurchase, family_sharable: bool | None,
 ) -> None:
@@ -1551,68 +1497,22 @@ async def sync_iap_prices(
 ) -> SyncPricesResponse:
     """Explicitly sync current IAP prices from ASC into DB cache.
 
-    Fetches the price schedule from ASC and upserts all manual prices
-    into the IAPPrice table.  Same data as the GET endpoint, but
-    guaranteed fresh.
+    Afterwards the IAPPrice rows hold exactly the manual prices in effect
+    at Apple; rows of territories it no longer lists are deleted.
     """
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     iap = await _get_verified_iap(iap_id, app.id, session)
-    territory_map = await _get_territory_map(session)
 
     async with await _get_asc_client_for_app(app, session) as client:
-        pricing_service = ASCPricingService(client)
         try:
-            prices_data = await pricing_service.get_iap_price_schedule(
-                iap.asc_iap_id
-            )
+            prices = await sync_iap_price_rows(session, client, iap)
         except ASCAPIError as exc:
             raise asc_http_exception(exc)
 
-    now = datetime.now(timezone.utc)
-    prices_synced = 0
-
-    existing_result = await session.execute(
-        select(IAPPrice).where(IAPPrice.iap_id == iap.id)
-    )
-    existing_by_territory: dict[int, IAPPrice] = {
-        p.territory_id: p for p in existing_result.scalars().all()
-    }
-
-    for price_item in prices_data:
-        territory_code = price_item.get("territory_code", "")
-        territory = territory_map.get(territory_code)
-        if territory is None:
-            continue
-
-        customer_price = price_item.get("customer_price", 0.0)
-        proceeds = price_item.get("proceeds", 0.0)
-        pp_id = price_item.get("price_point_id")
-
-        price_record = existing_by_territory.get(territory.id)
-
-        if price_record:
-            price_record.customer_price = customer_price
-            price_record.proceeds = proceeds
-            price_record.price_point_id = pp_id
-            price_record.synced_at = now
-        else:
-            price_record = IAPPrice(
-                iap_id=iap.id,
-                territory_id=territory.id,
-                customer_price=customer_price,
-                proceeds=proceeds,
-                price_point_id=pp_id,
-                synced_at=now,
-            )
-            session.add(price_record)
-        prices_synced += 1
-
-    await session.flush()
-
-    logger.info("IAP sync complete: %d prices for iap %s", prices_synced, iap_id)
+    logger.info("IAP sync complete: %d prices for iap %s", len(prices), iap_id)
     return SyncPricesResponse(
-        prices_synced=prices_synced,
+        prices_synced=len(prices),
         price_points_synced=0,
     )
 
@@ -1834,16 +1734,11 @@ async def apply_iap_prices(
     app = await _get_verified_app(app_id, user_id, session)
     iap = await _get_verified_iap(iap_id, app.id, session)
 
-    # Load current prices from DB for the safety check
-    current_prices_result = await session.execute(
-        select(IAPPrice).where(IAPPrice.iap_id == iap.id)
-    )
-    current_prices = current_prices_result.scalars().all()
-
     try:
-        await _assert_iap_schedule_replaceable(
-            session, app, iap, current_prices,
-        )
+        async with await _get_asc_client_for_app(app, session) as client:
+            current_prices = await refresh_iap_prices_for_apply(
+                session, client, iap,
+            )
     except IAPScheduleUnsyncedError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(exc),
@@ -1869,6 +1764,7 @@ async def apply_iap_prices(
     skipped_items: list[PriceApplySkippedItem] = []
     resolved: dict[str, float] = {}
     price_entries: list[dict] = []
+    accepted: dict[int, dict[str, Any]] = {}
 
     for item in body.items:
         tc = item.territory_code
@@ -1900,14 +1796,14 @@ async def apply_iap_prices(
                     continue
 
         # Look up the price for the chosen price_point_id
-        new_price: float | None = None
-        for pp in territory_pps:
-            if pp["price_point_id"] == item.price_point_id:
-                new_price = pp["customer_price"]
-                break
+        chosen = next(
+            (pp for pp in territory_pps
+             if pp["price_point_id"] == item.price_point_id),
+            None,
+        )
 
         # Reject unknown price_point_ids
-        if new_price is None:
+        if chosen is None:
             failed += 1
             errors.append(
                 f"Territory {tc}: price_point_id "
@@ -1915,6 +1811,7 @@ async def apply_iap_prices(
             )
             continue
 
+        new_price = chosen["customer_price"]
         resolved[tc] = new_price
 
         # Safety check: skip if change exceeds ±50% (unless item.force)
@@ -1937,6 +1834,8 @@ async def apply_iap_prices(
             "territory_code": tc,
             "price_point_id": item.price_point_id,
         })
+        if tc in territory_map:
+            accepted[territory_map[tc].id] = chosen
 
     # Apple replaces the entire iapPriceSchedule on POST: any territory
     # not in the new manualPrices list reverts to auto-equalization.
@@ -2010,6 +1909,8 @@ async def apply_iap_prices(
             ALPHA3_TO_ALPHA2[base_alpha3] if base_alpha3 else None
         ),
     )
+    if applied:
+        await store_applied_iap_prices(session, iap_id, accepted)
     return response
 
 

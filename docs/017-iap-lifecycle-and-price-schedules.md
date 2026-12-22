@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-09-22
-updated: 2026-09-22
+updated: 2026-12-22
 ---
 
 # 017 - IAP Lifecycle + Price Schedule Semantics
@@ -88,22 +88,32 @@ So the error text **cannot** distinguish the two cases. `get_iap_price_schedule`
 404s too, the original error propagates. A stale local row pointing at a deleted IAP therefore still
 fails loudly instead of silently reporting "no prices".
 
-### Why apply needs a guard at all
+### Apply starts from Apple's schedule, not the cache
 
 Apple replaces the **entire** `iapPriceSchedule` on every apply. The apply path therefore re-submits
-untouched territories from the local `IAPPrice` cache — drop one and a live product silently reverts to
-auto-equalization.
+untouched territories — drop one and a live product silently reverts to auto-equalization.
 
-An empty cache has two causes the DB cannot tell apart, which is what made this a bug:
+Every apply reads the schedule once (`refresh_iap_prices_for_apply` in
+`backend/app/services/pricing/sync.py`, shared by REST and MCP) and makes the `IAPPrice` rows equal to it:
+new and changed prices are stored, rows of territories Apple no longer lists are deleted. The ±50% band, the
+preserved territories and the saved price version all use those rows, so a price changed in App Store Connect
+since the last sync is kept. After Apple accepts, `store_applied_iap_prices` writes the applied points back.
+The sync route and MCP tool use the same mirror (`sync_iap_prices`).
+
+- A failed or incomplete read raises `ASCAPIError`: no row changes and nothing is sent to Apple.
+- Only the price in effect today (Apple's Pacific day) is mirrored. A change scheduled for later is not
+  stored, and the schedule replace drops it at Apple. Two prices in effect for one territory are refused.
+- The read costs at least one throttled call per manual price, so an apply to a worldwide IAP is slow.
+
+An empty cache has two causes the DB cannot tell apart:
 
 | Cache | Apple | Meaning | Behaviour |
 |-------|-------|---------|-----------|
-| empty | has prices | never synced — applying would wipe untouched territories | **409 / ToolError**, "Sync IAP prices before applying" |
+| empty | has prices | never synced — the user has not seen the prices being replaced | **409 / ToolError**, "Sync IAP prices before applying" |
 | empty | no schedule | nothing exists to preserve | **proceed** |
-| warm  | — | preserve loop has what it needs | proceed, no ASC call |
+| warm  | any | cache refreshed from Apple | proceed |
 
-`_assert_iap_schedule_replaceable` (`backend/app/api/v1/pricing.py`, shared by the REST route and the
-MCP tool) asks Apple once, and only on the empty-cache path. Consulting the DB alone is what produced
+The guard uses the same single read. Consulting the DB alone is what produced
 the false positive: a freshly created IAP was refused, and the sync it recommended 404'd, so a product
 created through the API could never be priced through it.
 
@@ -133,7 +143,7 @@ Local guard failures use dedicated exception types in `backend/app/services/asc/
 | Exception | Raised by | REST | MCP |
 |-----------|-----------|------|-----|
 | `ASCRequestInvalidError` | `update_iap` with no fields | 400 | `ToolError` |
-| `IAPScheduleUnsyncedError` | `_assert_iap_schedule_replaceable` | 409 | `ToolError` |
+| `IAPScheduleUnsyncedError` | `refresh_iap_prices_for_apply` | 409 | `ToolError` |
 | `ChildResourceNotFoundError` | `assert_iap_localization` | 404 | `ToolError` |
 
 The reason is specific: `json.JSONDecodeError` **is** a `ValueError`, and these service methods parse
@@ -176,7 +186,8 @@ user already consented to.
 | File | Covers |
 |------|--------|
 | `backend/tests/test_iap_lifecycle.py` | Immutability contract, empty-PATCH refusal, `familySharable` spelling, the 404 probe's three branches, IDOR guard, guard-to-404 mapping |
-| `backend/tests/test_pricing_fixes.py` | Apply refuses when Apple holds unsynced prices; apply proceeds on a never-priced IAP; preserve loop keeps untouched territories warm-cache |
+| `backend/tests/test_pricing_fixes.py` | Apply refuses when Apple holds unsynced prices; apply proceeds on a never-priced IAP; preserve loop keeps untouched territories |
+| `backend/tests/test_iap_apply_stale_cache.py` | Apply keeps live prices over cached ones, sync deletes dropped territories, write-back, failed and incomplete reads (REST and MCP) |
 | `backend/tests/test_consent.py` | The two deletes are gated; the three status reads are annotated read-only |
 
 Verified end to end against the live account: create → sync (0 prices) → preview (204 territories) →

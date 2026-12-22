@@ -333,6 +333,16 @@ def _patch_asc(monkeypatch, *, live_schedule: list[dict]) -> list[dict]:
     return submitted
 
 
+def _live_prices(codes: list[str], customer_price: float = 4.99) -> list[dict]:
+    """Apple's answer matching the rows :func:`_cache_prices` stores."""
+    return [
+        {"territory_code": code, "customer_price": customer_price,
+         "proceeds": 3.49, "currency_code": "EUR",
+         "price_point_id": f"pp-{code.lower()}"}
+        for code in codes
+    ]
+
+
 async def _cache_prices(iap_id: int, codes: list[str]) -> None:
     """Give the IAP a synced ``IAPPrice`` row per territory code."""
     from datetime import datetime, timezone
@@ -422,15 +432,13 @@ def test_apply_iap_prices_proceeds_on_a_never_priced_iap(monkeypatch):
 def test_apply_iap_prices_preserves_untouched_territories(monkeypatch):
     """The whole reason the guard exists: Apple replaces the entire schedule.
 
-    Applying US alone must re-submit the cached DE/FR prices verbatim, or
-    those two live territories silently revert to auto-equalization. The
-    stubbed schedule is deliberately non-empty: if the guard ever consulted
-    Apple on a warm cache this would 409 instead of asserting below.
+    Applying US alone must re-submit the live DE/FR prices verbatim, or
+    those two territories silently revert to auto-equalization. A warm cache
+    must not trip the never-synced guard, although Apple holds prices.
     """
-    submitted = _patch_asc(monkeypatch, live_schedule=[
-        {"territory_code": "DE", "customer_price": 4.99,
-         "proceeds": 3.49, "currency_code": "EUR", "price_point_id": "pp-de"},
-    ])
+    submitted = _patch_asc(
+        monkeypatch, live_schedule=_live_prices(["DE", "FR"]),
+    )
 
     result = run_async(_seed_then_apply_us_price(cached=["DE", "FR"]))
 

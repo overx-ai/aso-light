@@ -155,10 +155,10 @@ def test_an_iap_apply_never_records_a_preserved_price(monkeypatch):
 
     from app.db.session import async_session_factory
     from app.models.iap import IAPPrice
-    from test_pricing_fixes import _cache_prices
+    from test_pricing_fixes import _cache_prices, _live_prices
     from test_price_versions import _apply_iap
 
-    _patch_asc(monkeypatch, live_schedule=[])
+    _patch_asc(monkeypatch, live_schedule=_live_prices(["US"], 3.99))
 
     async def go():
         app_id, iap_id, user_id = await _seed_iap_fixture()
