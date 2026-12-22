@@ -7,8 +7,8 @@ created: 2026-12-22
 updated: 2026-12-22
 repo: aso-light
 release:
-story:
-depends_on: []
+story: 001
+depends_on: [032]
 conflicts_with: []
 tasks: []
 ---

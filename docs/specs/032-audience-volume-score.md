@@ -7,7 +7,7 @@ created: 2026-12-22
 updated: 2026-12-22
 repo: aso-light
 release:
-story:
+story: 001
 depends_on: []
 conflicts_with: []
 tasks: []
