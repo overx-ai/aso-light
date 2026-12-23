@@ -40,6 +40,7 @@ from app.mcp.tools import (  # noqa: E402, F401
     clash,
     clone,
     cpp,
+    creative,
     experiment,
     growth,
     ideas,

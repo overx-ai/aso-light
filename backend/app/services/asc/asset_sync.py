@@ -236,23 +236,42 @@ async def upload_asset(
     """
     # Off the event loop: a preview is up to PREVIEW_MAX_BYTES.
     checksum = await asyncio.to_thread(source_checksum, file_bytes)
+    return await reserve_put_commit(
+        client,
+        kind.asset_type,
+        {kind.asset_set: {"data": {"type": kind.set_type, "id": set_id}}},
+        file_bytes,
+        file_name,
+        attributes,
+        noun=kind.noun,
+        commit_attributes={"sourceFileChecksum": checksum},
+    )
 
+
+async def reserve_put_commit(
+    client: ASCClient,
+    asset_type: str,
+    relationships: dict,
+    file_bytes: bytes,
+    file_name: str,
+    attributes: Mapping[str, str] | None = None,
+    *,
+    noun: str,
+    commit_attributes: Mapping[str, str] | None = None,
+) -> dict:
+    """:func:`upload_asset` for any parent; ``relationships`` say what the asset belongs to."""
     reserve_body = {
         "data": {
-            "type": kind.asset_type,
+            "type": asset_type,
             "attributes": {
                 "fileName": file_name,
                 "fileSize": len(file_bytes),
                 **(attributes or {}),
             },
-            "relationships": {
-                kind.asset_set: {
-                    "data": {"type": kind.set_type, "id": set_id},
-                },
-            },
+            "relationships": relationships,
         }
     }
-    reservation = await client._post(f"/{kind.asset_type}", json=reserve_body)
+    reservation = await client._post(f"/{asset_type}", json=reserve_body)
 
     reserved = (reservation or {}).get("data") or {}
     asset_id = str(reserved.get("id") or "")
@@ -260,7 +279,7 @@ async def upload_asset(
         # Without an id the commit below would PATCH the collection, not a
         # resource.
         raise _missing_id_error(
-            f"App Store Connect returned no {kind.noun} id when "
+            f"App Store Connect returned no {noun} id when "
             f"reserving {file_name!r}; nothing was uploaded."
         )
     operations = (reserved.get("attributes") or {}).get("uploadOperations", [])
@@ -279,15 +298,12 @@ async def upload_asset(
 
     commit_body = {
         "data": {
-            "type": kind.asset_type,
+            "type": asset_type,
             "id": asset_id,
-            "attributes": {
-                "uploaded": True,
-                "sourceFileChecksum": checksum,
-            },
+            "attributes": {"uploaded": True, **(commit_attributes or {})},
         }
     }
-    response = await client._patch(f"/{kind.asset_type}/{asset_id}", json=commit_body)
+    response = await client._patch(f"/{asset_type}/{asset_id}", json=commit_body)
     return response.get("data", {})
 
 

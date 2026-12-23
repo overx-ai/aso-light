@@ -83,6 +83,11 @@ DESTRUCTIVE: dict[str, str] = {
         "Search Ads campaigns, so deleting one breaks the traffic pointing at "
         "it."
     ),
+    "creative_assets_delete": (
+        "Removes a header or search image or video from a product page. The "
+        "file stays in the app's asset library and can be placed again while "
+        "the page is editable."
+    ),
     "cpp_screenshots_delete": (
         "Permanently deletes screenshots from a Custom Product Page. With "
         "delete_all, the entire device family goes, and Apple does not return "
@@ -269,6 +274,8 @@ READ_ONLY: frozenset[str] = frozenset({
     "cpp_get",
     "cpp_list",
     "cpp_keywords_get",
+    "creative_assets_list",
+    "creative_assets_refdata",
     "cpp_list_screenshots",
     # --- experiments (results are not exposed by Apple; these are config reads) ---
     "experiment_get",

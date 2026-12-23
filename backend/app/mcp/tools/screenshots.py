@@ -680,11 +680,13 @@ _APPLYING: set[tuple[str, str]] = set()
 
 
 @asynccontextmanager
-async def _one_apply_per_page(target: SyncTarget) -> AsyncIterator[None]:
+async def one_apply_per_page(
+    target: SyncTarget, noun: str | None = None,
+) -> AsyncIterator[None]:
     # Keyed by the asset kind and the ASC version id: the id is unique across
     # ASC, so two local app rows for one ASC app still share the key, while a
     # preview sync never plans from the screenshot sets another apply writes.
-    noun = target.service.kind.noun
+    noun = noun or target.service.kind.noun
     key = (noun, target.version.id)
     if key in _APPLYING:
         raise ToolError(
@@ -747,7 +749,7 @@ async def run_asset_sync(
                     version = target.version
                     # Held from the plan on: a plan read while another apply
                     # writes the page is stale by the time it runs.
-                    async with _one_apply_per_page(target) if apply else nullcontext():
+                    async with one_apply_per_page(target) if apply else nullcontext():
                         scan = await asyncio.to_thread(
                             scan_export_dir,
                             root,

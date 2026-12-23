@@ -12,7 +12,7 @@ updated: 2026-12-23
 > config and the high-leverage workflows.
 
 ASO-Light ships a Model Context Protocol (MCP) server mounted on the FastAPI
-backend at `/mcp`. It exposes the project's full REST surface (216 tools
+backend at `/mcp`. It exposes the project's full REST surface (220 tools
 across apps, pricing, metadata, keywords, reviews, visibility, RevenueCat,
 ASO audit, swap, etc.) so an LLM client (Claude Desktop, OpenAI MCP client,
 custom agents) can drive the product programmatically.
@@ -117,7 +117,7 @@ Tool names are `<module>_<action>` — **underscores, never dots**. The
 Anthropic tool-name regex is `^[a-zA-Z0-9_-]{1,64}$`, so a dotted name breaks
 Claude Desktop outright; `backend/tests/test_mcp_tool_names.py` enforces this.
 
-216 tools across 27 modules:
+220 tools across 28 modules:
 
 | Module        | Tools | Domain                                                           |
 | ------------- | ----- | ---------------------------------------------------------------- |
@@ -130,6 +130,7 @@ Claude Desktop outright; `backend/tests/test_mcp_tool_names.py` enforces this.
 | `clash`       | 1     | Side-by-side competitor comparison                               |
 | `clone`       | 3     | Read and retry clone/swap operations — the status channel for the long-running `swap_*` tools |
 | `cpp`         | 12    | Custom Product Pages: CRUD, localizations + promotional text, organic-search keywords (`cpp_keywords_get` / `cpp_keywords_set`), screenshots, a whole export directory in one call (`cpp_screenshots_sync`), consent-gated delete (`cpp_screenshots_delete`) |
+| `creative`    | 4     | Creative assets (spec 018): header and search art from Apple's asset library on a Custom Product Page, a PPO treatment or the editable version. `creative_assets_refdata` (Apple's current rules), `creative_assets_list`, `creative_assets_sync` (`<dir>/<locale>/creative/{header,search,universal}.*`, dry run by default, never deletes), consent-gated `creative_assets_delete` |
 | `experiment`  | 16    | Product Page Optimization: experiments, treatments, treatment localizations + screenshots, a whole export directory into one treatment (`experiment_screenshots_sync`) |
 | `growth`      | 1     | Ranked growth recommendations (pricing gaps, ASO gaps)           |
 | `indices`     | 3     | GDP / PPP / BigMac / Spotify / Netflix index status & refresh    |

@@ -700,5 +700,14 @@ class TreatmentSource(shots.LocalizationAssetService):
         return shots.EditableVersion(id=treatment_id, state=state, version_string=None)
 
 
+    async def experiment_of(self, asc_app_id: str, treatment_id: str) -> str:
+        """The app's experiment that holds the treatment."""
+        for experiment in await self.experiments.list_experiments(asc_app_id):
+            treatments = await self.experiments.list_treatments(experiment["id"])
+            if any(treatment["id"] == treatment_id for treatment in treatments):
+                return experiment["id"]
+        raise ChildResourceNotFoundError("Treatment not found for this app")
+
+
 class TreatmentScreenshotService(TreatmentSource, shots.LocalizationScreenshotService):
     """A PPO treatment's screenshots."""

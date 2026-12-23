@@ -87,7 +87,7 @@ def run_ffprobe(path: Path) -> dict:
         raise FileRefused("not a readable video") from exc
 
 
-def _frame_rate(stream: dict) -> Fraction | None:
+def frame_rate(stream: dict) -> Fraction | None:
     for key in ("avg_frame_rate", "r_frame_rate"):
         try:
             rate = Fraction(stream.get(key) or "")
@@ -98,7 +98,7 @@ def _frame_rate(stream: dict) -> Fraction | None:
     return None
 
 
-def _probed_number(value: object, cast: type[int] | type[float]) -> int | float:
+def probed_number(value: object, cast: type[int] | type[float]) -> int | float:
     """An ffprobe number, 0 when it is absent or not a number."""
     try:
         return cast(value or 0)
@@ -115,27 +115,27 @@ def preview_type_of(probe: dict) -> str:
         raise FileRefused("no video stream")
 
     problems: list[str] = []
-    width = _probed_number(video.get("width"), int)
-    height = _probed_number(video.get("height"), int)
+    width = probed_number(video.get("width"), int)
+    height = probed_number(video.get("height"), int)
     preview_type = PREVIEW.type_for_size(width, height)
     if preview_type is None:
         problems.append(
             f"{width}x{height} is not an App Store preview size "
             f"(accepted: {_ACCEPTED_SIZES}, either orientation)"
         )
-    duration = _probed_number((probe.get("format") or {}).get("duration"), float)
+    duration = probed_number((probe.get("format") or {}).get("duration"), float)
     if not PREVIEW_MIN_S <= duration <= PREVIEW_MAX_S:
         problems.append(f"{duration:.1f} s long, not {PREVIEW_MIN_S}–{PREVIEW_MAX_S} s")
     if video.get("codec_name") != PREVIEW_VIDEO_CODEC:
         problems.append(f"{video.get('codec_name') or 'unknown'} video, not H.264")
-    rate = _frame_rate(video)
+    rate = frame_rate(video)
     if rate is None:
         problems.append("unknown frame rate")
     elif rate > PREVIEW_MAX_FPS:
         problems.append(f"{float(rate):.2f} fps, over {PREVIEW_MAX_FPS}")
     if audio is None:
         problems.append("no audio track (Apple wants stereo)")
-    elif _probed_number(audio.get("channels"), int) != PREVIEW_AUDIO_CHANNELS:
+    elif probed_number(audio.get("channels"), int) != PREVIEW_AUDIO_CHANNELS:
         problems.append(f"{audio.get('channels')}-channel audio, not stereo")
     if problems:
         raise FileRefused("; ".join(problems))
@@ -179,7 +179,7 @@ def _checked_file(path: Path, root: Path) -> int:
     return size
 
 
-def _md5_of(path: Path, root: Path) -> str:
+def md5_of(path: Path, root: Path) -> str:
     digest = hashlib.md5()  # noqa: S324 — Apple's sourceFileChecksum, not security
     try:
         with open_within_root(path, root) as handle:
@@ -197,7 +197,7 @@ def read_preview_file(path: Path, root: Path) -> tuple[str, ExportFile] | None:
     size = _checked_file(path, root)
     preview_type = preview_type_of(run_ffprobe(path))
     attributes = {"previewFrameTimeCode": _frame_time_code(path, root)}
-    return preview_type, ExportFile(path, _md5_of(path, root), size, root, attributes)
+    return preview_type, ExportFile(path, md5_of(path, root), size, root, attributes)
 
 
 def read_planned_preview(export_file: ExportFile) -> bytes:

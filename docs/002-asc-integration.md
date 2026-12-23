@@ -141,6 +141,25 @@ GET   /v1/inAppPurchases/{id}/appStoreReviewScreenshot ← IAP screenshot
 ```
 > **Important**: The PUT to Apple's S3 pre-signed URL must NOT include the ASC Bearer token — it will be rejected. `ASCClient._put_binary()` uses a separate `httpx.AsyncClient` without auth headers.
 
+### Asset library: creative assets (spec 018)
+
+Header and search art is uploaded once per app and placed on many localizations. `services/asc/asset_library.py`, MCP tools
+`creative_assets_*`. Read from Apple's documentation on 2026-12-23, not yet tried against the real API.
+
+| Step | Call |
+|---|---|
+| Rules | `GET /v1/appAssetLibraryRefData` — placement types, groups, limits, file specifications. Never hard-coded; cached for an hour |
+| Library | `GET /v1/apps/{id}/assetLibrary`, then `GET /v1/appAssetLibraries/{id}/images` and `/videos` |
+| Upload | `POST /v1/appAssetLibraryImages` or `/appAssetLibraryVideos` with category `CREATIVE_ASSETS`, PUT, `PATCH uploaded: true`. No checksum attribute |
+| Place | `POST /v1/appAssetLibraryPlacements` with type, group, asset and localization |
+| Read, remove | `GET /v1/{localization type}/{id}/placements?include=image,video`, `DELETE /v1/appAssetLibraryPlacements/{id}` |
+
+- Apple returns no checksum, so the file's MD5 is kept in the asset's reference name ("header 5d41…"). Renaming an asset in App
+  Store Connect makes the next sync upload it once more.
+- A placement cannot be changed. The sync never deletes: a taken place is an error row that names the placement to remove.
+- `header` and `search` map to `PRODUCT_PAGE_HEADER_ASSET` and `APP_STORE_SEARCH_RESULTS_ASSET`. A type that Apple adds later works
+  under its own name in lower case, for example `event_card_asset.png`, when the page takes it.
+
 ### Subscription Localizations
 ```
 GET  /v1/subscriptions/{sub_id}/subscriptionLocalizations
