@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — free trials stop at an outage (2026-12-23)
+- If Apple stops answering while free trials are applied, the apply stops and says which countries were not tried (five by name, then a count) ([bug 079](bugs/079-free-trial-apply-keeps-trying-in-an-outage.md)).
+
 ### Fixed — a rate limit no longer hangs a page (2026-12-23)
 - If Apple or RevenueCat asks for a pause of more than a minute, the request stops at once and says when to try again ([bug 075](bugs/075-apple-retry-after-has-no-limit.md)).
 

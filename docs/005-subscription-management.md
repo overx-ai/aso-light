@@ -107,6 +107,7 @@ only what Apple reports, never the local price rows, so no sync is needed.
 - Apple has no update for offers. A create that fails after its delete leaves the territory without a trial. A
   delete or create with an unknown outcome may do so. Both are in `intro_offer_lost_territories`, and no further offer
   is replaced in that apply. The old offer is not restored.
+- After an outage (a rate limit, no answer, a 5xx on a delete) no further offer is created, replaced or removed. `intro_offer_error` lists the rest, five by name and then a count ([bug 079](bugs/079-free-trial-apply-keeps-trying-in-an-outage.md)).
 - `intro_offer_error` says in words everything that was not done. `intro_offer_applied`, `intro_offer_kept`,
   `intro_offer_removed` and `intro_offer_failed` are counts.
 - An expired offer is ignored: neither deleted nor counted as the trial.

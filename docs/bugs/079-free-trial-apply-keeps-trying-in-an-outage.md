@@ -1,19 +1,19 @@
 ---
 id: 079
 title: "Applying a free trial keeps trying every territory during an Apple outage"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 source: bug 076 review
 repo: aso-light
-files: backend/app/services/pricing/intro_offers.py, backend/tests/test_intro_offer_apply_unsynced.py
+files: backend/app/services/pricing/intro_offers.py, backend/app/services/asc/errors.py, backend/app/services/asc/availability.py, backend/tests/test_intro_offer_apply_unsynced.py
 release:
 ---
 
 # BUG 079 - Applying a free trial keeps trying every territory during an Apple outage
 
-> **TL;DR** — When Apple stops answering while trials are being created or removed, each remaining territory is still tried with all its retries. With many territories the request can hang for many minutes.
+> **TL;DR** — If Apple stopped answering while free trials were created or removed, every remaining country was still tried, which could take many minutes. It now stops and says which countries it did not try (five by name, then a count). Apply again later; trials that are already right are kept.
 
 ## Symptom
 
@@ -25,8 +25,11 @@ Only replacements stop early, in `_execute`. `create_new` and `remove` have no s
 
 ## Fix
 
-Stop new creates and removals after a failure that `_is_outage` in `availability.py` recognises, and name the territories not tried. Share that check instead of copying it.
+- `is_outage` moved from `availability.py` to `services/asc/errors.py`. After a rate limit, no answer, or a 5xx on a delete, `_execute` starts no further create, replacement or removal and names the rest. A replacement that has already removed the old trial still tries to create the new one.
+- One 5xx on a create does not stop the others: the client does not retry it, so it costs no time and says little about the next country.
+
+The price writes of the same apply still try every country: [bug 154](154-price-writes-keep-trying-during-an-outage.md).
 
 ## Regression test
 
-In `test_intro_offer_apply_unsynced.py`: an outage on the first create stops the rest and names them; a refusal in one territory does not.
+`backend/tests/test_intro_offer_apply_unsynced.py`: no answer and a rate limit stop creates and removals and name the rest, a 5xx stops removals, a replacement under way is finished while the others keep their old trial, a refusal or one 5xx does not stop creates.

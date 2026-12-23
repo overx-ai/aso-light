@@ -16,8 +16,10 @@ from app.services.asc.errors import (
     ASCAnswerUnreadableError,
     ASCAPIError,
     ASCNetworkError,
+    ASCRateLimitError,
 )
 from app.services.asc.price_point_cache import PricePointCache
+from app.services.pricing.intro_offers import OFFER_WRITE_CONCURRENCY
 from tests._async_harness import run_async
 from tests.test_subscription_apply_unsynced import (
     PRICES_URL,
@@ -282,6 +284,60 @@ def test_an_unconfirmed_new_trial_does_not_stop_the_others(apple, apply):
     assert len(apple.calls) == result.intro_offer_failed == 3
     assert "Not confirmed" in result.intro_offer_error
     assert result.intro_offer_lost_territories == []
+
+
+OUTAGES = [ASCNetworkError(ConnectionError()), ASCRateLimitError({"errors": [{"detail": "slow down"}]})]
+MANY = ("AUS", "BRA", "CAN", "DEU", "ESP", "FRA")
+
+
+@pytest.mark.parametrize("outage", OUTAGES, ids=["network", "rate-limit"])
+def test_an_outage_stops_new_trials_and_removals_and_names_the_rest(apple, apply, outage):
+    apple.price(*MANY)
+    apple.offers = [_offer("us", "USA")]
+    apple.create_error = outage
+    result = apply()
+    assert len(apple.calls) == result.intro_offer_failed == OFFER_WRITE_CONCURRENCY
+    assert apple.deleted() == []
+    assert "Not tried after that failure" in result.intro_offer_error
+    assert all(code in result.intro_offer_error for code in ("CA", "DE", "ES", "FR", "US"))
+
+
+@pytest.mark.parametrize("outage", [*OUTAGES, ASCAPIError(503, {})], ids=["network", "rate-limit", "5xx"])
+def test_an_outage_stops_the_removals(apple, apply, outage):
+    apple.price("USA")
+    apple.offers = [_offer("us", "USA"), *(_offer(code, code) for code in MANY)]
+    apple.delete_error = outage
+    result = apply()
+    assert len(apple.calls) == OFFER_WRITE_CONCURRENCY
+    assert "Not tried after that failure" in result.intro_offer_error
+
+
+def test_an_outage_during_replacements_finishes_only_the_one_under_way(monkeypatch, apple, apply):
+    apple.price("DEU", "ESP", "FRA", "USA")
+    apple.offers = [_offer(code, code) for code in ("DEU", "ESP", "FRA")]
+    delete = apple._delete
+
+    async def _delete(path, json=None):
+        if path.endswith("/DEU"):
+            await asyncio.sleep(0)
+            raise OUTAGES[1]
+        await delete(path, json)
+
+    monkeypatch.setattr(apple, "_delete", _delete)
+    result = apply(duration="ONE_MONTH")
+    assert apple.calls == [("delete", "ESP"), ("create", "ESP")]
+    assert (result.intro_offer_applied, result.intro_offer_failed) == (1, 1)
+    assert result.intro_offer_lost_territories == []
+    assert "Kept the old offer after that failure: FR." in result.intro_offer_error
+    assert "Not tried after that failure, apply again later: US." in result.intro_offer_error
+
+
+@pytest.mark.parametrize("error", [ASCAPIError(409, {}), ASCAPIError(500, {})], ids=["refused", "one-5xx"])
+def test_a_single_failed_create_does_not_stop_the_others(apple, apply, error):
+    apple.price(*MANY)
+    apple.create_error = error
+    result = apply()
+    assert len(apple.calls) == result.intro_offer_failed == len(MANY)
 
 
 def test_a_failed_delete_creates_nothing_and_is_counted(apple, apply):

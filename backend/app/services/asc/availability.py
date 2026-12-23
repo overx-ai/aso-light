@@ -29,6 +29,7 @@ from app.services.asc.errors import (
     ASCAPIError,
     ASCRequestInvalidError,
     asc_error_detail,
+    is_outage,
 )
 
 if TYPE_CHECKING:
@@ -61,12 +62,6 @@ def _decode_territory_availability_id(encoded: str) -> tuple[str, str] | None:
         return payload.get("s", ""), payload.get("t", "")
     except Exception:
         return None
-
-
-def _is_outage(exc: ASCAPIError) -> bool:
-    if isinstance(exc, ASCAnswerUnreadableError):
-        return False
-    return exc.status_code == 429 or exc.status_code >= 500
 
 
 def _most_common(errors: dict[str, ASCAPIError]) -> ASCAPIError:
@@ -220,7 +215,7 @@ class ASCAvailabilityService:
                     )
                 except ASCAPIError as exc:
                     errors[alpha2] = exc
-                    if _is_outage(exc):
+                    if is_outage(exc):
                         outage = exc
 
         async def _patch_all(target: bool) -> None:

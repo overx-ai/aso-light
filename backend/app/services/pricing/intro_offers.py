@@ -28,7 +28,7 @@ from app.services.asc.clone import (
     is_on_standard_plan,
     offer_has_ended,
 )
-from app.services.asc.errors import ASCAPIError, asc_error_detail
+from app.services.asc.errors import ASCAPIError, ASCNetworkError, asc_error_detail, is_outage
 from app.services.asc.pricing import APPLE_PRICING_TZ, NO_UPFRONT_PRICE, ASCPricingService
 from app.services.pricing.sync import (
     SUBSCRIPTION_PRICE_TERRITORY_MISSING_DETAIL,
@@ -59,7 +59,8 @@ MAYBE_LOST_DETAIL = (
 UNCONFIRMED_DETAIL = (
     "Not confirmed, check in App Store Connect: {territories} ({reason})."
 )
-NOT_TRIED_DETAIL = "Kept the old offer after that failure: {territories}."
+KEPT_OLD_DETAIL = "Kept the old offer after that failure: {territories}."
+NOT_TRIED_DETAIL = "Not tried after that failure, apply again later: {territories}."
 NOT_CREATED_DETAIL = "Free trial not created: {territories} ({reason})."
 NOT_DELETED_DETAIL = "Existing offer could not be removed: {territories} ({reason})."
 UNTOUCHED_DETAIL = "Left unchanged, check in App Store Connect: {territories}."
@@ -186,6 +187,7 @@ async def _execute(
     result = FreeTrialResult(intro_offer_kept=plan.kept)
     problems: dict[tuple[str, str], list[str]] = defaultdict(list)
     slots = asyncio.Semaphore(OFFER_WRITE_CONCURRENCY)
+    outage = False
 
     def report(template: str, territory: str, reason: str = "") -> None:
         problems[template, reason.rstrip(".")].append(_name(territory))
@@ -193,7 +195,13 @@ async def _execute(
     def fail(
         action: str, territory: str, error: ASCAPIError, refused: str, unconfirmed: str,
     ) -> None:
+        nonlocal outage
         _log_failure(action, subscription, territory, error)
+        # The client never retries a create that got a 5xx: one says little about the rest.
+        single_5xx = (
+            action == "create" and error.status_code >= 500 and not isinstance(error, ASCNetworkError)
+        )
+        outage |= is_outage(error) and not single_5xx
         result.intro_offer_failed += 1
         # After a timeout, a 5xx or an unreadable answer the write may be live.
         template = unconfirmed if error.status_code >= 500 else refused
@@ -235,20 +243,26 @@ async def _execute(
 
     async def create_new(territory: str) -> None:
         async with slots:
+            if outage:
+                report(NOT_TRIED_DETAIL, territory)
+                return
             await create(territory)
 
     async def replace(territory: str, offer_id: str) -> None:
         async with slots:
             # Apple may refuse the new offer everywhere: stop before every
             # territory has lost its old one.
-            if result.intro_offer_lost_territories:
-                report(NOT_TRIED_DETAIL, territory)
+            if outage or result.intro_offer_lost_territories:
+                report(KEPT_OLD_DETAIL, territory)
                 return
             if await delete(territory, offer_id, MAYBE_LOST_DETAIL):
                 await create(territory, LOST_DETAIL, MAYBE_LOST_DETAIL)
 
     async def remove(territory: str, offer_id: str) -> None:
         async with slots:
+            if outage:
+                report(NOT_TRIED_DETAIL, territory)
+                return
             if await delete(territory, offer_id):
                 result.intro_offer_removed += 1
 

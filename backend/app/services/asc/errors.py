@@ -146,3 +146,10 @@ def asc_error_detail(exc: ASCAPIError) -> str:
     if exc.status_code in _ASC_AUTH_STATUSES:
         return ASC_KEY_REJECTED_DETAIL
     return exc.message
+
+
+def is_outage(exc: ASCAPIError) -> bool:
+    """Whether the next request will likely fail too, after all its retries."""
+    if isinstance(exc, ASCAnswerUnreadableError):
+        return False
+    return exc.status_code == 429 or exc.status_code >= 500
