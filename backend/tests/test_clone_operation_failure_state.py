@@ -16,6 +16,7 @@ from app.db.session import async_session_factory
 from app.mcp import context as mcp_context
 from app.mcp.tools import swap as swap_tools
 from app.models.clone_operation import CloneOperation
+from app.models.subscription import Subscription
 from app.services.asc.errors import ASC_KEY_REJECTED_DETAIL, ASCAPIError
 from tests._async_harness import run_async
 from tests.test_clone_operation_committed_first import (
@@ -140,9 +141,10 @@ def test_a_result_that_cannot_be_saved_does_not_stay_running(monkeypatch):
 
 async def _add_running(ids: dict[str, int], *, idle: timedelta) -> int:
     async with async_session_factory() as session:
+        source = await session.get_one(Subscription, ids["sub"])
         op = CloneOperation.pending(
-            app_id=ids["app"], user_id=ids["user"], source_kind="subscription", source_local_id=ids["sub"],
-            source_asc_id="s", source_product_id="old", target_product_id=NEW_PRODUCT_ID, scope_json={},
+            app_id=ids["app"], user_id=ids["user"], source_kind="subscription", source_local_id=source.id,
+            source_asc_id=source.asc_subscription_id, source_product_id="old", target_product_id=NEW_PRODUCT_ID, scope_json={},
             swap_revenuecat=False, new_name=None,
         )
         op.status = "running"

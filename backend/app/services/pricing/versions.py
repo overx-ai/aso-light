@@ -10,13 +10,13 @@ import logging
 from collections.abc import Collection, Sequence
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.iap import IAPPrice
+from app.models.iap import IAPPrice, InAppPurchase
 from app.models.price_version import PriceVersion
-from app.models.subscription import SubscriptionPrice
+from app.models.subscription import Subscription, SubscriptionPrice
 from app.models.territory import Territory
 from app.schemas.pricing import (
     PriceApplyRequest,
@@ -198,6 +198,23 @@ async def _next_version(
         )
     )
     return (latest or 0) + 1
+
+
+async def delete_product(
+    session: AsyncSession, product_kind: ProductKind, product: Subscription | InAppPurchase,
+) -> None:
+    """Delete the local product with its versions.
+
+    No foreign key ties them to it, and SQLite gives a freed id to the next product.
+    """
+    await session.execute(
+        delete(PriceVersion).where(
+            PriceVersion.product_kind == product_kind,
+            PriceVersion.product_ref_id == product.id,
+        )
+    )
+    await session.delete(product)
+    await session.flush()
 
 
 async def list_versions(

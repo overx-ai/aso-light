@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a deleted product takes its price versions along (2026-12-23)
+- Deleting a subscription or in-app purchase also deletes its saved price versions, and a clone cannot be retried once its old product was deleted here ([bug 109](bugs/109-deleted-product-leaves-price-versions.md), [bug 132](bugs/132-a-clone-retry-can-use-the-wrong-source.md)).
+
 ### Fixed — settings that were not saved (2026-12-23)
 - RevenueCat settings can be changed without entering the key again, and the RevenueCat app can be cleared ([bug 107](bugs/107-settings-that-report-success-but-do-nothing.md)).
 - The availability page shows whether Apple turns on new countries automatically and links to App Store Connect. The switch it had was never sent. `available_in_new_territories` is no longer part of the update (REST and `availability_update`).

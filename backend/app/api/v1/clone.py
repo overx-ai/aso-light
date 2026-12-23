@@ -247,6 +247,9 @@ def _swap_warnings(
 # A clone does not touch its row while it copies prices and offers. For 175 countries with paid
 # offers that is about 2000 Apple requests one after another, which can take an hour.
 CLONE_STALE_AFTER = timedelta(hours=2)
+SOURCE_DELETED_DETAIL = (
+    "This clone cannot be retried: its old product {product_id} was deleted here. Nothing was changed."
+)
 CLONE_STILL_RUNNING_DETAIL = (
     "A clone to {product_id} is still running, so nothing was started. Wait for its result. "
     "If the server was restarted since, try again {hours} hours after the clone started."
@@ -1013,6 +1016,18 @@ async def retry_clone_operation(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Clone operation not found",
+        )
+
+    if op.source_kind == "iap":
+        source_asc_id = (await _get_verified_iap(op.source_local_id, app.id, session)).asc_iap_id
+    else:
+        source_asc_id = (
+            await _get_verified_subscription(op.source_local_id, app.id, session)
+        ).asc_subscription_id
+    if source_asc_id != op.source_asc_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=SOURCE_DELETED_DETAIL.format(product_id=op.source_product_id),
         )
 
     scope = await _retry_scope(op, app, session)

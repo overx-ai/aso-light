@@ -120,6 +120,7 @@ from app.services.pricing.sync import (
     sync_subscription_prices as sync_subscription_price_rows,
 )
 from app.services.pricing.versions import (
+    delete_product,
     get_version,
     list_versions,
     record_apply_version,
@@ -576,8 +577,7 @@ async def delete_subscription(
             except ASCAPIError as exc:
                 raise _asc_error(exc)
 
-        await session.delete(sub)
-        await session.flush()
+        await delete_product(session, "subscription", sub)
         return {"deleted": True}
 
 
@@ -1453,8 +1453,7 @@ async def delete_iap(app_id: int, iap_id: int) -> dict[str, bool]:
             except ASCAPIError as exc:
                 raise _asc_error(exc)
 
-        await session.delete(iap)
-        await session.flush()
+        await delete_product(session, "iap", iap)
         return {"deleted": True}
 
 

@@ -19,6 +19,7 @@ sys.path.insert(0, str(TESTS_DIR))
 sys.path.insert(0, str(TESTS_DIR.parent))
 
 import app.models  # noqa: F401,E402
+import pytest  # noqa: E402
 
 from _async_harness import run_async  # noqa: E402
 from test_pricing_fixes import (  # noqa: E402
@@ -404,7 +405,6 @@ def test_a_failed_save_never_turns_an_applied_price_into_an_error(monkeypatch):
 
 
 def test_version_reads_refuse_another_apps_product(monkeypatch):
-    import pytest
     from fastapi import HTTPException
     from fastmcp.exceptions import ToolError
 
@@ -437,3 +437,63 @@ def test_version_reads_refuse_another_apps_product(monkeypatch):
         return rest.value.status_code
 
     assert run_async(go()) == 404
+
+
+@pytest.mark.parametrize("through", ["rest", "mcp"])
+@pytest.mark.parametrize("kind", ["iap", "subscription"])
+def test_a_deleted_product_takes_only_its_own_versions_along(monkeypatch, kind, through):
+    from sqlalchemy import select
+
+    from app.api.v1 import pricing as routes
+    from app.db.session import async_session_factory
+    from app.mcp import context as mcp_context
+    from app.mcp.server import mcp
+    from app.mcp.tools import pricing as tools
+    from app.models.price_version import PriceVersion
+    from app.services.asc.pricing import ASCPricingService
+    from test_pricing_fixes import _StubClient
+
+    async def _client(app, session):
+        return _StubClient()
+
+    async def _deleted(self, asc_id):
+        return None
+
+    monkeypatch.setattr(routes, "_get_asc_client_for_app", _client)
+    monkeypatch.setattr(tools, "_get_asc_client_for_app", _client)
+    monkeypatch.setattr(ASCPricingService, f"delete_{kind}", _deleted)
+
+    async def go():
+        app_id, iap_id, user_id = await _seed_iap_fixture()
+        monkeypatch.setattr(
+            mcp_context, "get_access_token",
+            lambda: SimpleNamespace(claims={"user_id": str(user_id)}),
+        )
+        # Both are the first of their table, so only the kind tells their versions apart.
+        ids = {"iap": iap_id, "subscription": await _seed_subscription(app_id)}
+        assert ids["iap"] == ids["subscription"]
+        async with async_session_factory() as session:
+            session.add_all([
+                PriceVersion(
+                    user_id=user_id, app_id=app_id, product_kind=other, product_ref_id=ref_id,
+                    product_id="p", version=1, source="api", items=[],
+                )
+                for other in ids for ref_id in (ids[other], ids[other] + 1)
+            ])
+            await session.commit()
+        if through == "mcp":
+            tool = await mcp.get_tool(f"pricing_delete_{kind}")
+            await tool.fn(app_id, ids[kind])
+        else:
+            async with async_session_factory() as session:
+                await getattr(routes, f"delete_{kind}")(
+                    app_id, ids[kind], {"user_id": str(user_id)}, session,
+                )
+                await session.commit()
+        async with async_session_factory() as session:
+            rows = await session.execute(select(PriceVersion.product_kind, PriceVersion.product_ref_id))
+            return ids[kind], set(rows.tuples())
+
+    ref_id, left = run_async(go())
+    other = {"iap": "subscription", "subscription": "iap"}[kind]
+    assert left == {(kind, ref_id + 1), (other, ref_id), (other, ref_id + 1)}

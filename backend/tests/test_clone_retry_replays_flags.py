@@ -4,6 +4,7 @@ that never mentions ``swap_revenuecat`` does not rewire it either."""
 
 from __future__ import annotations
 
+import re
 import sys
 import uuid
 from pathlib import Path
@@ -13,6 +14,8 @@ sys.path.insert(0, str(TESTS_DIR))
 sys.path.insert(0, str(TESTS_DIR.parent))
 
 import app.models  # noqa: F401,E402
+import pytest  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
 
 from _async_harness import run_async  # noqa: E402
 
@@ -192,3 +195,37 @@ def test_retry_of_an_opted_in_op_swaps_revenuecat_again(monkeypatch):
     run_async(_clone_then_retry(legacy_null_flags=False, swap_revenuecat=True))
 
     assert len(_FakeRCSwap.calls) == 2
+
+
+@pytest.mark.parametrize("apple_steps", [[], [{"name": "prices", "status": "done"}]], ids=["clone", "revenuecat-only"])
+def test_a_retry_is_refused_when_the_id_now_belongs_to_another_product(monkeypatch, apple_steps):
+    """Bug 109: SQLite gives a deleted product's id to the next one."""
+    from sqlalchemy import update
+
+    from app.db.session import async_session_factory
+    from app.models.clone_operation import CloneOperation
+
+    _wire_fakes(monkeypatch)
+
+    async def go():
+        claims, app_id, op_id = await _clone(
+            CloneRequest(new_product_id="com.example.retry.v2", swap_revenuecat=True),
+        )
+        _FakeCloner.calls.clear()
+        _FakeRCSwap.calls.clear()
+        async with async_session_factory() as session:
+            await session.execute(
+                update(CloneOperation).where(CloneOperation.id == op_id)
+                .values(source_asc_id="sub-deleted", asc_steps_json=apple_steps)
+            )
+            await session.commit()
+            with pytest.raises(HTTPException) as refused:
+                await clone_api.retry_clone_operation(
+                    app_id=app_id, op_id=op_id, current_user=claims, session=session,
+                )
+        return refused.value
+
+    refused = run_async(go())
+    assert refused.status_code == 409
+    assert re.search(r"com\.example\.retry\.\w+\.a was deleted", refused.detail)
+    assert (_FakeCloner.calls, _FakeRCSwap.calls) == ([], [])

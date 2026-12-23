@@ -1,7 +1,7 @@
 ---
 id: 132
 title: "A clone retry can use the wrong source"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
@@ -25,8 +25,8 @@ The retry finds the source by `source_local_id`, a row id that SQLite uses again
 
 ## Fix
 
-Find the source by `source_asc_id` within the app, in both retry paths, and answer 404 if it is gone.
+Fixed with [bug 109](109-deleted-product-leaves-price-versions.md): both retry paths compare `source_asc_id` with the product that now has the local id. Another product gives a 409 that names the old one, a missing product the 404 from before. Nothing is sent to Apple or RevenueCat.
 
 ## Regression test
 
-A retry whose local id now belongs to another product is refused and nothing is sent; a normal retry still works.
+`backend/tests/test_clone_retry_replays_flags.py`: a retry whose local id now belongs to another product is refused and nothing is sent; normal retries still work.

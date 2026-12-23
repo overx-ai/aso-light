@@ -108,6 +108,7 @@ from app.services.pricing.sync import (
     sync_subscription_prices as sync_subscription_price_rows,
 )
 from app.services.pricing.versions import (
+    delete_product,
     get_version,
     list_versions,
     record_apply_version,
@@ -1148,8 +1149,7 @@ async def delete_iap(
         except ASCAPIError as exc:
             raise asc_http_exception(exc)
 
-    await session.delete(iap)
-    await session.flush()
+    await delete_product(session, "iap", iap)
 
 
 @router.delete(
@@ -1947,8 +1947,7 @@ async def delete_subscription(
         except ASCAPIError as exc:
             raise asc_http_exception(exc)
 
-    await session.delete(subscription)
-    await session.flush()
+    await delete_product(session, "subscription", subscription)
 
 
 @router.delete(

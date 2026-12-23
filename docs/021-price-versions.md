@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-10-03
-updated: 2026-10-03
+updated: 2026-12-23
 ---
 
 # 021 - Price Versions: Every Apply Is Saved
@@ -50,6 +50,7 @@ or `current` (a baseline). For an IAP, one version is therefore the complete pri
   (cleared whenever the preview is). MCP callers should pass the same `PricePreviewRequest` they previewed with.
 - **Take a baseline before changing a product that has no version yet**: sync its prices, then
   `pricing_snapshot_price_version` (writes only to our DB).
+- Deleting the product deletes its versions ([bug 109](bugs/109-deleted-product-leaves-price-versions.md)).
 - Reads (`pricing_list_price_versions`, `pricing_get_price_version`, `GET /apps/{id}/price-versions[/{vid}]`)
   are owner-scoped and read-only in the consent gate.
 
