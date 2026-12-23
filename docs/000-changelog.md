@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — "Force" is for one price (2026-12-23)
+- A forced price no longer passes its force on to the next price of that country, and the confirmation names the forced countries with their prices ([bug 145](bugs/145-force-switch-survives-a-new-price.md)).
+
 ### Fixed — RevenueCat questions say what customers notice (2026-12-23)
 - Archiving an offering or entitlement, deleting a package and attaching products to an entitlement name the item and the effect on customers ([bug 128](bugs/128-revenuecat-questions-understate-the-effect.md)).
 

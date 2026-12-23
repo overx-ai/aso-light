@@ -19,6 +19,7 @@ import {
 } from "@tabler/icons-react";
 import { DataTable, type DataTableSortStatus } from "mantine-datatable";
 import PriceDiffBadge from "@/components/pricing/PriceDiffBadge";
+import { formatPrice } from "@/lib/formatPrice";
 import type {
   IntroOffer,
   IntroOfferDuration,
@@ -174,20 +175,6 @@ function buildRows(
   }
 
   return [];
-}
-
-function formatPrice(value: number | null, currency: string): string {
-  if (value === null) return "-";
-  try {
-    // Intl picks the right fraction digits per currency (0 for JPY/KRW,
-    // 3 for KWD/BHD), so we never render "JPY 1200.00".
-    return new Intl.NumberFormat(undefined, {
-      style: "currency",
-      currency,
-    }).format(value);
-  } catch {
-    return `${currency} ${value.toFixed(2)}`;
-  }
 }
 
 type SortableField = keyof PriceGridRow;
@@ -587,6 +574,8 @@ export default function PriceGrid({
                           variant={row.is_forced ? "filled" : "subtle"}
                           color={row.is_forced ? "red" : "gray"}
                           onClick={() => onToggleForce(row.territory_code)}
+                          aria-label={`Force the price of ${row.territory_name}`}
+                          aria-pressed={row.is_forced}
                         >
                           <IconBolt size={14} />
                         </ActionIcon>

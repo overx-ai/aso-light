@@ -44,6 +44,18 @@ export function mergeManual(
   return merged.size > 0 ? [...merged.values()] : null;
 }
 
+/** Territories beyond the limit and still at the price they were forced for. `forced` holds that price point by territory. */
+export function forcedCodes(
+  forced: Map<string, string | null>,
+  items: PricePreviewItem[] | null,
+): Set<string> {
+  return new Set(
+    (items ?? [])
+      .filter((i) => i.would_be_skipped && forced.get(i.territory_code) === i.price_point_id)
+      .map((i) => i.territory_code),
+  );
+}
+
 export interface ImportMatch {
   changes: PricePreviewItem[];
   /** Changes whose price in the file is not one of Apple's prices. */

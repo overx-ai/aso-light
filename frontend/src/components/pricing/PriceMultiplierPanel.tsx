@@ -12,6 +12,7 @@ import {
   Modal,
   Alert,
   Collapse,
+  ScrollArea,
   UnstyledButton,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
@@ -28,6 +29,7 @@ import {
 import PresetManager from "@/components/pricing/PresetManager";
 import GDPBracketEditor from "@/components/pricing/GDPBracketEditor";
 import { INTRO_DURATION_OPTIONS } from "@/components/pricing/subscriptionConstants";
+import { formatPrice } from "@/lib/formatPrice";
 import type {
   GDPBracketConfig,
   IntroOfferDuration,
@@ -229,9 +231,10 @@ export default function PriceMultiplierPanel({
     ? preview.items.filter((item) => wouldChange(item) && !item.would_be_skipped)
         .length
     : 0;
-  const forcedCount = skippedItems.filter((item) =>
+  const forcedItems = skippedItems.filter((item) =>
     isForced(item.territory_code),
-  ).length;
+  );
+  const forcedCount = forcedItems.length;
   const changedCount = safeChangedCount + forcedCount;
   const skippedCount = skippedItems.length - forcedCount;
   const uncheckedCount = preview
@@ -488,7 +491,19 @@ export default function PriceMultiplierPanel({
             >
               {forcedCount} territories exceed the ±50% safety band and will
               be applied anyway because you forced them. Double-check those
-              prices.
+              prices:
+              <ScrollArea.Autosize mah={160}>
+                {forcedItems.map((item) => (
+                  <Text key={item.territory_code} size="sm">
+                    {item.territory_name}:{" "}
+                    {formatPrice(item.current_price, item.currency_code)} →{" "}
+                    {formatPrice(
+                      item.nearest_apple_price ?? item.suggested_price,
+                      item.currency_code,
+                    )}
+                  </Text>
+                ))}
+              </ScrollArea.Autosize>
             </Alert>
           )}
           {skippedCount > 0 && (

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  forcedCodes,
   manualItem,
   matchImportedPrices,
   mergeManual,
@@ -87,4 +88,14 @@ it("puts a typed price in place of the suggestion", async () => {
 
   expect(mergeManual([suggested], new Map([["DE", typed]]))).toEqual([typed]);
   expect(mergeManual([], new Map())).toBeNull();
+});
+
+it("keeps a force only for the price it was given for", async () => {
+  const item = manualItem(current.get("DE"), await resolve("DE", 9));
+  const forced = new Map([["DE", item.price_point_id]]);
+
+  expect([...forcedCodes(forced, [{ ...item }])]).toEqual(["DE"]);
+  expect(forcedCodes(forced, [{ ...item, price_point_id: "pp-other" }]).size).toBe(0);
+  expect(forcedCodes(forced, [{ ...item, would_be_skipped: false }]).size).toBe(0);
+  expect(forcedCodes(forced, null).size).toBe(0);
 });

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { notifications } from "@mantine/notifications";
 import { errorToast } from "@/lib/hooks";
 import {
+  forcedCodes,
   manualItem,
   matchImportedPrices,
   mergeManual,
@@ -39,7 +40,7 @@ export function useManualPrices({
 }: ManualPricesOptions) {
   const [manualTerritories, setManualTerritories] = useState<Set<string>>(new Set());
   const [manualItems, setManualItems] = useState<Map<string, PricePreviewItem>>(new Map());
-  const [forcedTerritories, setForcedTerritories] = useState<Set<string>>(new Set());
+  const [forced, setForced] = useState<Map<string, string | null>>(new Map());
 
   // Answers that arrive after the product changed carry price ids of the old one.
   const shownProduct = useRef(productId);
@@ -48,7 +49,7 @@ export function useManualPrices({
     clearPreview();
     setManualTerritories(new Set());
     setManualItems(new Map());
-    setForcedTerritories(new Set());
+    setForced(new Map());
   }, [clearPreview]);
 
   useEffect(() => {
@@ -71,9 +72,6 @@ export function useManualPrices({
       return next;
     });
   };
-
-  const onToggleForce = (code: string) =>
-    setForcedTerritories((prev) => toggled(prev, code));
 
   const onManualPriceChange = async (code: string, price: number) => {
     try {
@@ -115,6 +113,20 @@ export function useManualPrices({
       ),
     [previewItems, manualItems, manualTerritories],
   );
+
+  const forcedTerritories = useMemo(
+    () => forcedCodes(forced, mergedPreviewItems),
+    [forced, mergedPreviewItems],
+  );
+
+  const onToggleForce = (code: string) =>
+    setForced((prev) => {
+      const next = new Map(prev);
+      const item = mergedPreviewItems?.find((i) => i.territory_code === code);
+      if (forcedTerritories.has(code)) next.delete(code);
+      else if (item) next.set(code, item.price_point_id);
+      return next;
+    });
 
   return {
     mergedPreviewItems,
