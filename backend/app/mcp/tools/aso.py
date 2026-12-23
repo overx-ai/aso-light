@@ -11,7 +11,7 @@ from app.models.keyword import KeywordTracking
 from app.models.metadata import AppMetadataLocalization
 from app.schemas.aso_check import AsoCheckOut, IssueOut, IssueSummary, PaidCoverage
 from app.services.aso_check.audit import audit
-from app.services.metadata.coloring import classify_keyword
+from app.services.metadata.coloring import build_coverage_items, fields_by_locale
 
 
 @mcp.tool(name="aso_aso_check")
@@ -41,33 +41,14 @@ async def aso_check_tool(app_id: int) -> AsoCheckOut:
         )
         trackings = trackings_result.scalars().all()
 
-        coverage_triples: list[tuple[str, str, str]] = []
-        if trackings and rows:
-            by_locale: dict[str, dict[str, str | None]] = {}
-            for r in rows:
-                bucket = by_locale.setdefault(
-                    r.locale,
-                    {"name": None, "subtitle": None, "keywords": None},
-                )
-                if r.kind == "app_info":
-                    bucket["name"] = r.name
-                    bucket["subtitle"] = r.subtitle
-                else:
-                    bucket["keywords"] = r.keywords
-            for tr in trackings:
-                for locale, fields in by_locale.items():
-                    placement = classify_keyword(
-                        tr.keyword.text,
-                        fields["name"],
-                        fields["subtitle"],
-                        fields["keywords"],
-                    )
-                    coverage_triples.append((tr.keyword.text, locale, placement))
+        coverage = build_coverage_items(
+            (tracking.keyword.text for tracking in trackings), fields_by_locale(rows),
+        )
 
         issues = audit(
             app_info=app_info,
             versions=versions,
-            tracked_coverage=coverage_triples or None,
+            tracked_coverage=[(item.keyword, item.locale, item.placement) for item in coverage],
         )
 
         summary = IssueSummary(

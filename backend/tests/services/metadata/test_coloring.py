@@ -79,9 +79,8 @@ def test_multiword_keyword_substring_match_in_title() -> None:
     assert classify_keyword("daily yoga", "My Daily Yoga App", "Fitness", "meditation") == "title"
 
 
-def test_multiword_keyword_does_not_match_keywords_field_via_substring() -> None:
-    # multi-word keyword present as substring within keywords blob but not as a full token
-    assert classify_keyword("daily yoga", None, None, "daily,yoga,meditation") == "none"
+def test_multiword_keyword_is_built_from_single_words_in_the_field() -> None:
+    assert classify_keyword("daily yoga", None, None, "daily,yoga,meditation") == "keywords"
 
 
 # ---------------------------------------------------------------------------

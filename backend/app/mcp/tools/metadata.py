@@ -50,7 +50,7 @@ from app.services.metadata.client import (
     ASCMetadataService,
     MetadataNotEditableError,
 )
-from app.services.metadata.coloring import build_coverage_items
+from app.services.metadata.coloring import build_coverage_items, fields_by_locale
 from app.services.metadata.guard import (
     FieldsNotEditableError,
     assert_body_fields_editable,
@@ -545,19 +545,8 @@ async def keyword_coverage(app_id: int) -> KeywordCoverageOut:
         if not rows:
             return KeywordCoverageOut(items=[])
 
-        by_locale: dict[str, dict[str, str | None]] = {}
-        for r in rows:
-            bucket = by_locale.setdefault(
-                r.locale, {"name": None, "subtitle": None, "keywords": None},
-            )
-            if r.kind == "app_info":
-                bucket["name"] = r.name
-                bucket["subtitle"] = r.subtitle
-            else:
-                bucket["keywords"] = r.keywords
-
         items = build_coverage_items(
             (tracking.keyword.text for tracking in trackings),
-            by_locale,
+            fields_by_locale(rows),
         )
         return KeywordCoverageOut(items=items)

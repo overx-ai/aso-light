@@ -1,12 +1,23 @@
 """Keyword-coverage classification for App Store metadata fields."""
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
+from functools import lru_cache
 from typing import Literal
 
+from app.models.metadata import AppMetadataLocalization
 from app.schemas.metadata import KeywordCoverageItem
+from app.services.keyword_intel.tokenize import words
 
 KeywordPlacement = Literal["title", "subtitle", "keywords", "none", "missing_localized"]
+
+# Thai, Lao, Burmese, Khmer, kana, Han and Hangul: written without spaces, or with particles
+# attached to the word, so a term sits inside a longer run of letters.
+_UNSPACED = re.compile(
+    "[\u0e00-\u0eff\u1000-\u109f\u1100-\u11ff\u1780-\u17ff\u3005-\u3007\u3040-\u30ff"
+    "\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]+"
+)
 
 # Beyond this rank (or unranked) a source term is not carrying the market on its own.
 POOR_RANK_THRESHOLD = 50
@@ -23,15 +34,9 @@ def classify_keyword(
 ) -> KeywordPlacement:
     """Determine where (if anywhere) `keyword` appears in the metadata.
 
-    Precedence: title > subtitle > keywords > none.
-    Matching:
-      - Case-insensitive.
-      - For title and subtitle: substring match against full string.
-      - For the keywords field: split on comma, trim, exact-token match.
-    Apple indexes single tokens from each field; multi-word keywords
-    are matched by substring against the full title/subtitle but as
-    exact comma-tokens within the keywords field (since users typically
-    enter single words there per Apple guidance).
+    Precedence: title > subtitle > keywords > none. A field holds the keyword when it has
+    all its words, in any order. ``keywords`` means that name, subtitle and keywords field
+    hold them together: Apple combines single words across the three.
 
     With ``variant`` (the locale's chosen native term) the variant is matched
     too; ``missing_localized`` means neither is present while the source term
@@ -54,29 +59,45 @@ def _placement(
     subtitle: str | None,
     keywords_field: str | None,
 ) -> KeywordPlacement:
-    if keyword is None:
+    needed = _terms(keyword)
+    if not needed:
         return "none"
-
-    needle = keyword.lower().strip()
-    if not needle:
-        return "none"
-
-    name_norm = (name or "").lower().strip()
-    subtitle_norm = (subtitle or "").lower().strip()
-    keywords_norm = (keywords_field or "").lower().strip()
-
-    if name_norm and needle in name_norm:
+    in_name, in_subtitle = _terms(name), _terms(subtitle)
+    if _holds(in_name, needed):
         return "title"
-
-    if subtitle_norm and needle in subtitle_norm:
+    if _holds(in_subtitle, needed):
         return "subtitle"
-
-    if keywords_norm:
-        tokens = [token.strip() for token in keywords_norm.split(",")]
-        if needle in tokens:
-            return "keywords"
-
+    if _holds(in_name + in_subtitle + _terms(keywords_field), needed):
+        return "keywords"
     return "none"
+
+
+@lru_cache(maxsize=4096)
+def _terms(text: str | None) -> tuple[str, ...]:
+    """Words, with "Yogaヨガ" cut into "yoga" and "ヨガ"."""
+    return tuple(words(_UNSPACED.sub(r" \g<0> ", text or "")))
+
+
+def _holds(present: tuple[str, ...], needed: tuple[str, ...]) -> bool:
+    return all(
+        any(term in candidate for candidate in present) if _UNSPACED.match(term) else term in present
+        for term in needed
+    )
+
+
+def fields_by_locale(
+    rows: Iterable[AppMetadataLocalization],
+) -> dict[str, dict[str, str | None]]:
+    """``{locale: {"name", "subtitle", "keywords"}}`` from the app-info and version rows."""
+    by_locale: dict[str, dict[str, str | None]] = {}
+    for row in rows:
+        bucket = by_locale.setdefault(row.locale, {"name": None, "subtitle": None, "keywords": None})
+        if row.kind == "app_info":
+            bucket["name"] = row.name
+            bucket["subtitle"] = row.subtitle
+        else:
+            bucket["keywords"] = row.keywords
+    return by_locale
 
 
 def build_coverage_items(

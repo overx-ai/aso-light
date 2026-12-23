@@ -7,13 +7,13 @@ created: 2026-12-23
 updated: 2026-12-23
 source: bug 070 review
 repo: aso-light
-files: backend/app/services/metadata/coloring.py, backend/app/api/v1/aso_check.py, backend/app/mcp/tools/aso.py, backend/tests/test_keyword_placement.py
+files: backend/app/services/metadata/coloring.py, backend/app/api/v1/aso_check.py, backend/app/mcp/tools/aso.py, backend/app/api/v1/metadata.py, backend/app/mcp/tools/metadata.py, backend/tests/test_keyword_placement.py
 release:
 ---
 
 # BUG 097 - A tracked phrase counts as missing although its words are in the listing
 
-> **TL;DR** — You track "sleep timer" and the keyword field holds `sleep,timer`, which is how the app itself builds it. The audit and the coverage view still say the phrase is missing. Do not add the phrase again because of that warning.
+> **TL;DR** — You tracked "sleep timer", the keyword field held `sleep,timer`, and the app still said the phrase was missing. It now compares words, as Apple does, and reports each phrase once per language. A few phrases can newly show as missing: "art" no longer counts as part of "Smart".
 
 ## Symptom
 
@@ -30,11 +30,13 @@ Run with the current code:
 
 ## Fix
 
-- Compare word sets from `words()`: `title` when the name holds all words, `subtitle` likewise, `keywords` when name, subtitle and field together hold them all.
-- Chinese, Japanese and Thai have no spaces: keep the substring match for terms in those scripts.
-- Loop over distinct keyword texts in the route and the tool.
-- Spec 035 builds its rules on this; do this first.
+- `_placement` compares words: `title` when the name holds all of them, `subtitle` likewise, `keywords` when name, subtitle and field together hold them all. The order does not matter.
+- Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer terms match inside longer text, also in the keyword field. A name like "Yogaヨガ" is cut into both parts first.
+- The audit route and tool use `build_coverage_items`, which takes each text once. The rows-to-fields step existed four times and is now `fields_by_locale`.
+- Spec 035 builds its rules on this.
+
+**Limits.** Every word of the phrase counts, also "for" or "the". Word forms are not matched: "timers" does not cover "timer". A Japanese phrase split over two entries (`睡眠,タイマー` for 睡眠タイマー) still counts as missing.
 
 ## Regression test
 
-In `backend/tests/test_keyword_placement.py`: the four cases above, and a Japanese term inside a longer name is still found.
+`backend/tests/test_keyword_placement.py`: the four cases above, terms in Japanese, Chinese, Thai and Korean, and one warning per phrase from the route and the tool.
