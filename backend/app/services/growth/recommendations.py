@@ -21,7 +21,10 @@ from app.models.subscription import (
     SubscriptionPrice,
 )
 from app.models.territory import Territory
+from app.data.market_weights import market_weight
+from app.schemas.aso_check import CountryScoreOut
 from app.schemas.growth import GrowthRecommendationOut, RecommendationEvidence
+from app.services.aso_check.service import check_listing
 
 ProductKind = Literal["subscription", "iap"]
 
@@ -201,6 +204,40 @@ class LocalizedUsdPricingRule(PricingRecommendationRule):
         return f"${price.gdp_per_capita_usd.quantize(Decimal('1'))}"
 
 
+MAX_LISTING_RECOMMENDATIONS = 3
+
+
+def listing_recommendations(
+    app_id: int, countries: list[CountryScoreOut],
+) -> list[GrowthRecommendationOut]:
+    """The most valuable audit fix of each country, the large markets first."""
+    best = sorted(
+        ((country, country.fixes[0]) for country in countries if country.fixes),
+        key=lambda pair: -pair[1].gain * market_weight(pair[0].territory_code),
+    )[:MAX_LISTING_RECOMMENDATIONS]
+    return [
+        GrowthRecommendationOut(
+            id=f"listing-{fix.code}-{country.territory_code}",
+            category="keywords",
+            severity="warning",
+            title=f"Cover more searches in {country.name}",
+            description=fix.message,
+            impact=(
+                f"No field contains {country.uncovered} tracked keyword(s) that people search for "
+                "there, so the app is unlikely to rank for them."
+            ),
+            cta_label="Open the audit",
+            cta_path=f"/apps/{app_id}/aso-check",
+            evidence=[
+                RecommendationEvidence(label="Keywords", value=", ".join(fix.terms)),
+                *([RecommendationEvidence(label=f"New keyword field ({fix.locale})", value=fix.value)]
+                  if fix.value else []),
+            ],
+        )
+        for country, fix in best
+    ]
+
+
 class GrowthRecommendationService:
     def __init__(
         self,
@@ -218,7 +255,9 @@ class GrowthRecommendationService:
         app_id: int,
     ) -> list[GrowthRecommendationOut]:
         pricing_products = await self._load_pricing_products(app_id)
-        recommendations: list[GrowthRecommendationOut] = []
+        recommendations = listing_recommendations(
+            app_id, (await check_listing(self.session, app_id)).countries,
+        )
         for product in pricing_products:
             for rule in self.pricing_rules:
                 recommendations.extend(rule.evaluate(app_id=app_id, product=product))

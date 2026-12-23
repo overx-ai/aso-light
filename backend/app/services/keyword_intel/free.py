@@ -528,16 +528,25 @@ async def cached_popularity(session: AsyncSession, app_id: int, storefront: str)
     return by_term
 
 
-async def stored_popularity(
-    session: AsyncSession, app_id: int,
-) -> dict[tuple[str, str], PopularityRow]:
-    """The cached row to believe for each folded term and storefront of the app."""
+@dataclass(frozen=True, slots=True)
+class StoredIntel:
+    popularity: PopularityRow | None
+    difficulty: int | None
+
+
+async def stored_intel(session: AsyncSession, app_id: int) -> dict[tuple[str, str], StoredIntel]:
+    """The cached popularity to believe and the newest difficulty for each folded term and
+    storefront of the app."""
     by_term: dict[tuple[str, str], list[PopularityRow]] = {}
+    difficulty: dict[tuple[str, str], int] = {}
     for row in (await session.execute(select(KeywordIntelCache).where(
         KeywordIntelCache.app_id == app_id,
         KeywordIntelCache.source.in_((*STORED_POPULARITY_SOURCES, SERP_SOURCE, SOURCE_NAME)),
     ).order_by(KeywordIntelCache.fetched_at))).scalars():
-        rows = by_term.setdefault((row.keyword.casefold(), row.locale), [])
+        key = (row.keyword.casefold(), row.locale)
+        rows = by_term.setdefault(key, [])
+        if row.difficulty_score is not None:
+            difficulty[key] = row.difficulty_score
         if row.source == SOURCE_NAME:
             # The row's own score may be Apple's at the time; the audience is kept beside it.
             rows.append(KeywordIntel(
@@ -548,8 +557,8 @@ async def stored_popularity(
             rows.append(row)
     now = datetime.now(timezone.utc)
     return {
-        key: row for key, rows in by_term.items()
-        if (row := pick_popularity_row(rows, now)) is not None
+        key: StoredIntel(pick_popularity_row(rows, now), difficulty.get(key))
+        for key, rows in by_term.items()
     }
 
 

@@ -1,9 +1,13 @@
 import { useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
+  ActionIcon,
   Alert,
   Badge,
+  Button,
+  Code,
   Container,
+  CopyButton,
   Group,
   Loader,
   Paper,
@@ -12,7 +16,9 @@ import {
   Stack,
   Text,
   Title,
+  Tooltip,
 } from "@mantine/core";
+import { useLocalStorage } from "@mantine/hooks";
 import { DataTable } from "mantine-datatable";
 import {
   IconAlertCircle,
@@ -20,6 +26,7 @@ import {
   IconCash,
   IconChecks,
   IconInfoCircle,
+  IconEyeOff,
 } from "@tabler/icons-react";
 import {
   useApp,
@@ -27,7 +34,27 @@ import {
   useAsoCheck,
   usePaidOrganicJoin,
 } from "@/lib/hooks";
-import type { AsoIssueOut, AsoIssueSeverity } from "@/types";
+import { canDismiss, issueKey, visibleIssues } from "@/lib/dismissedIssues";
+import type {
+  AsoCheckOut,
+  AsoCountryScore,
+  AsoFixOut,
+  AsoIssueOut,
+  AsoIssueSeverity,
+  AsoScorePart,
+} from "@/types";
+
+const PART_LABEL: Record<AsoScorePart, string> = {
+  rankings: "Rankings",
+  listing: "Listing",
+  competition: "Competition",
+};
+
+const PART_HINT: Record<AsoScorePart, string> = {
+  rankings: "Your ranks, weighted by popularity. Counts 40%.",
+  listing: "Keywords your texts cover, and how much space you use. Counts 40%.",
+  competition: "How easy your keywords are to rank for. Counts 20%.",
+};
 
 const SEV_COLOR: Record<AsoIssueSeverity, string> = {
   error: "red",
@@ -115,6 +142,136 @@ function PaidCoverageSection({ appId }: { appId: number }) {
   );
 }
 
+function FixCard({ fix }: { fix: AsoFixOut }) {
+  return (
+    <Paper withBorder radius="sm" p="xs">
+      <Group justify="space-between" align="flex-start" wrap="nowrap">
+        <Stack gap={4}>
+          <Group gap="xs">
+            <Badge size="xs" variant="light" color="gray">
+              {fix.locale}
+            </Badge>
+            <Text size="sm" fw={500}>
+              {fix.message}
+            </Text>
+          </Group>
+          <Text size="xs" c="dimmed">
+            {fix.suggestion}
+          </Text>
+          {fix.value && <Code block>{fix.value}</Code>}
+          {fix.value && (
+            <Text size="xs" c="dimmed">
+              Covers: {fix.terms.join(", ")}
+            </Text>
+          )}
+        </Stack>
+        <Stack gap={4} align="flex-end">
+          <Tooltip label="Popularity of the keywords it covers, less for hard ones">
+            <Badge variant="light" color="green">
+              +{fix.gain}
+            </Badge>
+          </Tooltip>
+          {fix.value && (
+            <CopyButton value={fix.value}>
+              {({ copied, copy }) => (
+                <Button size="compact-xs" variant="light" onClick={copy}>
+                  {copied ? "Copied" : "Copy"}
+                </Button>
+              )}
+            </CopyButton>
+          )}
+        </Stack>
+      </Group>
+    </Paper>
+  );
+}
+
+function ScoreSection({ audit }: { audit: AsoCheckOut }) {
+  const [chosen, setChosen] = useState<string | null>(null);
+  const country: AsoCountryScore | undefined =
+    audit.countries.find((c) => c.territory_code === chosen) ??
+    audit.countries[0];
+  if (!country) return null;
+
+  return (
+    <Paper withBorder p="md" radius="md">
+      <Stack gap="sm">
+        <Group justify="space-between" align="flex-end">
+          <Group gap="xl" align="flex-end">
+            <Stack gap={0}>
+              <Text size="xs" c="dimmed">
+                All countries
+              </Text>
+              <Text fw={700} size="xl">
+                {audit.score} / 100
+              </Text>
+            </Stack>
+            <Select
+              size="xs"
+              label="Country"
+              searchable
+              allowDeselect={false}
+              w={260}
+              data={audit.countries.map((c) => ({
+                value: c.territory_code,
+                label: `${c.name}: ${c.score}${c.missing.length > 0 ? " (partial)" : ""}`,
+              }))}
+              value={country.territory_code}
+              onChange={setChosen}
+            />
+          </Group>
+          <Text size="xs" c="dimmed" maw={420}>
+            Our own estimate from stored data, not Apple's. In the average,
+            large markets count more. Refresh the ranks on the Keywords page for
+            current values.
+          </Text>
+        </Group>
+
+        <Group gap="xs" align="stretch">
+          <Paper withBorder radius="sm" p="xs" miw={120}>
+            <Text size="xs" c="dimmed">
+              {country.name}
+            </Text>
+            <Text fw={700}>{country.score}</Text>
+            {country.missing.length > 0 && (
+              <Badge size="xs" variant="light" color="yellow">
+                Partial
+              </Badge>
+            )}
+          </Paper>
+          {(Object.keys(PART_LABEL) as AsoScorePart[]).map((part) => (
+            <Tooltip key={part} label={PART_HINT[part]}>
+              <Paper withBorder radius="sm" p="xs" miw={120}>
+                <Text size="xs" c="dimmed">
+                  {PART_LABEL[part]}
+                </Text>
+                <Text fw={600} c={country[part] === null ? "dimmed" : undefined}>
+                  {country[part] ?? "Not known yet"}
+                </Text>
+              </Paper>
+            </Tooltip>
+          ))}
+        </Group>
+
+        <Text size="xs" c="dimmed">
+          {country.terms} tracked keyword(s), {country.uncovered} in no field
+          {country.unchecked > 0 && `, ${country.unchecked} not checked yet`}.
+        </Text>
+
+        {country.fixes.length > 0 && !audit.keywords_editable && (
+          <Alert color="blue" p="xs">
+            The keyword field is locked now. You can use these with the next app
+            version.
+          </Alert>
+        )}
+        {country.fixes.map((fix) => (
+          <FixCard key={`${fix.code}-${fix.terms.join()}`} fix={fix} />
+        ))}
+      </Stack>
+    </Paper>
+  );
+}
+
 export default function AsoCheckPage() {
   const { id } = useParams<{ id: string }>();
   const appId = id ? Number(id) : 0;
@@ -123,6 +280,15 @@ export default function AsoCheckPage() {
 
   const [severity, setSeverity] = useState<"all" | AsoIssueSeverity>("all");
   const [locale, setLocale] = useState<string>("any");
+  const [dismissed, setDismissed] = useLocalStorage<string[]>({
+    key: `aso_dismissed_${appId}`,
+    defaultValue: [],
+  });
+  const issues = useMemo(
+    () => visibleIssues(auditQuery.data?.items ?? [], dismissed),
+    [auditQuery.data, dismissed],
+  );
+  const hiddenCount = (auditQuery.data?.items.length ?? 0) - issues.length;
 
   const localeOptions = useMemo(() => {
     const base = [{ value: "any", label: "Any locale" }];
@@ -140,13 +306,12 @@ export default function AsoCheckPage() {
   }, [auditQuery.data]);
 
   const filtered: AsoIssueOut[] = useMemo(() => {
-    const items = auditQuery.data?.items ?? [];
-    return items.filter(
+    return issues.filter(
       (i) =>
         (severity === "all" || i.severity === severity) &&
         (locale === "any" || i.locale === locale),
     );
-  }, [auditQuery.data, severity, locale]);
+  }, [issues, severity, locale]);
 
   if (!Number.isFinite(appId) || appId <= 0) {
     return (
@@ -168,9 +333,9 @@ export default function AsoCheckPage() {
           <Title order={2}>{app?.name ?? "App"} — ASO Check</Title>
         </Group>
         <Text c="dimmed" size="sm" mt={4}>
-          Listing audit across every synced locale: empty fields, char-limit
-          warnings, duplicate keywords, malformed URLs, and tracked keywords
-          you forgot to place.
+          A score per country with the fixes that gain most, and a check of
+          every synced locale: empty fields, length, wasted characters and bad
+          links.
         </Text>
       </div>
 
@@ -213,6 +378,8 @@ export default function AsoCheckPage() {
             </Paper>
           </Group>
 
+          {auditQuery.data && <ScoreSection audit={auditQuery.data} />}
+
           <PaidCoverageSection appId={appId} />
 
           <Paper withBorder p="xs">
@@ -237,8 +404,17 @@ export default function AsoCheckPage() {
                 style={{ width: 160 }}
               />
               <Text c="dimmed" size="xs" mt="xl">
-                {filtered.length} of {auditQuery.data?.items.length ?? 0}
+                {filtered.length} of {issues.length}
               </Text>
+              {hiddenCount > 0 && (
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  onClick={() => setDismissed([])}
+                >
+                  Show {hiddenCount} hidden
+                </Button>
+              )}
             </Group>
           </Paper>
 
@@ -305,6 +481,27 @@ export default function AsoCheckPage() {
                     {r.code}
                   </Text>
                 ),
+              },
+              {
+                accessor: "dismiss",
+                title: "",
+                width: 50,
+                render: (r) =>
+                  canDismiss(r) && (
+                    <Tooltip label="Hide this hint">
+                      <ActionIcon
+                        size="sm"
+                        variant="subtle"
+                        color="gray"
+                        aria-label="Hide this hint"
+                        onClick={() =>
+                          setDismissed((known) => [...known, issueKey(r)])
+                        }
+                      >
+                        <IconEyeOff size={14} />
+                      </ActionIcon>
+                    </Tooltip>
+                  ),
               },
             ]}
           />

@@ -1,5 +1,5 @@
-"""Pure-function listing audit: walk a metadata snapshot + tracked keywords
-and emit a list of issues to fix.
+"""Pure-function listing audit: walk a metadata snapshot and emit a list of
+issues to fix. What the tracked keywords say about it is in ``score.py``.
 
 This module does NOT read or write the database directly — the route layer
 loads the inputs and feeds them in. Keeps the rules unit-testable without
@@ -7,12 +7,15 @@ fixtures.
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Iterable, Literal
+from typing import Literal, Protocol
 
+from app.data.stopwords import language_of, stopwords_for_locales
 from app.models.metadata import AppMetadataLocalization
-from app.services.keyword_intel.tokenize import holds, terms, words
+from app.services.keyword_intel.tokenize import SEARCH_MODIFIERS, holds, terms, words
 from app.services.metadata.validation import FIELD_CHAR_LIMITS, is_valid_url
 
 Severity = Literal["error", "warning", "info"]
@@ -31,6 +34,8 @@ class Issue:
 # A field is "underused" if it occupies < this fraction of its char limit.
 # Underuse is informational, not a warning — short names can be intentional.
 UNDERUSE_FRACTION = 0.5
+
+_SPACES_AT_COMMA = re.compile(r"(?<=,)\s+|\s+(?=,)")
 
 
 def _keyword_words(value: str | None) -> list[str]:
@@ -51,15 +56,8 @@ def audit(
     *,
     app_info: list[AppMetadataLocalization],
     versions: list[AppMetadataLocalization],
-    tracked_coverage: list[tuple[str, str, str]] | None = None,
 ) -> list[Issue]:
-    """Run every check and return the flat issue list.
-
-    ``tracked_coverage`` is an optional list of ``(keyword, locale, placement)``
-    triples (from the existing keyword-coverage endpoint). When supplied, we
-    add a check for tracked keywords that aren't placed in any field of their
-    locale.
-    """
+    """Run every check of a single locale and return the flat issue list."""
     issues: list[Issue] = []
     locales = sorted({r.locale for r in (*app_info, *versions)})
 
@@ -79,8 +77,6 @@ def audit(
     issues.extend(_check_url_validity(app_info, versions))
     issues.extend(_check_keyword_quality(versions, app_info))
     issues.extend(_check_cross_locale_url_consistency(app_info, versions))
-    if tracked_coverage:
-        issues.extend(_check_unplaced_tracked_keywords(tracked_coverage))
     return issues
 
 
@@ -224,12 +220,14 @@ def _check_keyword_quality(
     """Flag words that:
     - repeat within the keywords field itself, also across phrases
     - are already in name or subtitle (Apple already indexes those)
+    - are filler, and spaces that use up characters
     """
     out: list[Issue] = []
     by_locale_ai = {r.locale: r for r in app_info}
 
     for ver in versions:
         counts = Counter(_keyword_words(ver.keywords))
+        out.extend(_check_wasted_characters(ver.locale, ver.keywords or "", counts))
         for kw, n in counts.items():
             if n > 1:
                 out.append(
@@ -325,30 +323,59 @@ def _check_cross_locale_url_consistency(
 
 
 # ----------------------------------------------------------------------
-# Unplaced tracked keywords
+# Keyword space
 # ----------------------------------------------------------------------
 
 
-def _check_unplaced_tracked_keywords(
-    coverage: list[tuple[str, str, str]],
-) -> list[Issue]:
+def filler_words(locale: str) -> frozenset[str]:
+    """Words that bring no searches of their own in a keyword field."""
+    english = SEARCH_MODIFIERS if language_of(locale) == "en" else frozenset()
+    return stopwords_for_locales([locale]) | english
+
+
+def _check_wasted_characters(locale: str, keywords: str, found: Collection[str]) -> list[Issue]:
     out: list[Issue] = []
-    for keyword, locale, placement in coverage:
-        if placement == "none":
-            out.append(
-                Issue(
-                    severity="warning",
-                    locale=locale,
-                    field="keywords",
-                    code="tracked-not-placed",
-                    message=(
-                        f"Tracked keyword '{keyword}' isn't placed in name, "
-                        f"subtitle, or keywords for {locale}."
-                    ),
-                    suggestion=(
-                        "If you care about ranking for this term, surface it in "
-                        "one of those three fields."
-                    ),
-                )
-            )
+    spaces = sum(map(len, _SPACES_AT_COMMA.findall(keywords)))
+    if spaces:
+        out.append(Issue(
+            severity="info", locale=locale, field="keywords", code="kw-spaces",
+            message=f"{spaces} spaces next to commas use up characters in keywords for {locale}.",
+            suggestion="Separate keywords with a comma only.",
+        ))
+    if filler := sorted(filler_words(locale).intersection(found)):
+        out.append(Issue(
+            severity="info", locale=locale, field="keywords", code="kw-filler",
+            message=f"Filler words in keywords for {locale}: {', '.join(filler)}.",
+            suggestion="Use the space for words that people search for.",
+        ))
+    return out
+
+
+class _Texts(Protocol):
+    locale: str
+    name: str | None
+    subtitle: str | None
+    keywords: str | None
+
+
+def repeated_between_locales(store: str, listings: Sequence[_Texts]) -> list[Issue]:
+    """Keywords that a store reads twice, because an earlier one of its locales has them too."""
+    out: list[Issue] = []
+    first, *others = listings
+    seen = {*words(first.name), *words(first.subtitle), *words(first.keywords)}
+    for listing in others:
+        found = list(dict.fromkeys(_keyword_words(listing.keywords)))
+        if repeats := [word for word in found if word in seen]:
+            out.append(Issue(
+                severity="info", locale=listing.locale, field="keywords", code="kw-repeated-locale",
+                message=(
+                    f"{store} also reads {listing.locale}. Its keywords repeat words of another "
+                    f"locale there: {', '.join(repeats)}."
+                ),
+                suggestion=(
+                    f"If {listing.locale} matters to you only as extra space for {store}, use other "
+                    "words. It is also the text for its own readers."
+                ),
+            ))
+        seen.update(found, words(listing.name), words(listing.subtitle))
     return out

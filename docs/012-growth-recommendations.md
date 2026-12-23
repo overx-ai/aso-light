@@ -15,80 +15,60 @@ updated: 2026-06-01
 
 ## Overview
 
-The Growth Advisor surfaces a prioritized list of actionable recommendations by cross-referencing data from every domain (metadata, keywords, paid search, reviews, pricing). Each card has a category badge, priority/confidence/effort labels, a human-readable explanation, evidence keys, and a deep-link CTA — no AI generation, pure signal-based rules.
+Two pages turn stored data into advice, with rules only: no AI, no request to Apple.
 
-## Architecture
+- **ASO Check** scores the listing per country and names the fixes that gain most ([spec 035](specs/035-audit-score-per-country.md)).
+- **Growth Advisor** lists the best of these fixes together with pricing advice.
+
+## ASO Check
+
+**Backend**: `services/aso_check/` — `service.py` loads, `audit.py` checks single locales, `score.py` rates countries (both pure)
+**API**: `GET /apps/{app_id}/aso-check`, MCP `aso_aso_check` (adds Search Ads coverage) · **Frontend**: `pages/AsoCheckPage.tsx`
+
+### Score per country
+
+One score for the home store of each language the app has. It is our own estimate, not Apple's.
+
+| Part | Weight | How |
+|---|---|---|
+| Rankings | 40 | The [visibility score](003-keyword-analysis.md#keyword-ranking-tracker) of the checked keywords |
+| Listing | 40 | Mean of two shares: popularity of the tracked keywords that some field covers, and used characters of name, subtitle and keywords (repeats, spaces and filler words count as unused) |
+| Competition | 20 | 100 minus the difficulty, averaged by popularity |
+
+- A part without data is left out, listed in `missing` and labelled "Partial". It is never 0.
+- A keyword without a stored popularity is not scored; `unchecked` counts it. The rank refresh measures it.
+- The average over countries uses rough size tiers (`app/data/market_weights.py`): US 10, China and Japan 5, seven more 2, the rest 1.
+  They are our judgement. Apple publishes billings per region only ([2025 figures](https://www.apple.com/newsroom/2026/06/app-store-ecosystem-reaches-1-point-4-trillion-usd-as-developers-thrive-globally/)).
+
+### Top fixes
+
+At most five per country, at most three per rule, the highest gain first. Gain = popularity × (1 − difficulty) of the keywords covered.
+
+| Code | Fix |
+|---|---|
+| `keyword-room` | A complete new keyword field: the old one without waste, filled with whole tracked keywords while they fit 100 characters |
+| `extra-locale` | Another language the store reads without keywords yet, filled with what is left. Never `en-GB`: about 120 stores show it as their main text |
+| `term-not-covered` | A keyword with searches for which no room is left |
+
+Nothing is applied. While `keywords_editable` is false, the field changes only with a new version.
+
+### Checks per locale
+
+Empty, over-long and underused fields, bad or missing links, and for the keyword field: `kw-duplicate`, `kw-redundant` (already in name or
+subtitle), `kw-spaces`, `kw-filler`, `kw-repeated-locale` (a store reads the word twice, in two of its languages). Hints of severity
+`info` can be hidden in the browser; one comes back when its text changes.
+
+## Growth Advisor
 
 **Service**: `backend/app/services/growth/recommendations.py`
-**API**: `backend/app/api/v1/growth.py` — `GET /apps/{app_id}/growth/recommendations`
-**Frontend**: `frontend/src/pages/GrowthPage.tsx`
+**API**: `GET /apps/{app_id}/growth/recommendations`, MCP `growth_recommendations`
+**Frontend**: `pages/GrowthPage.tsx`, hook `useGrowthRecommendations(appId)`; schema `app/schemas/growth.py`
 
-```
-GrowthRecommendation (frozen dataclass)
-  id           str        # stable, dot-namespaced (e.g. "asa.add_negative_keywords")
-  category     Literal["setup","metadata","keywords","paid_search","reviews","pricing"]
-  priority     Literal["high","medium","low"]
-  confidence   Literal["high","medium","low"]
-  effort       Literal["high","medium","low"]
-  title        str
-  detail       str
-  evidence     dict[str, Any]   # domain facts surfacing why this fired
-  cta_label    str
-  cta_path     str              # relative frontend path for the action button
-```
+| Rule | Category | Fires when |
+|---|---|---|
+| `listing_recommendations` | keywords | A country has an audit fix: its best one, for up to three countries, larger markets first |
+| `LocalizedUsdPricingRule` | pricing | Stores with much lower income pay the same USD price as the US |
+| `MissingPricingCacheRule` | pricing | A product has no stored prices |
 
-## Recommendation Rules
-
-`generate_growth_recommendations(session, app_id)` queries the DB and returns up to one recommendation per signal, sorted by `(priority ASC, effort ASC)`:
-
-| id | Signal | Evidence keys |
-|----|--------|---------------|
-| `metadata.sync` | No `AppMetadataState` or `AppMetadataLocalization` rows for app | `metadata_synced: False` |
-| `keywords.expand_tracking` | Fewer than 5 tracked keywords | `tracked_keywords, recommended_minimum` |
-| `metadata.keyword_coverage` | Tracked keywords absent from all cached title/subtitle/keywords fields | `missing_keywords[:5], missing_count` |
-| `asa.track_paid_winners` | ASA search terms with `taps >= 20` (30-day window) not in organic tracker | `candidate_count, top_term, top_taps, top_installs` |
-| `asa.add_negative_keywords` | ASA search terms with `spend >= $10` and `conversion_rate <= 0.5%` (30-day) | `candidate_count, top_term, top_spend, top_conversion_rate` |
-| `reviews.triage_severe` | `ReviewThemeCache` rows with `severity >= 4` and `theme in {bug,ux,pricing,support}` within 30 days | `severe_review_count` |
-
-> The 30-day window on `reviews.triage_severe` ensures the card fades once the team has worked through a backlog; it is not driven by the full history.
-
-## Adding a New Recommendation
-
-1. Add a private `async def _my_signal(session, app_id) -> <evidence>` query in `recommendations.py`.
-2. Call it inside `generate_growth_recommendations` and `.append()` a `GrowthRecommendation`.
-3. Pick a stable `id` (e.g. `pricing.localize_high_gdp`) and a `cta_path` that matches an existing route.
-4. Update the category icon map in `frontend/src/pages/GrowthPage.tsx` if adding a new `category`.
-
-No schema migration needed — `GrowthRecommendation` is not persisted.
-
-## Frontend
-
-**File**: `frontend/src/pages/GrowthPage.tsx`
-
-- Route: `/apps/:id/growth` (the per-app default route — clicking an app navigates here).
-- Fetches `GET /apps/:id/growth/recommendations` via `useGrowthRecommendations(appId)`.
-- Renders a `SimpleGrid` of `RecommendationCard` components, each showing:
-  - Category badge + icon (coloured by category)
-  - Priority badge (red/yellow/gray)
-  - Confidence + effort chips
-  - `Progress` bar encoding priority as a score (high=100, medium=62, low=34)
-  - Evidence table (key → formatted value)
-  - CTA `Button` that navigates to `cta_path`
-- "Refresh" button invalidates the query key and re-fetches.
-
-`CATEGORY_META` maps each `GrowthCategory` to `{label, color, icon}`.
-
-## Query Hook
-
-`useGrowthRecommendations(appId)` in `frontend/src/lib/hooks.ts`:
-```ts
-queryKey: queryKeys.growth.recommendations(appId)
-queryFn:  GET /apps/${appId}/growth/recommendations
-staleTime: 5 minutes
-```
-
-## Limitations & Roadmap
-
-- **No persistence** — recommendations are regenerated on every request; there is no "dismissed" or "completed" state.
-- **Pricing recommendations** — the `pricing` category is wired in the frontend icon map but no rule fires yet. Candidate signals: un-localized prices (USD in non-US territories), large price gaps vs PPP baseline.
-- **Scheduling** — all recommendations are computed synchronously on GET; adding a background job to pre-cache recommendations hourly would improve page latency for large accounts.
+To add a pricing rule, subclass `PricingRecommendationRule` and add it to the service. Other advice is a function from loaded data to
+`GrowthRecommendationOut`, called in `recommendations_for_app`. Nothing is stored: every request computes the list again.

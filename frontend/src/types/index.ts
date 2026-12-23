@@ -1068,9 +1068,38 @@ export interface AsoIssueSummary {
   locales_audited: number;
 }
 
+export interface AsoFixOut {
+  code: string;
+  locale: string;
+  field: string;
+  message: string;
+  suggestion: string;
+  /** The complete new field, ready to paste. */
+  value: string | null;
+  terms: string[];
+  gain: number;
+}
+
+export type AsoScorePart = "rankings" | "listing" | "competition";
+
+export interface AsoCountryScore extends Record<AsoScorePart, number | null> {
+  territory_code: string;
+  name: string;
+  score: number;
+  /** Unknown parts, left out of the score. */
+  missing: AsoScorePart[];
+  terms: number;
+  unchecked: number;
+  uncovered: number;
+  fixes: AsoFixOut[];
+}
+
 export interface AsoCheckOut {
   summary: AsoIssueSummary;
   items: AsoIssueOut[];
+  score: number | null;
+  keywords_editable: boolean;
+  countries: AsoCountryScore[];
 }
 
 // ---- Growth Advisor ----

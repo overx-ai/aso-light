@@ -27,7 +27,7 @@ from app.schemas.keyword import (
     RankMovement,
 )
 from app.services.keyword_intel.base import PopularityRow, popularity_label
-from app.services.keyword_intel.free import stored_popularity
+from app.services.keyword_intel.free import StoredIntel, stored_intel
 from app.services.keywords.cross_localization import (
     canonical_locale,
     main_locale,
@@ -54,6 +54,7 @@ class _Line:
     country: str
     checks: list[_Check]
     popularity: PopularityRow | None
+    difficulty: int | None = None
     rivals: dict[int, _Check] = field(default_factory=dict)
 
     @property
@@ -97,15 +98,16 @@ class _Tracked:
 
     def __init__(
         self, trackings: list[KeywordTracking], checks: _Checks,
-        popularity: dict[tuple[str, str], PopularityRow], rivals: _RivalChecks,
+        intel: dict[tuple[str, str], StoredIntel], rivals: _RivalChecks,
     ) -> None:
         self.trackings = trackings
         self._checks = checks
-        self._popularity = popularity
+        self._intel = intel
         self._rivals = rivals
         self._estimated: dict[str, dict[str, datetime]] = defaultdict(dict)
-        for (text, country), row in popularity.items():
-            self._estimated[text][country] = row.fetched_at
+        for (text, country), stored in intel.items():
+            if stored.popularity is not None:
+                self._estimated[text][country] = stored.popularity.fetched_at
 
     @classmethod
     async def load(cls, session: AsyncSession, app_id: int) -> _Tracked:
@@ -117,7 +119,7 @@ class _Tracked:
         )).scalars().all()
         return cls(
             list(trackings), await _own_checks(session, app_id),
-            await stored_popularity(session, app_id), await _rival_checks(session, app_id),
+            await stored_intel(session, app_id), await _rival_checks(session, app_id),
         )
 
     def _measured(self, tracking: KeywordTracking) -> dict[str, datetime]:
@@ -139,12 +141,21 @@ class _Tracked:
         return home if home in measured or not measured else max(measured, key=measured.__getitem__)
 
     def line(self, tracking: KeywordTracking, country: str) -> _Line:
+        stored = self._intel.get((tracking.keyword.text.casefold(), country))
         return _Line(
             tracking, country,
             checks=self._checks.get(tracking.id, {}).get(country, []),
-            popularity=self._popularity.get((tracking.keyword.text.casefold(), country)),
+            popularity=stored.popularity if stored else None,
+            difficulty=stored.difficulty if stored else None,
             rivals=self._rivals.get((tracking.id, country), {}),
         )
+
+    def by_country(self) -> dict[str, list[_Line]]:
+        lines: dict[str, list[_Line]] = defaultdict(list)
+        for tracking in self.trackings:
+            for country in self.countries(tracking):
+                lines[country].append(self.line(tracking, country))
+        return lines
 
     def lines(self, country: str | None, limit: int | None = None, offset: int = 0) -> list[_Line]:
         country = country and country.upper()
@@ -244,29 +255,55 @@ async def competitor_keywords(
     return results
 
 
+@dataclass(frozen=True, slots=True)
+class CountryTerm:
+    """What is stored about a tracked text in one country; ``checked`` tells an unknown rank from
+    one outside the results."""
+
+    text: str
+    popularity: int | None
+    difficulty: int | None
+    rank: int | None
+    checked: bool
+
+
+def _terms(lines: list[_Line]) -> list[CountryTerm]:
+    """One text in two languages is one search; the newest check counts."""
+    newest: dict[str, _Line] = {}
+    for line in lines:
+        key = line.tracking.keyword.text.casefold()
+        known = newest.get(key)
+        if known is None or (line.checks and (not known.checks or line.checks[0].at > known.checks[0].at)):
+            newest[key] = line
+    return [
+        CountryTerm(
+            text=line.tracking.keyword.text,
+            popularity=line.popularity.volume_score if line.popularity else None,
+            difficulty=line.difficulty,
+            rank=line.rank,
+            checked=bool(line.checks),
+        )
+        for line in newest.values()
+    ]
+
+
+async def country_terms(session: AsyncSession, app_id: int) -> dict[str, list[CountryTerm]]:
+    tracked = await _Tracked.load(session, app_id)
+    return {country: _terms(lines) for country, lines in tracked.by_country().items()}
+
+
 async def country_visibility(session: AsyncSession, app_id: int) -> list[CountryVisibility]:
     """A score per country that has keywords, the ones with the most keywords first."""
     tracked = await _Tracked.load(session, app_id)
-    by_country: dict[str, list[_Line]] = defaultdict(list)
-    for tracking in tracked.trackings:
-        for country in tracked.countries(tracking):
-            by_country[country].append(tracked.line(tracking, country))
-
     scores = []
-    for country, lines in by_country.items():
-        checked = [line for line in lines if line.checks]
-        # One text in two languages is one search; the newest check counts.
-        terms = {
-            line.tracking.keyword.text.casefold():
-                (line.popularity.volume_score if line.popularity else None, line.rank)
-            for line in sorted(checked, key=lambda line: line.checks[0].at)
-        }
+    for country, lines in tracked.by_country().items():
+        checks = [line.checks[0].at for line in lines if line.checks]
         scores.append(CountryVisibility(
             territory_code=country,
-            score=visibility_score(terms.values()),
+            score=visibility_score((t.popularity, t.rank) for t in _terms(lines) if t.checked),
             keywords=len(lines),
-            checked=len(checked),
+            checked=len(checks),
             ranked=sum(line.rank is not None for line in lines),
-            checked_at=max((line.checks[0].at for line in checked), default=None),
+            checked_at=max(checks, default=None),
         ))
     return sorted(scores, key=lambda s: (-s.keywords, s.territory_code))
