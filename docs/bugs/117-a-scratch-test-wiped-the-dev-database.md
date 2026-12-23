@@ -1,7 +1,7 @@
 ---
 id: 117
 title: "A test file outside the test folder wiped the dev database"
-status: open
+status: fixed
 priority: p0
 created: 2026-12-23
 updated: 2026-12-23
@@ -28,7 +28,7 @@ The redirect to a throwaway database was in `backend/tests/conftest.py`. pytest 
 - The redirect moved to `backend/tests/__init__.py`, which runs before any test module, wherever the importing file is.
 - Importing `tests` after the app raises: the app would already be bound to the real database.
 
-**Limit.** A script that imports only the app and writes still uses the database of `.env`. `CLAUDE.md` says so.
+**Limit.** A script that imports only the app and writes still uses the database of `.env`. `CLAUDE.md` says so. Migrations are [bug 118](118-a-migration-can-empty-the-database-without-a-backup.md).
 
 ## Regression test
 

@@ -6,3 +6,5 @@ test itself as a sync ``def`` and drive the coroutine via
 consistent without relying on per-module ``pytest-asyncio`` markers or
 event-loop fixtures.
 """
+
+from tests import _TEST_DB_DIR  # noqa: F401  (read by test_conftest_db_isolation.py)

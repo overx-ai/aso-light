@@ -1,7 +1,7 @@
 ---
 id: 101
 title: "Cloning an in-app purchase sends the old product's price points"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23

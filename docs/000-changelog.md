@@ -12,6 +12,12 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a cloned in-app purchase gets price ids of its own (2026-12-23)
+- The clone sent the old product's price point ids, which Apple may refuse. A saved price that cannot be read now stops the price step and names the country ([bug 101](bugs/101-iap-clone-sends-the-old-products-price-points.md)).
+
+### Fixed — test code cannot reach the dev database (2026-12-23)
+- A test file run from outside the test folder deleted all local data. Every import from `tests` now switches to a temporary database first ([bug 117](bugs/117-a-scratch-test-wiped-the-dev-database.md)).
+
 ### Fixed — a tracked phrase counts as placed when its words are (2026-12-23)
 - "sleep timer" was reported as missing although the keyword field held `sleep,timer`; a phrase tracked in several languages was reported several times ([bug 097](bugs/097-coverage-misses-phrases-built-from-single-words.md)).
 - Parts of words no longer count: "art" is not found in "Smart".
