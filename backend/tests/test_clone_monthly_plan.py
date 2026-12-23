@@ -5,6 +5,7 @@ import pytest
 
 from app.api.v1 import clone as clone_api
 from app.mcp.tools import swap as swap_tools
+from app.models.clone_operation import CloneOperation
 from app.models.subscription import Subscription
 from app.schemas.clone import CloneRequest, CloneScope
 from app.services.asc.clone import (
@@ -44,7 +45,7 @@ class _PlanPricing(_Pricing):
 
 
 async def _clone(pricing: _PlanPricing, **scope: bool) -> dict:
-    cloner = SubscriptionCloner(pricing, _Session(), app_id=1, app_asc_id="a")
+    cloner = SubscriptionCloner(pricing, _Session(), app_id=1, app_asc_id="a", operation=CloneOperation())
     source = Subscription(asc_subscription_id=SOURCE_ASC_ID, group_id=1)
     return await cloner.clone(source, "new.id", None, scope={**ARCHIVE_ONLY_SCOPE, **scope})
 

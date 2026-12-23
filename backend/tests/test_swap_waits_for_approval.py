@@ -362,7 +362,7 @@ async def test_a_clone_never_writes_to_an_approved_product(kind):
         "iap": (IAPCloner, InAppPurchase(asc_iap_id=SOURCE_ASC_ID)),
     }[kind]
 
-    result = await cloner(pricing, _Session(), app_id=1, app_asc_id="a").clone(
+    result = await cloner(pricing, _Session(), app_id=1, app_asc_id="a", operation=CloneOperation()).clone(
         source, NEW_PRODUCT_ID, None, scope=CloneScope(auto_archive=True).model_dump(),
     )
 
@@ -375,7 +375,7 @@ async def test_the_old_product_can_still_be_archived_after_the_approval():
     pricing = _ApprovedTarget()
     source = Subscription(asc_subscription_id=SOURCE_ASC_ID, group_id=1)
 
-    result = await SubscriptionCloner(pricing, _Session(), app_id=1, app_asc_id="a").clone(
+    result = await SubscriptionCloner(pricing, _Session(), app_id=1, app_asc_id="a", operation=CloneOperation()).clone(
         source, NEW_PRODUCT_ID, None, scope={**ARCHIVE_ONLY_SCOPE, "group_availability": False},
     )
 

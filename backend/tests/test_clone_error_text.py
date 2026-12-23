@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.models.clone_operation import CloneOperation
 from app.models.subscription import Subscription
 from app.services.asc.clone import SubscriptionCloner
 from app.services.asc.errors import (
@@ -40,7 +41,7 @@ class _FailingPricing:
     [(_network_error(), ASC_UNREACHABLE_DETAIL), (ASCAPIError(401, {"errors": []}), ASC_KEY_REJECTED_DETAIL)],
 )
 async def test_failed_clone_step_carries_fixed_text(exc, expected):
-    cloner = SubscriptionCloner(_FailingPricing(exc), session=None, app_id=1, app_asc_id="a")
+    cloner = SubscriptionCloner(_FailingPricing(exc), session=None, app_id=1, app_asc_id="a", operation=CloneOperation())
     source = Subscription(asc_subscription_id="s1", group_id=1)
 
     result = await cloner.clone(source, "new.id", None, scope={})

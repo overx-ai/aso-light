@@ -613,6 +613,7 @@ async def clone_subscription(
         session=session,
         app_id=app.id,
         app_asc_id=app.asc_app_id,
+        operation=op,
     )
     try:
         await start_clone_operation(op, session)
@@ -681,6 +682,7 @@ async def clone_iap(
         session=session,
         app_id=app.id,
         app_asc_id=app.asc_app_id,
+        operation=op,
     )
     try:
         await start_clone_operation(op, session)

@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from app.models.clone_operation import CloneOperation
 from app.models.subscription import Subscription
 from app.services.asc import clone as clone_module
 from app.services.asc.clone import SubscriptionCloner, offers_to_copy
@@ -62,7 +63,7 @@ class _OfferPricing(_Pricing):
 
 async def _clone(*offers: dict, on_target: tuple[dict, ...] = ()) -> tuple[_OfferPricing, dict, dict]:
     pricing = _OfferPricing(list(offers), list(on_target))
-    cloner = SubscriptionCloner(pricing, session=_Session(), app_id=1, app_asc_id="a")
+    cloner = SubscriptionCloner(pricing, session=_Session(), app_id=1, app_asc_id="a", operation=CloneOperation())
     source = Subscription(asc_subscription_id=SOURCE_ASC_ID, group_id=1)
     result = await cloner.clone(source, "new.id", None, scope=ARCHIVE_ONLY_SCOPE | {"intro_offers": True})
     step = next(step for step in result["steps"] if step["name"] == "intro_offers")

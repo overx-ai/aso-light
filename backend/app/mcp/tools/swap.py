@@ -261,6 +261,9 @@ async def swap_subscription_product(
     product and an entitlement grants it: until then the operation is
     ``partial``, and ``clone_retry_operation`` after the approval finishes it.
 
+    A ``new_product_id`` that belongs to a product no clone of this source made
+    is refused and nothing is changed.
+
     Returns a SwapResponse including an iOS-side checklist tailored to the
     actual outcome.
     """
@@ -290,6 +293,7 @@ async def swap_subscription_product(
             session=session,
             app_id=app.id,
             app_asc_id=app.asc_app_id,
+            operation=op,
         )
         try:
             await start_clone_operation(op, session)
@@ -336,7 +340,8 @@ async def swap_iap(
     """Swap an IAP's productId end-to-end (ASC + RevenueCat).
 
     Same shape as ``swap_subscription_product`` but for non-renewing /
-    consumable / non-consumable IAPs, including the wait for Apple's approval.
+    consumable / non-consumable IAPs, including the wait for Apple's approval
+    and the refusal of a ``new_product_id`` that is already in use.
     Apple has no IAP-archive API, so the old IAP stays live whatever
     ``auto_archive`` says.
     """
@@ -366,6 +371,7 @@ async def swap_iap(
             session=session,
             app_id=app.id,
             app_asc_id=app.asc_app_id,
+            operation=op,
         )
         try:
             await start_clone_operation(op, session)

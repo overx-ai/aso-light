@@ -11,6 +11,7 @@ from sqlalchemy import select
 from app.db.base import Base
 from app.db.session import async_session_factory, engine
 from app.models.app import App
+from app.models.clone_operation import CloneOperation
 from app.models.credential import ASCCredential
 from app.models.iap import IAPPrice, InAppPurchase
 from app.models.territory import Territory
@@ -82,7 +83,7 @@ async def _clone(stored: dict[str, str | None]) -> tuple[dict, list[dict], str]:
 
         pricing = _Pricing()
         pricing.target = f"{TARGET}{suffix}"
-        result = await IAPCloner(pricing, session, app.id, suffix).clone(source, f"coins.{suffix}", None, PRICES_ONLY)
+        result = await IAPCloner(pricing, session, app.id, suffix, CloneOperation()).clone(source, f"coins.{suffix}", None, PRICES_ONLY)
         await session.rollback()
     return result, pricing.sent, pricing.target
 

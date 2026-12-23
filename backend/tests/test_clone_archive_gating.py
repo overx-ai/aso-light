@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.models.clone_operation import CloneOperation
 from app.models.subscription import Subscription, SubscriptionGroup
 from app.services.asc.clone import ARCHIVE_SKIPPED_DETAIL, SubscriptionCloner
 from app.services.asc.errors import ASCAPIError
@@ -39,6 +40,12 @@ class _Session:
 
     async def execute(self, _stmt) -> _Result:
         return _Result(self.results.pop(0))
+
+    async def scalar(self, _stmt) -> int:
+        return 1
+
+    async def commit(self) -> None:
+        return None
 
 
 class _Pricing:
@@ -81,7 +88,7 @@ class _Pricing:
 
 
 async def _clone(pricing: _Pricing, **scope_overrides: bool) -> dict:
-    cloner = SubscriptionCloner(pricing, _Session(), app_id=1, app_asc_id="a")
+    cloner = SubscriptionCloner(pricing, _Session(), app_id=1, app_asc_id="a", operation=CloneOperation())
     source = Subscription(asc_subscription_id=SOURCE_ASC_ID, group_id=1)
     scope = {**ARCHIVE_ONLY_SCOPE, **scope_overrides}
     return await cloner.clone(source, "new.id", None, scope=scope)

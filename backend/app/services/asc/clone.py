@@ -18,6 +18,7 @@ import base64
 import json
 import logging
 import re
+from collections.abc import Awaitable
 from datetime import datetime
 from typing import Any
 
@@ -25,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.data.territories import ALPHA2_TO_ALPHA3
+from app.models.clone_operation import CloneOperation
 from app.models.iap import IAPPrice, InAppPurchase
 from app.models.subscription import (
     Subscription,
@@ -76,6 +78,10 @@ def next_versioned_product_id(product_id: str) -> str:
 
 
 ARCHIVE_SKIPPED_DETAIL = "earlier steps failed"
+PRODUCT_ID_TAKEN_DETAIL = (
+    "This product ID already belongs to a product that was not made by a clone of this source, "
+    "so nothing was changed. Choose another product ID."
+)
 PRICES_UNSYNCED_DETAIL = (
     "the source has prices at Apple but none are cached locally - "
     "sync its prices and retry"
@@ -130,6 +136,70 @@ def _step(name: str, status: str = "pending", **extra: Any) -> dict:
     return out
 
 
+def _with_product_id(products: list[dict], product_id: str) -> dict | None:
+    return next(
+        (p for p in products if (p.get("attributes") or {}).get("productId") == product_id), None,
+    )
+
+
+def _refused(
+    steps: list[dict], errors: list[str], detail: str, target_asc_id: str | None,
+) -> dict:
+    steps[-1] = _step(steps[-1]["name"], "failed", detail=detail)
+    errors.append(f"{steps[-1]['name']}: {detail}")
+    return {"steps": steps, "errors": errors, "target_asc_id": target_asc_id}
+
+
+async def _made_by_earlier_run(
+    session: AsyncSession, operation: CloneOperation, asc_id: str,
+) -> bool:
+    """Whether an earlier run of this clone made the product, going by the id it stored.
+
+    That such a run exists is no proof: a refused one leaves an operation too.
+    """
+    return await session.scalar(
+        select(CloneOperation.id).where(
+            CloneOperation.app_id == operation.app_id,
+            CloneOperation.source_kind == operation.source_kind,
+            CloneOperation.source_asc_id == operation.source_asc_id,
+            CloneOperation.target_product_id == operation.target_product_id,
+            CloneOperation.target_asc_id == asc_id,
+        ).limit(1)
+    ) is not None
+
+
+async def _refuse_existing(
+    session: AsyncSession, operation: CloneOperation, existing: dict,
+    scope: dict, steps: list[dict], errors: list[str],
+) -> dict | None:
+    """The clone result that stops a run onto a product it must not change."""
+    if not await _made_by_earlier_run(session, operation, existing["id"]):
+        return _refused(steps, errors, PRODUCT_ID_TAKEN_DETAIL, None)
+    return _refuse_past_review(existing, scope, steps, errors)
+
+
+async def _made_despite_error(
+    list_products: Awaitable[list[dict]], product_id: str,
+) -> str | None:
+    """The id of the product a failed create made after all, its answer being lost.
+
+    It was not there before the request, so nobody else's product can be meant.
+    """
+    try:
+        made = _with_product_id(await list_products, product_id)
+    except ASCAPIError:
+        return None
+    return made and made["id"]
+
+
+async def _store_target(
+    session: AsyncSession, operation: CloneOperation, asc_id: str,
+) -> None:
+    """Committed at once: without the id, a run that dies later could not be continued."""
+    operation.target_asc_id = asc_id
+    await session.commit()
+
+
 def _refuse_past_review(
     existing: dict, scope: dict, steps: list[dict], errors: list[str],
 ) -> dict | None:
@@ -147,12 +217,7 @@ def _refuse_past_review(
         f"already exists and is past Apple's review ({state}), so nothing on it was "
         f"changed; to finish an earlier swap, retry that operation"
     )
-    steps[-1] = _step(steps[-1]["name"], "failed", detail=detail)
-    errors.append(f"{steps[-1]['name']}: {detail}")
-    return {
-        "steps": steps, "errors": errors, "target_asc_id": existing["id"],
-        "archive_status": "skipped",
-    }
+    return _refused(steps, errors, detail, existing["id"]) | {"archive_status": "skipped"}
 
 
 def _decode_offer_id(offer_id: str) -> dict[str, Any]:
@@ -246,9 +311,11 @@ class SubscriptionCloner:
         session: AsyncSession,
         app_id: int,
         app_asc_id: str,
+        operation: CloneOperation,
     ):
         self.pricing = pricing
         self.session = session
+        self.operation = operation
         self.app_id = app_id
         self.app_asc_id = app_asc_id
 
@@ -296,8 +363,8 @@ class SubscriptionCloner:
     ) -> dict:
         """Run the clone. Returns dict with new sub + step statuses.
 
-        Idempotent: if the new productId already exists in the source's
-        group, we resume from the next step.
+        Idempotent: if an earlier run of this clone already made the new
+        productId, we resume from the next step.
         """
         steps: list[dict] = []
         errors: list[str] = []
@@ -343,20 +410,22 @@ class SubscriptionCloner:
 
         # Step 2: idempotency check — does target product_id already exist?
         steps.append(_step("create_subscription", "running"))
-        existing = await self.pricing.list_subscriptions(group.asc_group_id)
-        for s in existing:
-            if s.get("attributes", {}).get("productId") == new_product_id:
-                if refused := _refuse_past_review(s, scope, steps, errors):
-                    return refused
-                new_asc_id = s["id"]
-                steps[-1] = _step(
-                    "create_subscription", "done",
-                    detail=(
-                        f"already exists asc_id={new_asc_id} "
-                        f"(idempotent re-run)"
-                    ),
-                )
-                break
+        existing = _with_product_id(
+            await self.pricing.list_subscriptions(group.asc_group_id), new_product_id,
+        )
+        if existing is not None:
+            if refused := await _refuse_existing(
+                self.session, self.operation, existing, scope, steps, errors,
+            ):
+                return refused
+            new_asc_id = existing["id"]
+            steps[-1] = _step(
+                "create_subscription", "done",
+                detail=(
+                    f"already exists asc_id={new_asc_id} "
+                    f"(idempotent re-run)"
+                ),
+            )
         if new_asc_id is None:
             try:
                 created = await self.pricing.create_subscription(
@@ -373,18 +442,17 @@ class SubscriptionCloner:
                     raise ASCAPIError(500, {
                         "errors": [{"detail": "ASC returned no id"}],
                     })
-                steps[-1] = _step(
-                    "create_subscription", "done",
-                    detail=f"asc_id={new_asc_id}",
-                )
             except ASCAPIError as exc:
-                steps[-1] = _step(
-                    "create_subscription", "failed", detail=asc_error_detail(exc),
+                new_asc_id = await _made_despite_error(
+                    self.pricing.list_subscriptions(group.asc_group_id), new_product_id,
                 )
-                errors.append(f"create_subscription: {asc_error_detail(exc)}")
-                return {
-                    "steps": steps, "errors": errors, "target_asc_id": None,
-                }
+                if new_asc_id is None:
+                    return _refused(steps, errors, asc_error_detail(exc), None)
+            steps[-1] = _step(
+                "create_subscription", "done",
+                detail=f"asc_id={new_asc_id}",
+            )
+            await _store_target(self.session, self.operation, new_asc_id)
 
         # Persist new local Subscription row
         result = await self.session.execute(
@@ -837,9 +905,11 @@ class IAPCloner:
         session: AsyncSession,
         app_id: int,
         app_asc_id: str,
+        operation: CloneOperation,
     ):
         self.pricing = pricing
         self.session = session
+        self.operation = operation
         self.app_id = app_id
         self.app_asc_id = app_asc_id
 
@@ -878,17 +948,19 @@ class IAPCloner:
 
         # Step 2: idempotency check
         steps.append(_step("create_iap", "running"))
-        all_iaps = await self.pricing.list_iaps(self.app_asc_id)
-        for entry in all_iaps:
-            if entry.get("attributes", {}).get("productId") == new_product_id:
-                if refused := _refuse_past_review(entry, scope, steps, errors):
-                    return refused
-                new_asc_id = entry["id"]
-                steps[-1] = _step(
-                    "create_iap", "done",
-                    detail=f"already exists asc_id={new_asc_id}",
-                )
-                break
+        existing = _with_product_id(
+            await self.pricing.list_iaps(self.app_asc_id), new_product_id,
+        )
+        if existing is not None:
+            if refused := await _refuse_existing(
+                self.session, self.operation, existing, scope, steps, errors,
+            ):
+                return refused
+            new_asc_id = existing["id"]
+            steps[-1] = _step(
+                "create_iap", "done",
+                detail=f"already exists asc_id={new_asc_id}",
+            )
 
         if new_asc_id is None:
             try:
@@ -905,15 +977,16 @@ class IAPCloner:
                     raise ASCAPIError(500, {
                         "errors": [{"detail": "ASC returned no id"}],
                     })
-                steps[-1] = _step(
-                    "create_iap", "done", detail=f"asc_id={new_asc_id}",
-                )
             except ASCAPIError as exc:
-                steps[-1] = _step("create_iap", "failed", detail=asc_error_detail(exc))
-                errors.append(f"create_iap: {asc_error_detail(exc)}")
-                return {
-                    "steps": steps, "errors": errors, "target_asc_id": None,
-                }
+                new_asc_id = await _made_despite_error(
+                    self.pricing.list_iaps(self.app_asc_id), new_product_id,
+                )
+                if new_asc_id is None:
+                    return _refused(steps, errors, asc_error_detail(exc), None)
+            steps[-1] = _step(
+                "create_iap", "done", detail=f"asc_id={new_asc_id}",
+            )
+            await _store_target(self.session, self.operation, new_asc_id)
 
         # Persist new local InAppPurchase row
         result = await self.session.execute(

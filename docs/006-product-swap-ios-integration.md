@@ -60,6 +60,11 @@ never onto a product that is approved by then: only the archive of the old
 subscription can still run. Any other unfinished step gives a 409 that names it, and
 has to be finished in App Store Connect.
 
+**The new `productId` must be free.** If a product with that id already exists, the clone
+continues on it only when an earlier run of the same clone made it (the operation stores
+Apple's id as soon as the product exists). Any other product is left alone and the operation
+is `failed`; choose another id.
+
 **Packages also need an entitlement.** They move only if every entitlement that holds
 the old product also holds the new one, and at least one holds the new one. Otherwise
 buyers could pay without getting access. An app without entitlements (consumables, for
