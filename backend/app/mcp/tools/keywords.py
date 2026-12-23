@@ -54,8 +54,8 @@ from app.services.keyword_intel.free import (
     MAX_PACK_LOCALES,
     MAX_PACK_TERMS,
     FreeKeywordIntel,
-    asa_popularity_by_term,
     brand_token,
+    cached_popularity,
     default_pack_locales,
 )
 from app.services.keyword_intel.niche import NicheFinder
@@ -408,9 +408,11 @@ async def score_free_keyword_intel(
 ) -> FreeScoreOut:
     """Free popularity, organic difficulty and competitor title mining for a term list.
 
-    Popularity comes from search-hint prefix depth (0-100, relative, not volume) and is
-    replaced by ASA popularity only where ASA is above its floor of 5;
-    ``popularity_source`` says which. Difficulty uses the iTunes top 10 (rating counts,
+    ``popularity`` (0-100, relative, not a search count) is Apple Ads popularity where that
+    is above its floor of 5, else ``audience``: the ratings of the top 50 results whose title
+    carries all the term's words, without this app; ``popularity_source`` says which.
+    ``hints_popularity`` is how early the search field suggests the term. ``underserved``
+    marks terms people type while hardly any used app serves them. Difficulty uses the iTunes top 10 (rating counts,
     titles carrying all the term's words; filler like free/app/best is ignored). Each is
     null when its lookup failed, which says nothing about the term. ``candidates`` are
     1-2-grams mined from those titles and the app's registered competitors, minus stopwords
@@ -425,10 +427,11 @@ async def score_free_keyword_intel(
         competitor_titles = (await session.execute(
             select(CompetitorApp.name).where(CompetitorApp.app_id == app_id)
         )).scalars().all()
-        asa = await asa_popularity_by_term(session, app_id, storefront)
+        cached = await cached_popularity(session, app_id, storefront)
+        track_id = app.asc_app_id
     return await FreeKeywordIntel().score_terms(
         cleaned, storefront,
-        asa_popularity=asa, brand=brand, extra_titles=competitor_titles,
+        cached=cached, exclude_app_id=track_id, brand=brand, extra_titles=competitor_titles,
     )
 
 
@@ -492,7 +495,7 @@ async def pack_keyword_fields(
         )
 
     async with session_scope() as session:
-        await resolve_app(app_id, session)
+        app = await resolve_app(app_id, session)
         info_rows = (await session.execute(
             select(AppMetadataLocalization).where(
                 AppMetadataLocalization.app_id == app_id,
@@ -553,6 +556,8 @@ async def pack_keyword_fields(
             names_by_locale=names,
             subtitles_by_locale=subtitles,
             spent_texts=spent,
+            cached=await cached_popularity(session, app_id, storefront),
+            exclude_app_id=app.asc_app_id,
         )
         out.warnings = [*warnings, *out.warnings]
         return out

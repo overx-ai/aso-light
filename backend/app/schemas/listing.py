@@ -29,6 +29,7 @@ class BrainstormTerm(BaseModel):
     difficulty: int | None
     value: float | None
     popularity_source: str | None = None
+    underserved: bool = False
 
 
 class BrainstormIn(BaseModel):

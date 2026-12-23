@@ -45,7 +45,7 @@ class KeywordIntelCache(Base):
     # Provider's native scale (e.g. ASA's 5–100 popularity). Useful for debugging
     # and for sources with non-linear normalization.
     raw_score: Mapped[int | None] = mapped_column(nullable=True)
-    # "asa" | "hints": which signal volume_score came from after the floor-5 blend.
+    # Which signal volume_score came from ("asa", "audience"); see ``pick_popularity``.
     popularity_source: Mapped[str | None] = mapped_column(String(16), nullable=True)
     # Provider-specific extras: ad_group_id, impressions, etc. — kept as JSON
     # so we don't churn the schema for each new source.

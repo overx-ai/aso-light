@@ -47,8 +47,8 @@ from app.services.keyword_intel.free import (
     MAX_PACK_TERMS,
     SEED_EXPANSION_TOP,
     FreeKeywordIntel,
-    asa_popularity_by_term,
     brand_token,
+    cached_popularity,
     listing_terms_from_lookup,
     own_listing_terms,
 )
@@ -122,6 +122,7 @@ def _term_out(score: FreeTermScore) -> BrainstormTerm:
         difficulty=score.difficulty,
         value=value,
         popularity_source=score.popularity_source,
+        underserved=score.underserved,
     )
 
 
@@ -140,6 +141,7 @@ def _row_out(row: KeywordIntelCache) -> BrainstormTerm:
         difficulty=row.difficulty_score,
         value=_row_value(row),
         popularity_source=row.popularity_source,
+        underserved=bool((row.extra or {}).get("underserved")),
     )
 
 
@@ -253,9 +255,13 @@ class ListingOptimizerService:
             storefront, source_locale, competitor_track_id, include_description=False,
         )
 
-        asa = await asa_popularity_by_term(self.session, self.app.id, storefront)
+        scoring = {
+            "cached": await cached_popularity(self.session, self.app.id, storefront),
+            "exclude_app_id": self.app.asc_app_id,
+            "brand": brand,
+        }
         seed_list = sorted(seeds, key=lambda t: (-len(t.split()), t))[:BRAINSTORM_MAX_SEEDS]
-        seed_scores = await self.intel.score_terms(seed_list, storefront, asa_popularity=asa, brand=brand)
+        seed_scores = await self.intel.score_terms(seed_list, storefront, **scoring)
         validated = sorted(
             (s for s in seed_scores.scores if s.popularity), key=lambda s: -s.popularity,
         )
@@ -266,7 +272,7 @@ class ListingOptimizerService:
             term for term in dict.fromkeys([*expansion, *(c.term for c in seed_scores.candidates)])
             if term not in using
         ][:BRAINSTORM_MAX_CANDIDATES]
-        candidate_scores = await self.intel.score_terms(pool, storefront, asa_popularity=asa, brand=brand)
+        candidate_scores = await self.intel.score_terms(pool, storefront, **scoring)
 
         using_terms = sorted((_term_out(s) for s in seed_scores.scores), key=_by_value)
         scored = sorted((_term_out(s) for s in candidate_scores.scores), key=_by_value)
@@ -276,7 +282,8 @@ class ListingOptimizerService:
             raise ITunesSearchError
         missing = [
             t for t in scored
-            if t.value is not None and t.value > MISSING_MIN_VALUE and t.term not in using
+            if t.value is not None and (t.value > MISSING_MIN_VALUE or t.underserved)
+            and t.term not in using
         ]
 
         variants: list[VariantPickOut] = []
@@ -371,7 +378,7 @@ class ListingOptimizerService:
                 keyword=term.term, locale=storefront, source=BRAINSTORM_SOURCE,
                 volume_score=term.popularity, difficulty_score=term.difficulty,
                 popularity_source=term.popularity_source,
-                extra={"status": status, "value": term.value},
+                extra={"status": status, "value": term.value, "underserved": term.underserved},
             )
 
         rows = [row(t, STATUS_USING) for t in using]
@@ -667,6 +674,8 @@ class ListingOptimizerService:
                 names_by_locale=names,
                 subtitles_by_locale=subtitles,
                 spent_texts=spent,
+                cached=await cached_popularity(self.session, self.app.id, storefront),
+                exclude_app_id=self.app.asc_app_id,
             )
             out.picks.extend(pack.picks)
             out.warnings.extend(pack.warnings)

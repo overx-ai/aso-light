@@ -750,6 +750,7 @@ export interface BrainstormTerm {
   difficulty: number | null;
   value: number | null;
   popularity_source: string | null;
+  underserved: boolean;
 }
 
 export interface VariantPick {

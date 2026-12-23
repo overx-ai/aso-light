@@ -42,7 +42,11 @@ class FreeTermScore(BaseModel):
     popularity_source: str | None
     hints_popularity: int | None
     asa_popularity: int | None = None
+    audience: int | None = None
+    shared_audience: int | None = Field(default=None, exclude=True)
     difficulty: int | None
+    #: Typed often, but hardly any used app carries it in its title.
+    underserved: bool = False
 
 
 class MinedCandidate(BaseModel):

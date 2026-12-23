@@ -24,7 +24,8 @@ The keyword analysis feature lets users track app rankings for search terms, dis
 | Keyword suggestions | iTunes Search Hints | `search.itunes.apple.com/WebObjects/MZSearchHints.woa/wa/hints` | Unofficial but stable |
 | Keyword ranking | iTunes Search API | `itunes.apple.com/search` | Position in results = rank |
 | Cross-localization | Static data | None | Apple's table of supported languages, hardcoded |
-| Keyword popularity (0-100) | Apple Search Ads API | OAuth2 required | Needs separate account — **not yet implemented** |
+| Keyword popularity (0-100), estimated | iTunes Search | `itunes.apple.com/search` | Ratings of matching apps, see [010](010-keyword-intelligence.md#how-good-the-audience-score-is) |
+| Keyword popularity (0-100), Apple's own | Apple Search Ads API | OAuth2 required | Needs separate account — **not yet implemented** |
 
 ## iTunes Search Hints (Autocomplete)
 

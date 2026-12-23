@@ -1,7 +1,7 @@
 ---
 id: 001
 title: "Keyword popularity you can trust, with bulk import"
-status: approved
+status: in-progress
 needs_approval:
 priority: p1
 release:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 from sqlalchemy import select
@@ -16,11 +17,11 @@ from app.models.keyword import Keyword, KeywordTracking
 from app.models.keyword_intel import KeywordIntelCache
 from app.models.user import User
 from app.services.keyword_intel import free
-from app.services.keyword_intel.base import KeywordIntel, upsert_intel
+from app.services.keyword_intel.base import KeywordIntel, pick_popularity, upsert_intel
 from app.services.keyword_intel.free import (
     FreeIntelProvider,
     FreeKeywordIntel,
-    blend_popularity,
+    audience_score,
     extract_listing_terms,
     organic_difficulty,
     pick_variant,
@@ -134,7 +135,7 @@ def test_build_pack_validates_variants_and_packs_each_locale():
     assert picks[("es-MX", "sleep timer")].alternatives == ["zzqx"]
     assert picks[("en-US", "qqqq")].not_searched_here is True
     assert out.expansion["en-US"] == ["sleep timer app"]
-    assert out.values_by_locale == {"en-US": "sleep,timer,app", "es-MX": "temporizador"}
+    assert out.values_by_locale == {"en-US": "app,sleep,timer", "es-MX": "temporizador"}
     assert out.bulk_preview["field"] == "keywords"
     assert out.warnings == ["es-MX: no translation for qqqq; packed as-is"]
 
@@ -175,10 +176,80 @@ def test_packer_respects_limit_name_words_and_cross_locale_repeats():
     assert seen
 
 
-def test_blend_uses_hints_at_or_below_asa_floor():
-    assert blend_popularity(asa=None, hints=40) == (40, "hints")
-    assert blend_popularity(asa=5, hints=40) == (40, "hints")
-    assert blend_popularity(asa=62, hints=40) == (62, "asa")
+def _rows(**scores: int | None) -> list[KeywordIntel]:
+    sources = {"asa": "asa_recommendations"}
+    return [KeywordIntel("t", "US", sources.get(s, s), volume_score=v) for s, v in scores.items()]
+
+
+@pytest.mark.parametrize(("rows", "picked"), [
+    (_rows(audience=40), (40, "audience")),
+    (_rows(audience=40, asa=5), (40, "audience")),
+    (_rows(audience=40, asa=62), (62, "asa")),
+    (_rows(audience=0, asa=None), (0, "audience")),
+    (_rows(audience=None, asa=5), (None, None)),
+])
+def test_popularity_is_apple_above_its_floor_then_audience(rows, picked):
+    assert pick_popularity(rows, datetime.now(timezone.utc)) == picked
+
+
+def _found(*apps: tuple[str, int]) -> list[dict]:
+    return [{"app_id": str(i), "name": name, "rating_count": count} for i, (name, count) in enumerate(apps)]
+
+
+def test_audience_counts_the_ratings_of_apps_with_every_word_in_the_title():
+    small = _found(("Sleep Timer", 100), ("Timer for Sleep", 100), ("Calm", 900_000))
+    large = _found(("Sleep Timer", 100_000), ("Timer for Sleep", 100_000))
+    assert 0 < audience_score(small, "sleep timer") < audience_score(large, "sleep timer") <= 100
+    assert audience_score(small, "sleep timer free") == audience_score(small, "sleep timer")
+    assert audience_score(small, "breathwork") == 0
+
+
+def test_one_giant_app_cannot_carry_the_audience_of_a_phrase():
+    others = [("Post Maker for Instagram", 2_000), ("Instagram Post Maker", 1_000)]
+    giant = _found(("Instagram Post Maker by Giant", 20_000_000), *others)
+    shared = _found(*(("Instagram Post Maker", 1_000_000) for _ in range(20)))
+    assert audience_score(giant, "instagram post maker") < audience_score(shared, "instagram post maker") - 20
+
+
+def test_audience_leaves_out_the_own_app():
+    found = _found(("Sleep Timer", 500_000), ("Sleep Timer Pro", 300), ("My Sleep Timer", 200))
+    assert audience_score(found, "sleep timer", "0") < audience_score(found, "sleep timer")
+    assert audience_score(found, "sleep timer", "0") == audience_score(found[1:], "sleep timer")
+
+
+def test_audience_finds_words_in_titles_without_spaces():
+    found = _found(("寝たまんまヨガ瞑想アプリ", 5_000), ("冥想星球", 5_000))
+    assert audience_score(found, "瞑想") > 0
+    assert audience_score(_found(("Sleeping Timer", 5_000)), "sleep") == 0
+
+
+class _CountingSearch:
+    def __init__(self, results: list[dict]) -> None:
+        self.results = results
+        self.calls: list[str] = []
+
+    async def search_apps(self, term, country="us", limit=200, *, client=None):
+        self.calls.append(term)
+        return self.results[:limit]
+
+
+def test_scoring_makes_one_search_and_keeps_difficulty_on_the_top_ten():
+    tail = _found(*[("Calm", 10)] * 10, *[("Sleep Timer", 900_000)] * 10)
+    search = _CountingSearch(tail)
+    intel = FreeKeywordIntel(suggestions=_FakeHints({"s": ["sleep timer"]}), search=search)
+    [score] = run_async(intel.score_terms(["sleep timer"], "US")).scores
+    assert search.calls == ["sleep timer"]
+    assert score.difficulty == organic_difficulty([10] * 10, ["Calm"] * 10, "sleep timer")
+    assert (score.popularity, score.popularity_source) == (score.audience, "audience")
+    assert score.audience > 50 and score.underserved is False
+
+
+def test_a_term_people_type_without_apps_for_it_is_underserved():
+    intel = FreeKeywordIntel(
+        suggestions=_FakeHints({"s": ["sleep timer"]}), search=_CountingSearch(_found(("Calm", 900_000))),
+    )
+    [score] = run_async(intel.score_terms(["sleep timer"], "US")).scores
+    assert (score.hints_popularity, score.popularity, score.underserved) == (100, 0, True)
 
 
 def test_variant_picker_picks_best_and_flags_all_miss():
@@ -261,7 +332,8 @@ def test_free_provider_writes_blended_row_and_keyword_popularity(monkeypatch):
             ))).scalar_one()
             keyword = (await session.execute(select(Keyword).where(Keyword.id == keyword_id))).scalar_one()
         assert row.locale == "US"
-        assert row.popularity_source == "hints"
+        assert row.popularity_source == "audience"
+        assert row.raw_score == 89
         assert row.volume_score and row.volume_score > 5
         assert row.difficulty_score is not None
         assert keyword.popularity == row.volume_score

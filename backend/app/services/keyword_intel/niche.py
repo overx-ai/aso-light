@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.schemas.keyword_intel import NicheOut, NicheScanOut
 from app.services.keyword_intel.free import (
+    DIFFICULTY_TOP_N,
     FreeKeywordIntel,
     _default_services,
     _Search,
@@ -214,7 +215,7 @@ class NicheFinder:
             if popularity < NICHE_MIN_POPULARITY:
                 return None
             try:
-                results = await self._intel.top_results(term, storefront)
+                results = (await self._intel.top_results(term, storefront))[:DIFFICULTY_TOP_N]
             except ITunesSearchError:
                 results = []
             # A searched term never has zero results, so an empty answer is as suspect as a

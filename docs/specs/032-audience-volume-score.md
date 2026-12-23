@@ -1,7 +1,7 @@
 ---
 id: 032
 title: "Volume score from the ratings of matching apps"
-status: approved
+status: in-progress
 priority: p1
 created: 2026-12-22
 updated: 2026-12-22
@@ -50,15 +50,15 @@ tasks: []
 
 | ID | Description | Agent | Depends On | Status | Files |
 |---|---|---|---|---|---|
-| T1 | `audience_score`, top-50 search, blend order, `underserved` flag, schemas | dev | - | pending | backend/app/services/keyword_intel/free.py, backend/app/services/keyword_intel/base.py, backend/app/schemas/keyword_intel.py, backend/app/schemas/listing.py |
-| T2 | Use it in brainstorm, packing and the provider; keep niche on hints | dev | T1 | pending | backend/app/services/listing/service.py, backend/app/services/keyword_intel/niche.py, backend/app/mcp/tools/keywords.py |
-| T3 | Source label and `underserved` badge | dev | T1 | pending | frontend/src/pages/ListingOptimizer.tsx, frontend/src/types/index.ts |
-| T4 | Tests; update docs/010 and docs/003 with method and limits | test-writer | T1, T2 | pending | backend/tests/test_free_keyword_intel.py, docs/010-keyword-intelligence.md, docs/003-keyword-analysis.md |
+| T1 | `audience_score`, top-50 search, blend order, `underserved` flag, schemas | dev | - | done | backend/app/services/keyword_intel/free.py, backend/app/services/keyword_intel/base.py, backend/app/schemas/keyword_intel.py, backend/app/schemas/listing.py |
+| T2 | Use it in brainstorm, packing and the provider; keep niche on hints | dev | T1 | done | backend/app/services/listing/service.py, backend/app/services/keyword_intel/niche.py, backend/app/mcp/tools/keywords.py |
+| T3 | Source label and `underserved` badge | dev | T1 | done | frontend/src/pages/ListingOptimizer.tsx, frontend/src/types/index.ts |
+| T4 | Tests; update docs/010 and docs/003 with method and limits | test-writer | T1, T2 | done | backend/tests/test_free_keyword_intel.py, docs/010-keyword-intelligence.md, docs/003-keyword-analysis.md |
 
 ## Acceptance Criteria
 
-- [ ] On 40+ fresh terms from another niche (flights or lunar calendar in Astro), correlation is at least 0.75 and beats hints. Needs the Astro MCP; a run without it ships the change and records this check as open in docs/010
-- [ ] Scoring a term makes no more `/search` calls than today
-- [ ] Niche scan results do not change when a search returns 50 results instead of 10
+- [x] On 40+ fresh terms from another niche (flights or lunar calendar in Astro), correlation is at least 0.75 and beats hints: 0.80 against 0.70 on 50 terms ([docs/010](../010-keyword-intelligence.md#how-good-the-audience-score-is))
+- [x] Scoring a term makes no more `/search` calls than today
+- [x] Niche scan results do not change when a search returns 50 results instead of 10
 - [ ] All tests passing
 - [ ] Code review clean

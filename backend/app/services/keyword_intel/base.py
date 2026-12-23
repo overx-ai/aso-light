@@ -8,13 +8,22 @@ Adding a new source is two steps:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.keyword_intel import KeywordIntelCache
+
+ASA_RECOMMENDATIONS_SOURCE = "asa_recommendations"
+AUDIENCE_SOURCE = "audience"
+
+POPULARITY_SOURCE_ASA = "asa"
+# ASA pins "no estimate" to 5, so a value at or below it says nothing.
+ASA_POPULARITY_FLOOR = 5
 
 
 @dataclass(slots=True)
@@ -34,6 +43,19 @@ class KeywordIntel:
     raw_score: int | None = None
     popularity_source: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+
+
+def pick_popularity(
+    rows: Iterable[KeywordIntel | KeywordIntelCache], now: datetime,
+) -> tuple[int | None, str | None]:
+    """One term's popularity and its source label. The only place that orders the sources."""
+    score = {row.source: row.volume_score for row in rows if row.volume_score is not None}
+    asa = score.get(ASA_RECOMMENDATIONS_SOURCE)
+    if asa is not None and asa > ASA_POPULARITY_FLOOR:
+        return asa, POPULARITY_SOURCE_ASA
+    if AUDIENCE_SOURCE in score:
+        return score[AUDIENCE_SOURCE], AUDIENCE_SOURCE
+    return None, None
 
 
 class KeywordIntelProvider(ABC):

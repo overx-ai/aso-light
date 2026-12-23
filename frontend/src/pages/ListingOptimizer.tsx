@@ -104,7 +104,19 @@ function TermTable({
       <Table.Tbody>
         {terms.map((t) => (
           <Table.Tr key={t.term}>
-            <Table.Td>{t.term}</Table.Td>
+            <Table.Td>
+              {t.term}
+              {t.underserved && (
+                <Tooltip
+                  label="People type this term, but hardly any used app has it in its title."
+                  withArrow
+                >
+                  <Badge size="xs" variant="light" color="teal" ml={6}>
+                    Underserved
+                  </Badge>
+                </Tooltip>
+              )}
+            </Table.Td>
             <Table.Td>
               {t.popularity ?? "Unknown"}
               {t.popularity_source && (

@@ -203,7 +203,7 @@ def test_a_term_whose_search_failed_is_unknown_and_never_proposed():
     run_async(go())
 
 
-def test_a_term_whose_hints_failed_is_unknown_and_keeps_its_stored_variant():
+def test_failed_hints_do_not_stop_the_scoring_and_keep_the_stored_variant():
     async def go():
         app_id = await _seed()
         async with async_session_factory() as session:
@@ -219,24 +219,17 @@ def test_a_term_whose_hints_failed_is_unknown_and_keeps_its_stored_variant():
             fresh = await refused.brainstorm()
             stored = await refused.stored_brainstorm()
         for out in (fresh, stored):
-            unknown = {t.term for t in [*out.using, *out.missing] if t.popularity is None}
-            assert "food diary" in unknown
-            assert all(t.value is None for t in out.using if t.term in unknown)
-            assert not unknown & {t.term for t in out.missing}
-            assert out.unscored >= len(unknown)
+            assert out.using and out.unscored == 0
         kept = [v for v in before if v.source_term == keyword.text]
         assert kept and kept == [v for v in stored.variants if v.source_term == keyword.text]
         assert {v.score for v in fresh.variants if v.source_term == keyword.text} == {None}
     run_async(go())
 
 
-every_lookup_failed = pytest.mark.parametrize("outage", [
-    {"search": PartlyRefusedSearch(lambda _term: True)}, {"hints": RefusedHints("")},
-], ids=["search", "hints"])
+REFUSED_SEARCH = PartlyRefusedSearch(lambda _term: True)
 
 
-@every_lookup_failed
-def test_brainstorm_where_every_lookup_failed_keeps_the_stored_one(outage):
+def test_brainstorm_where_every_search_failed_keeps_the_stored_one():
     async def go():
         app_id = await _seed()
         async with async_session_factory() as session:
@@ -244,15 +237,14 @@ def test_brainstorm_where_every_lookup_failed_keeps_the_stored_one(outage):
             await _service(session, app).brainstorm()
             before = await _service(session, app).stored_brainstorm()
             clear_hint_cache()
-            refused = _service(session, app, **outage)
+            refused = _service(session, app, search=REFUSED_SEARCH)
             with pytest.raises(ITunesSearchError):
                 await refused.brainstorm()
             assert await refused.stored_brainstorm() == before
     run_async(go())
 
 
-@every_lookup_failed
-def test_first_brainstorm_where_every_lookup_failed_pays_and_stores_nothing(outage):
+def test_first_brainstorm_where_every_search_failed_pays_and_stores_nothing():
     async def go():
         app_id = await _seed()
         translator = FakeTranslator()
@@ -263,7 +255,7 @@ def test_first_brainstorm_where_every_lookup_failed_pays_and_stores_nothing(outa
             await session.flush()
             session.add(KeywordTracking(app_id=app.id, keyword_id=keyword.id))
             await session.flush()
-            refused = _service(session, app, translator, **outage)
+            refused = _service(session, app, translator, REFUSED_SEARCH)
             with pytest.raises(ITunesSearchError):
                 await refused.brainstorm()
             assert translator.calls == []

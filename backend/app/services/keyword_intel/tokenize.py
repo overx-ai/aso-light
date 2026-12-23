@@ -57,5 +57,17 @@ def core_words(text: str | None) -> list[str]:
     return [w for w in tokens if w not in SEARCH_MODIFIERS] or tokens
 
 
+# Scripts written without spaces: "瞑想アプリ" is one word to \w, and so is a title that contains it.
+_UNSPACED = re.compile("[\u0e00-\u0e7f\u3040-\u30ff\u3400-\u9fff]")
+
+
+def mentions_core(title: str | None, core: Collection[str]) -> bool:
+    """``covers_core`` that also finds words of a script without spaces inside a longer run."""
+    folded, title_words = _fold(title or ""), set(words(title))
+    return bool(core) and all(
+        w in title_words or (_UNSPACED.search(w) is not None and w in folded) for w in core
+    )
+
+
 def covers_core(title: str | None, core: Collection[str]) -> bool:
     return bool(core) and set(core) <= set(words(title))

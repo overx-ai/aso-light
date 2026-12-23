@@ -634,12 +634,19 @@ def _body(content: bytes) -> ITunesHandler:
 ])
 def test_a_failed_hint_is_unknown_popularity(itunes, failure):
     itunes(_hints_for("bad", failure=failure))
-    out = asyncio.run(FreeKeywordIntel().score_terms(["good", "bad"], "US", asa_popularity={}))
-    good, bad = out.scores
-    assert good.popularity == good.hints_popularity == 25
-    assert (bad.popularity, bad.hints_popularity, bad.popularity_source) == (None, None, None)
-    asa = asyncio.run(FreeKeywordIntel().score_terms(["bad"], "US", asa_popularity={"bad": 40}))
-    assert (asa.scores[0].popularity, asa.scores[0].popularity_source) == (40, "asa")
+    good, bad = asyncio.run(FreeKeywordIntel().score_terms(["good", "bad"], "US")).scores
+    assert (good.hints_popularity, bad.hints_popularity) == (25, None)
+    assert bad.underserved is False
+
+
+def test_a_failed_search_is_unknown_popularity_unless_apple_has_one(itunes):
+    itunes(_failing_for("bad", _refused, "1"))
+    cached = {"bad": [KeywordIntelCache(source="asa_recommendations", volume_score=40)]}
+    intel = FreeKeywordIntel(suggestions=_Hints())
+    [plain] = asyncio.run(intel.score_terms(["bad"], "US")).scores
+    [apple] = asyncio.run(intel.score_terms(["bad"], "US", cached=cached)).scores
+    assert (plain.popularity, plain.popularity_source, plain.audience) == (None, None, None)
+    assert (apple.popularity, apple.popularity_source) == (40, "asa")
 
 
 @pytest.mark.parametrize("body", [

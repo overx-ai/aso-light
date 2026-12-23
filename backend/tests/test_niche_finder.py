@@ -219,3 +219,15 @@ def test_giant_must_share_the_topic():
     assert giants("best app", "Best App Ever") == 1
     assert giants("-", "Calm") == 0
     assert giants("ai translate video", "AI Video Translate", GIANT_MIN_RATINGS - 1) == 0
+
+
+def test_results_below_the_top_ten_do_not_change_a_scan():
+    top = [_app("Calm", ratings=10 * i) for i in range(10)]
+    extra = [_app(f"Box Breathing {i}") for i in range(40)]
+
+    def scan(found: list[dict]):
+        hints = _FakeHints({"b": ["box breathing"]})
+        return run_async(NicheFinder(hints, _FakeSearch({"box breathing": found})).scan(["box breathing"], "US"))
+
+    assert scan(top + extra) == scan(top)
+    assert scan(top).niches

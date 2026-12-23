@@ -28,11 +28,15 @@ from app.models.asa import ASAAdGroup, ASACampaign, ASACredential, ASAOrg
 from app.models.credential import ASCCredential
 from app.services.asa.client import ASAClient
 from app.services.asa.errors import ASAAPIError
-from app.services.keyword_intel.base import KeywordIntel, KeywordIntelProvider
+from app.services.keyword_intel.base import (
+    ASA_RECOMMENDATIONS_SOURCE,
+    KeywordIntel,
+    KeywordIntelProvider,
+)
 
 logger = logging.getLogger(__name__)
 
-SOURCE_NAME = "asa_recommendations"
+SOURCE_NAME = ASA_RECOMMENDATIONS_SOURCE
 
 
 def _normalize_popularity(raw: int | float | None) -> int | None:

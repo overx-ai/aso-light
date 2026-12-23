@@ -8,8 +8,8 @@ updated: 2026-12-23
 
 > **TL;DR** — A provider ABC feeding normalized volume and difficulty per keyword/locale
 > into a cache table. Two ASA-backed providers plus a free Apple-hints provider (spec 014)
-> ship today; ASA popularity at its floor (≤5) falls back to the hints score, labelled by
-> `popularity_source`. Consumers read the cache, never a provider.
+> ship today; ASA popularity at its floor (≤5) falls back to `audience`, a score from the ratings
+> of matching apps, labelled by `popularity_source`. Consumers read the cache, never a provider.
 
 A pluggable provider abstraction that feeds normalized **volume** + **difficulty**
 scores per keyword/locale into a cache table. Stage 0 ships two free providers
@@ -193,7 +193,7 @@ the rest still run.
 |---|---|---|
 | `keyword_intel_list(app_id, keyword?, locale?, source?, limit=200)` | `GET .../keyword-intel` | Cache read, newest first; `keyword` is a list |
 | `keyword_intel_refresh_providers(app_id, provider?, days=30)` | `POST .../keyword-intel/refresh` | `provider` narrows the run to one source; an unknown name is a `ToolError` |
-| `keyword_intel_score_free(app_id, terms, storefront)` | — | Hints-prefix popularity, organic difficulty, competitor title mining; ≤25 terms; read-only |
+| `keyword_intel_score_free(app_id, terms, storefront)` | — | Popularity (`audience` or Apple), hints score, `underserved`, organic difficulty, competitor title mining; ≤25 terms; read-only |
 | `keyword_intel_pack_fields(app_id, terms, storefront, source_locale, locales?)` | — | Variant-picks native terms, packs ≤100-char keyword fields per locale Apple lists for the storefront ([003](003-keyword-analysis.md#cross-localization)), returns a `metadata_bulk_preview` payload; ≤10 terms, ≤4 locales. **Unclassified (prompts)** — it bills AI translations |
 | `keyword_intel_niche_scan(seeds, storefront)` | `POST /keyword-intel/niches` | Niche finder (spec 020), no app needed: ≤3 seeds expanded via hint completions + `"{seed} a..z"` long tail (≤60 terms), hints popularity ≥20, iTunes top-10 supply. `real_apps` = on-title, ≥1000 ratings, updated ≤540 days; `opportunity` = popularity × (100 − difficulty)/100, 0 above 2 real apps. On-title ignores English modifier words (free, app, best…) and treats maker/generator/creator as one word; `giants` counts 50k+ rating apps sharing the topic (report only; the idea digest rejects them, and rights-bound terms); hinted app/developer names and terms with no search results or a failed lookup are skipped and counted. English-oriented: ja/zh supply is unreliable. Read-only; REST is rate-limited to 2 scans/min |
 
@@ -212,27 +212,45 @@ list tool) was removed by spec 014.
 
 ---
 
-## Path C — free Apple hints (spec 014)
+## Path C — free Apple search and hints (specs 014, 032)
 
 `FreeIntelProvider` (`services/keyword_intel/free.py`), registered after the ASA
 providers so it can read their fresh rows.
 
 | Signal | How |
 |---|---|
-| Popularity | Shortest search-hint prefix that returns the term, or a hint that extends it by whole words (Apple lists "breathing app", never bare "breathing"), ≤`MAX_PREFIX_PROBES` probes; position in the list → 0–100. Also written to the shared `Keyword.popularity` (public data, app-independent). `null` when a lookup failed, and then never written |
-| Blend | ASA popularity above its floor (5) wins, else hints; per-app row carries `popularity_source` = `asa` \| `hints` |
+| Popularity | `pick_popularity` (`base.py`) is the only place that orders the sources: ASA above its floor (5), else `audience`. `popularity_source` = `asa` \| `audience` |
+| Audience | Ratings of the top 50 search results whose title has all of the term's words (as part of a longer run in Japanese, Chinese and Thai), without the app itself, on a log scale up to `AUDIENCE_CEILING`. One app counts with no more than all the others together, or 100,000. `null` when the search failed. The shared `Keyword.popularity` gets the score that leaves out no app. Comes from the search that difficulty makes anyway |
+| Underserved | Hints ≥ 50 and audience ≤ 20: people type it, hardly any used app serves it. Always listed under `missing` in a brainstorm |
+| Hints score | Second signal (`hints_popularity`, `raw_score` in the cache); picks native terms, seeds and niches. Shortest search-hint prefix that returns the term, or a hint that extends it by whole words (Apple lists "breathing app", never bare "breathing"), ≤`MAX_PREFIX_PROBES` probes; position in the list → 0–100. `null` when a lookup failed |
 | Difficulty | iTunes top-10: median rating count (log) + share of titles carrying all of the term's words, English modifiers (free, app, best…) ignored. `null` when the search failed; a real empty answer scores 0 |
 | Native terms | Translator returns `TRANSLATION_VARIANTS` (3) options (lines over 5 words dropped as commentary); best hints score wins, averaged over the storefront and the locale's home storefront; all-miss → `not_searched_here`. A variant with a failed lookup has no score and loses to any scored one above 0. No translation → term packed as-is and named in `warnings` |
 | Pack locales | Default: the app's live locales that Apple lists, max 4. For US, IN, ES, RU and EG only `AUTO_PACK_LOCALES`, because each foreign locale is one paid translation per term; `warnings` names the rest. An app without a listed locale gets a field for the one in its own language (`en-GB` in Germany) and a warning to add it |
 | Expansion | Hints for each whole validated term (a 2-letter prefix returns store-wide top searches); only true completions, no app titles (`:`), scored ≤ the seed |
-| Packer | `packer.py`, pure: value = popularity × (1 − difficulty/100), greedy by value/len, no name/subtitle words, no repeats across a storefront's listed locales. A term whose search or popularity lookup failed is left out and named in `warnings` |
+| Packer | `packer.py`, pure: value = popularity × (1 − difficulty/100), greedy by value/len, no name/subtitle words, no repeats across a storefront's listed locales. Popularity and difficulty come from one search. A term whose search or hints lookup failed is left out and named in `warnings` |
 
 A refresh keeps the last known values of a keyword whose lookup failed and counts it in `failed_lookups`; when nothing was
 answered, the provider is in `skipped_sources` ([bug 090](bugs/090-failed-hints-lookup-scores-popularity-zero.md)).
 
 A walk that saw no hints at all (Apple throttles with empty answers) scores 0 but is not cached, so it never
-marks terms as unsearched for the hint-cache TTL. Not search volume: a relative
-ranking. Live correlation against ASA has not been measured yet (no ASA credential linked; T-028).
+marks terms as unsearched for the hint-cache TTL.
+
+### How good the audience score is
+
+Rank correlation (Spearman) with the Apple popularity shown by Astro, US store, 2026-12-23. The formula was chosen on the
+first set and checked once on the second, whose terms were picked before.
+
+| Terms | `audience` | Hints |
+|---|---|---|
+| 70 terms: carousels, breathing, habits, chart terms | 0.84 | 0.68 (measured on 2026-12-22) |
+| 50 fresh terms: flights and moon calendar | 0.80 | 0.70 |
+| of these, 26 on flights | 0.85 | 0.77 |
+| of these, 24 on moon and calendar | 0.67 | 0.70 |
+
+On the fresh terms the average distance to Apple's value was 9 points, against 26 for hints, so the two can stand in one list.
+Limits: a relative ranking, not a search count. Only titles are compared, because the search has no subtitles, so terms that
+apps carry in the subtitle score too low. Common words of a crowded topic score too high ("lunar calendar": 51, Apple 6).
+Only English in the US was measured.
 
 ---
 

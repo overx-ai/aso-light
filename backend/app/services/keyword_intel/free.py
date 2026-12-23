@@ -1,4 +1,4 @@
-"""Free keyword intel from Apple's public search hints and iTunes search (spec 014).
+"""Free keyword intel from Apple's public search hints (spec 014) and iTunes search (spec 032).
 
 Scores are a relative ranking, not search volume — Apple publishes volume only via ASA.
 """
@@ -10,7 +10,7 @@ import math
 import statistics
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable, Container, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Protocol
@@ -31,16 +31,19 @@ from app.schemas.keyword_intel import (
     PackFieldsOut,
     VariantPickOut,
 )
-from app.services.keyword_intel.asa_recommendations import (
-    SOURCE_NAME as ASA_RECOMMENDATIONS_SOURCE,
+from app.services.keyword_intel.base import (
+    ASA_RECOMMENDATIONS_SOURCE,
+    AUDIENCE_SOURCE,
+    KeywordIntel,
+    KeywordIntelProvider,
+    pick_popularity,
 )
-from app.services.keyword_intel.base import KeywordIntel, KeywordIntelProvider
 from app.services.keyword_intel.packer import (
     PackCandidate,
     bulk_preview_payload,
     pack_storefront,
 )
-from app.services.keyword_intel.tokenize import core_words, covers_core, ngrams, words
+from app.services.keyword_intel.tokenize import core_words, covers_core, mentions_core, ngrams, words
 from app.services.keywords.concurrency import gather_bounded
 from app.services.keywords.cross_localization import (
     get_indexed_locales_for_territory,
@@ -54,10 +57,6 @@ from app.services.keywords.tracker import REFRESH_CONCURRENCY
 logger = logging.getLogger(__name__)
 
 SOURCE_NAME = "free_hints"
-POPULARITY_SOURCE_ASA = "asa"
-POPULARITY_SOURCE_HINTS = "hints"
-# ASA pins "no estimate" to 5; at or below it the hints score is the better signal.
-ASA_POPULARITY_FLOOR = 5
 
 # Hint calls are the budget driver (up to len(term) per term), so terms per call are capped.
 MAX_FREE_TERMS = 25
@@ -67,6 +66,13 @@ MAX_PACK_LOCALES = 4
 # this deep would score near the floor anyway.
 MAX_PREFIX_PROBES = 20
 DIFFICULTY_TOP_N = 10
+AUDIENCE_TOP_N = 50
+# Far above any real sum, so that a score is close to Apple's for the same term (docs/010).
+AUDIENCE_CEILING = 10**10
+# An app counts with no more ratings than all the others together, or than this.
+AUDIENCE_APP_RATINGS = 100_000
+UNDERSERVED_MIN_HINTS = 50
+UNDERSERVED_MAX_AUDIENCE = 20
 MINING_MAX_NGRAM = 2
 LISTING_MAX_NGRAM = 3
 MAX_MINED_CANDIDATES = 30
@@ -104,6 +110,9 @@ class _Search(Protocol):
     async def search_apps(self, term: str, country: str = ..., limit: int = ...) -> list[dict]: ...
 
 
+# Read once per storefront and passed to ``pick_popularity`` together with the live audience.
+STORED_POPULARITY_SOURCES = (ASA_RECOMMENDATIONS_SOURCE,)
+
 VariantSource = Callable[[str, str], Awaitable[list[str]]]
 
 _hint_cache: dict[tuple[str, str], tuple[float, int]] = {}
@@ -139,16 +148,47 @@ def rating_count(result: dict) -> int:
 
 
 def results_difficulty(results: Sequence[dict], term: str) -> tuple[int, list[str]]:
+    results = results[:DIFFICULTY_TOP_N]
     titles = [r.get("name") or "" for r in results]
     return organic_difficulty([rating_count(r) for r in results], titles, term), titles
 
 
-def blend_popularity(*, asa: int | None, hints: int | None) -> tuple[int | None, str | None]:
-    if asa is not None and asa > ASA_POPULARITY_FLOOR:
-        return asa, POPULARITY_SOURCE_ASA
-    if hints is None:
-        return None, None
-    return hints, POPULARITY_SOURCE_HINTS
+def audience_score(results: Sequence[dict], term: str, exclude_app_id: str | None = None) -> int:
+    """How many people use apps that carry the term in their title, on a log scale."""
+    core = core_words(term)
+    counts = sorted(
+        rating_count(r) for r in results
+        if (exclude_app_id is None or r.get("app_id") != exclude_app_id)
+        and mentions_core(r.get("name"), core)
+    )
+    if not counts:
+        return 0
+    *others, largest = counts
+    audience = sum(others) + min(largest, max(sum(others), AUDIENCE_APP_RATINGS))
+    return min(100, round(100 * math.log10(1 + audience) / math.log10(AUDIENCE_CEILING)))
+
+
+def is_underserved(hints: int | None, audience: int | None) -> bool:
+    """People type the term, but hardly any used app carries it."""
+    return (
+        hints is not None and hints >= UNDERSERVED_MIN_HINTS
+        and audience is not None and audience <= UNDERSERVED_MAX_AUDIENCE
+    )
+
+
+CachedRows = Mapping[str, Sequence[KeywordIntelCache]]
+
+
+@dataclass(frozen=True, slots=True)
+class SearchScore:
+    """What one search says about a term; all ``None`` when it failed, because 0 would make the
+    term look like the easiest target."""
+
+    difficulty: int | None = None
+    audience: int | None = None
+    # Including the app the score is for, for values that several apps share.
+    shared_audience: int | None = None
+    titles: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -269,42 +309,54 @@ class FreeKeywordIntel:
 
     async def top_results(self, term: str, storefront: str) -> list[dict]:
         return (await self._search.search_apps(
-            term, storefront.lower(), limit=DIFFICULTY_TOP_N,
-        ))[:DIFFICULTY_TOP_N]
+            term, storefront.lower(), limit=AUDIENCE_TOP_N,
+        ))[:AUDIENCE_TOP_N]
 
-    async def difficulty(self, term: str, storefront: str) -> tuple[int | None, list[str]]:
-        """``None`` when the search failed: 0 would make the term look like the easiest target."""
+    async def search_score(
+        self, term: str, storefront: str, *, exclude_app_id: str | None = None,
+    ) -> SearchScore:
         try:
             results = await self.top_results(term, storefront)
         except ITunesSearchError:
-            return None, []
-        return results_difficulty(results, term)
+            return SearchScore()
+        difficulty, titles = results_difficulty(results, term)
+        return SearchScore(
+            difficulty=difficulty,
+            audience=audience_score(results, term, exclude_app_id),
+            shared_audience=audience_score(results, term),
+            titles=titles,
+        )
 
     async def score_terms(
         self,
         terms: Sequence[str],
         storefront: str,
         *,
-        asa_popularity: dict[str, int] | None = None,
+        cached: CachedRows | None = None,
+        exclude_app_id: str | None = None,
         brand: str | None = None,
         extra_titles: Iterable[str] = (),
     ) -> FreeScoreOut:
-        asa = asa_popularity or {}
-
+        """``cached``: the app's rows from ``cached_popularity``; ``exclude_app_id``: its track id."""
         async def one(term: str) -> tuple[FreeTermScore, list[str]]:
             hints = await self.popularity(term, storefront)
-            difficulty, titles = await self.difficulty(term, storefront)
-            asa_value = asa.get(term.casefold())
-            popularity, source = blend_popularity(asa=asa_value, hints=hints)
+            found = await self.search_score(term, storefront, exclude_app_id=exclude_app_id)
+            rows = (cached or {}).get(term.casefold(), ())
+            popularity, source = popularity_of(term, storefront, rows, found.audience)
             return FreeTermScore(
                 term=term,
                 storefront=storefront,
                 popularity=popularity,
                 popularity_source=source,
                 hints_popularity=hints,
-                asa_popularity=asa_value,
-                difficulty=difficulty,
-            ), titles
+                asa_popularity=next(
+                    (r.volume_score for r in rows if r.source == ASA_RECOMMENDATIONS_SOURCE), None,
+                ),
+                audience=found.audience,
+                shared_audience=found.shared_audience,
+                difficulty=found.difficulty,
+                underserved=is_underserved(hints, found.audience),
+            ), found.titles
 
         results = await gather_bounded(terms, one, concurrency=REFRESH_CONCURRENCY)
         all_titles = [t for _, titles in results for t in titles]
@@ -365,6 +417,8 @@ class FreeKeywordIntel:
         names_by_locale: dict[str, str | None],
         subtitles_by_locale: dict[str, str | None],
         spent_texts: Sequence[str | None] = (),
+        cached: CachedRows | None = None,
+        exclude_app_id: str | None = None,
     ) -> PackFieldsOut:
         picks_out: list[VariantPickOut] = []
         warnings: list[str] = []
@@ -408,25 +462,24 @@ class FreeKeywordIntel:
                 warnings.append(
                     f"{locale}: popularity lookup failed for {', '.join(unknown)}; left out"
                 )
-            popularity = {term: score for term, score in looked_up.items() if score is not None}
+            searched = [term for term, score in looked_up.items() if score is not None]
             expansion = await self.seed_expansion(
-                list(popularity)[:SEED_EXPANSION_TOP], storefront,
-                exclude=set(popularity),
+                searched[:SEED_EXPANSION_TOP], storefront, exclude=set(searched),
             )
             expansion_out[locale] = list(expansion)
-            popularity.update(expansion)
+            searched += expansion
 
-            async def candidate(item: tuple[str, int]) -> PackCandidate | None:
-                term, term_popularity = item
-                difficulty, _ = await self.difficulty(term, storefront)
-                if difficulty is None:
+            async def candidate(term: str) -> PackCandidate | None:
+                found = await self.search_score(term, storefront, exclude_app_id=exclude_app_id)
+                if found.difficulty is None:
                     return None
-                return PackCandidate(term=term, popularity=term_popularity, difficulty=difficulty)
+                rows = (cached or {}).get(term.casefold(), ())
+                popularity, _ = popularity_of(term, storefront, rows, found.audience)
+                # People do type the term, so no matching app only puts it last.
+                return PackCandidate(term, max(popularity or 0, 1), found.difficulty)
 
-            scored = await gather_bounded(
-                list(popularity.items()), candidate, concurrency=REFRESH_CONCURRENCY,
-            )
-            failed = [term for term, found in zip(popularity, scored) if found is None]
+            scored = await gather_bounded(searched, candidate, concurrency=REFRESH_CONCURRENCY)
+            failed = [term for term, found in zip(searched, scored) if found is None]
             if failed:
                 warnings.append(
                     f"{locale}: App Store search failed for {', '.join(failed)}; left out"
@@ -449,15 +502,26 @@ class FreeKeywordIntel:
         )
 
 
-async def asa_popularity_by_term(session: AsyncSession, app_id: int, storefront: str) -> dict[str, int]:
+def popularity_of(
+    term: str, storefront: str, rows: Iterable[KeywordIntelCache], audience: int | None,
+) -> tuple[int | None, str | None]:
+    live = KeywordIntel(term, storefront, AUDIENCE_SOURCE, volume_score=audience)
+    return pick_popularity([*rows, live], datetime.now(timezone.utc))
+
+
+async def cached_popularity(session: AsyncSession, app_id: int, storefront: str) -> CachedRows:
+    """The app's stored rows that ``pick_popularity`` prefers over a live score, by folded term."""
     rows = await session.execute(
-        select(KeywordIntelCache.keyword, KeywordIntelCache.volume_score).where(
+        select(KeywordIntelCache).where(
             KeywordIntelCache.app_id == app_id,
-            KeywordIntelCache.source == ASA_RECOMMENDATIONS_SOURCE,
+            KeywordIntelCache.source.in_(STORED_POPULARITY_SOURCES),
             KeywordIntelCache.locale == storefront,
         )
     )
-    return {kw.casefold(): score for kw, score in rows.all() if score is not None}
+    by_term: dict[str, list[KeywordIntelCache]] = {}
+    for row in rows.scalars():
+        by_term.setdefault(row.keyword.casefold(), []).append(row)
+    return by_term
 
 
 async def listing_terms_from_lookup(
@@ -517,6 +581,7 @@ def _keep_last_known(row: KeywordIntel, stored: KeywordIntelCache | None) -> Non
         row.raw_score = stored.raw_score
     if row.difficulty_score is None:
         row.difficulty_score = stored.difficulty_score
+        row.extra = stored.extra or row.extra
 
 
 class FreeIntelProvider(KeywordIntelProvider):
@@ -525,7 +590,7 @@ class FreeIntelProvider(KeywordIntelProvider):
     name = SOURCE_NAME
 
     def __init__(self) -> None:
-        self._hints_by_keyword_id: dict[int, int] = {}
+        self._shared_by_keyword_id: dict[int, int] = {}
 
     async def fetch(self, *, app_id: int, session: AsyncSession, **_: Any) -> list[KeywordIntel]:
         app = (await session.execute(select(App).where(App.id == app_id))).scalar_one_or_none()
@@ -557,7 +622,8 @@ class FreeIntelProvider(KeywordIntelProvider):
             result = await intel.score_terms(
                 # One text tracked in two locales of a storefront shares one cache row.
                 list(dict.fromkeys(k.text for k in group)), storefront,
-                asa_popularity=await asa_popularity_by_term(session, app_id, storefront),
+                cached=await cached_popularity(session, app_id, storefront),
+                exclude_app_id=app.asc_app_id,
                 brand=brand,
             )
             for score in result.scores:
@@ -569,6 +635,7 @@ class FreeIntelProvider(KeywordIntelProvider):
                     difficulty_score=score.difficulty,
                     raw_score=score.hints_popularity,
                     popularity_source=score.popularity_source,
+                    extra={"audience": score.audience, "underserved": score.underserved},
                 )
                 if score.hints_popularity is not None or score.difficulty is not None:
                     answered = True
@@ -577,23 +644,23 @@ class FreeIntelProvider(KeywordIntelProvider):
                     _keep_last_known(row, stored.get((score.term, storefront)))
                 if row.volume_score is not None or row.difficulty_score is not None:
                     rows.append(row)
-            hints = {s.term: s.hints_popularity for s in result.scores}
-            self._hints_by_keyword_id.update(
-                (k.id, hints[k.text]) for k in group if hints[k.text] is not None
+            shared = {s.term: s.shared_audience for s in result.scores}
+            self._shared_by_keyword_id.update(
+                (k.id, shared[k.text]) for k in group if shared[k.text] is not None
             )
         if self.failed_lookups and not answered:
             raise ITunesSearchError
         return rows
 
     async def after_upsert(self, session: AsyncSession) -> None:
-        """``Keyword`` rows are shared across apps, so they get the app-independent hints score."""
-        if not self._hints_by_keyword_id:
+        """``Keyword`` rows are shared across apps, so they get the score that excludes no app."""
+        if not self._shared_by_keyword_id:
             return
         now = datetime.now(timezone.utc)
         keywords = (await session.execute(
-            select(Keyword).where(Keyword.id.in_(self._hints_by_keyword_id))
+            select(Keyword).where(Keyword.id.in_(self._shared_by_keyword_id))
         )).scalars().all()
         for keyword in keywords:
-            keyword.popularity = self._hints_by_keyword_id[keyword.id]
+            keyword.popularity = self._shared_by_keyword_id[keyword.id]
             keyword.popularity_updated_at = now
         await session.flush()
