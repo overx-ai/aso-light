@@ -29,6 +29,7 @@ import CharLimitCounter from "@/components/metadata/CharLimitCounter";
 import {
   applyTranslation,
   buildListingChanges,
+  currentFields,
   EMPTY_LISTING,
   exceedsLimits,
   PLAY_TEXT_FIELDS,
@@ -36,6 +37,7 @@ import {
   type ListingMap,
 } from "@/components/play/listingDraft";
 import { apiErrorMessage } from "@/lib/api";
+import { dropSaved } from "@/lib/unsavedEdits";
 import {
   isConflict,
   usePlayApps,
@@ -258,8 +260,8 @@ function PlayListingEditor({ appId }: { appId: number }) {
 
   const defaultLanguage = data?.default_language ?? null;
   const current = selected ?? defaultLanguage ?? languages[0] ?? null;
-  const valuesOf = (language: string): PlayListingFields =>
-    edits[language] ?? loaded[language] ?? EMPTY_LISTING;
+  const valuesOf = (language: string) =>
+    currentFields(edits, loaded, language);
   const values = current ? valuesOf(current) : EMPTY_LISTING;
   const overLimit = changes.some((c) => exceedsLimits(c.after));
 
@@ -267,10 +269,7 @@ function PlayListingEditor({ appId }: { appId: number }) {
     if (!current) return;
     setEdits((prev) => ({
       ...prev,
-      [current]: {
-        ...(prev[current] ?? loaded[current] ?? EMPTY_LISTING),
-        [field]: value,
-      },
+      [current]: { ...currentFields(prev, loaded, current), [field]: value },
     }));
   };
 
@@ -324,7 +323,7 @@ function PlayListingEditor({ appId }: { appId: number }) {
       { changes, send_for_review: !hold },
       {
         onSuccess: () => {
-          setEdits({});
+          setEdits((latest) => dropSaved(latest, edits));
           setPublishOpen(false);
           setHold(false);
         },
@@ -334,7 +333,14 @@ function PlayListingEditor({ appId }: { appId: number }) {
 
   if (isLoading) return <Loader />;
   if (isError)
-    return <Text c="red">Could not load the Google Play listing.</Text>;
+    return (
+      <Stack align="flex-start">
+        <Text c="red">Could not load the Google Play listing.</Text>
+        <Button size="xs" loading={isFetching} onClick={() => refetch()}>
+          Try again
+        </Button>
+      </Stack>
+    );
 
   const appName = apps?.find((a) => a.id === appId)?.name;
   const isDirty = (language: string) =>

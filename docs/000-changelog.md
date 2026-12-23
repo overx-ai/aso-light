@@ -12,6 +12,11 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a refresh no longer removes unsaved edits (2026-12-23)
+- Product texts, availability, RevenueCat settings, bulk edit and the Google Play listing keep what you typed when their data is refreshed, a translation finishes late, or Apple refuses a save ([bug 081](bugs/081-other-editors-lose-unsaved-edits-on-refetch.md)).
+- A save sends the current server values for everything you did not touch, so it no longer undoes a change made elsewhere.
+- Unsaved product texts and switches no longer carry over to another app.
+
 ### Fixed — a cloned subscription no longer gets expired offers back (2026-12-23)
 - A clone or swap recreated introductory offers that had ended, as offers without an end. Ended offers are left out and end dates are kept ([bug 078](bugs/078-clone-revives-expired-intro-offers.md), [docs/006](006-product-swap-ios-integration.md)).
 - Offers for the monthly plan are no longer turned into standard ones. They are not copied; the step detail names their territories.

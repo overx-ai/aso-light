@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeRows } from "@/components/pricing/localizationRows";
+import { mergeRows, sendableEdits } from "@/components/pricing/localizationRows";
 
 const row = (locale: string, name: string) => ({
   id: locale,
@@ -34,5 +34,13 @@ describe("mergeRows", () => {
     expect(mergeRows([row("it", "Nuovo")], edits)).toEqual([
       { locale: "it", name: "Nuovo", description: "d", isNew: false },
     ]);
+  });
+});
+
+describe("sendableEdits", () => {
+  it("leaves out a row without a name or description", () => {
+    const de = { name: "Neu", description: "d" };
+    const edits = { de, it: { name: "Nuovo", description: " " }, ja: null };
+    expect(sendableEdits(edits)).toEqual({ de, ja: null });
   });
 });

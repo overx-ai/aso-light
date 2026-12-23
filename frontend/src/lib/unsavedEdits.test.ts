@@ -1,6 +1,12 @@
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 
-import { disabledCodes, dropSaved } from "@/lib/unsavedEdits";
+import {
+  disabledCodes,
+  dropSaved,
+  storeSaved,
+  unsavedSwitches,
+} from "@/lib/unsavedEdits";
 
 describe("dropSaved", () => {
   it("keeps what was changed or added after the save was sent", () => {
@@ -32,5 +38,44 @@ describe("disabledCodes", () => {
 
   it("lets an edit switch a territory back on", () => {
     expect([...disabledCodes(server(["US", "FR"]), { US: true })]).toEqual(["FR"]);
+  });
+});
+
+describe("unsavedSwitches", () => {
+  it("keeps refused and newer switches after a save", () => {
+    const saved = [
+      { territory_code: "US", available: false },
+      { territory_code: "DE", available: true },
+      { territory_code: "FR", available: false },
+    ];
+    // US was saved, DE was refused, FR was switched back on during the save.
+    expect(unsavedSwitches(saved, { US: false, DE: false, FR: true })).toEqual({
+      DE: false,
+      FR: true,
+    });
+  });
+});
+
+describe("storeSaved", () => {
+  it("is not replaced by a refetch that started before the save", async () => {
+    const queryClient = new QueryClient();
+    const queryKey = ["form"];
+    queryClient.setQueryData(queryKey, { name: "old" });
+    let answer = (_: { name: string }) => {};
+    const refetch = queryClient
+      .fetchQuery({
+        queryKey,
+        queryFn: () =>
+          new Promise<{ name: string }>((resolve) => {
+            answer = resolve;
+          }),
+      })
+      .catch(() => undefined);
+
+    await storeSaved(queryClient, queryKey, { name: "saved" });
+    answer({ name: "old" });
+    await refetch;
+
+    expect(queryClient.getQueryData(queryKey)).toEqual({ name: "saved" });
   });
 });

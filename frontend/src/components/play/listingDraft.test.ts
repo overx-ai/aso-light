@@ -5,6 +5,7 @@ import {
   buildListingChanges,
   EMPTY_LISTING,
 } from "./listingDraft";
+import { dropSaved } from "@/lib/unsavedEdits";
 
 const EN = { ...EMPTY_LISTING, title: "Notes" };
 
@@ -23,6 +24,18 @@ describe("buildListingChanges", () => {
       { language: "en-US", before: EN, after: { ...EN, title: "Notes Pro" } },
       { language: "fr-FR", before: null, after: EMPTY_LISTING },
     ]);
+  });
+
+  it("diffs text typed during a publish against the published listing", () => {
+    const published = { ...EN, title: "Notes Pro" };
+    const typed = { ...published, short_description: "Fast" };
+    const sent = { "en-US": published, "fr-FR": EN };
+
+    const left = dropSaved({ ...sent, "en-US": typed }, sent);
+
+    expect(
+      buildListingChanges({ "en-US": published, "fr-FR": EN }, left),
+    ).toEqual([{ language: "en-US", before: published, after: typed }]);
   });
 });
 
@@ -50,6 +63,12 @@ describe("applyTranslation", () => {
   it("does not replace newer text in the same field", () => {
     const edits = { "de-DE": { ...loaded["de-DE"], title: "Neuer" } };
     expect(applyTranslation(edits, loaded, translation)).toBe(edits);
+  });
+
+  it("does not bring back a new locale removed meanwhile", () => {
+    const edits = {};
+    const late = { ...translation, language: "fr-FR", replaces: "" };
+    expect(applyTranslation(edits, loaded, late)).toBe(edits);
   });
 
   it("starts from the loaded listing when the locale has no edits", () => {

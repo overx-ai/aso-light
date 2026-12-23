@@ -154,13 +154,16 @@ export function useUpdatePlayListing(appId: number) {
         )
       ).data,
     onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: playKeys.listing(appId) });
       notifications.show({
         title: data.sent_for_review
           ? "Sent to Google review"
           : "Saved, held for review",
         message: `Updated ${data.languages.join(", ")}.`,
         color: "green",
+      });
+      // Awaited, so the page drops the published edits once the new listing is loaded.
+      return queryClient.invalidateQueries({
+        queryKey: playKeys.listing(appId),
       });
     },
     onError: (error) => {

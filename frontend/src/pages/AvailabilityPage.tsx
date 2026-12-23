@@ -30,7 +30,7 @@ import {
   useApps,
   useUpdateAppAvailability,
 } from "@/lib/hooks";
-import { disabledCodes, dropSaved } from "@/lib/unsavedEdits";
+import { disabledCodes, unsavedSwitches } from "@/lib/unsavedEdits";
 import type { TerritoryAvailability } from "@/types";
 
 export default function AvailabilityPage() {
@@ -98,8 +98,7 @@ function AvailabilityForm({ appId }: { appId: string }) {
       },
       {
         onSuccess: (result) => {
-          if (result.failed_territories.length > 0) return;
-          setSwitched((current) => dropSaved(current, switched));
+          setSwitched((current) => unsavedSwitches(result.territories, current));
           setNewTerritories((current) =>
             current === newTerritories ? null : current,
           );
@@ -267,6 +266,7 @@ function AvailabilityForm({ appId }: { appId: string }) {
               <Switch
                 label="Auto-enable new territories Apple adds"
                 checked={availableInNew}
+                disabled={!data}
                 onChange={(e) => setNewTerritories(e.currentTarget.checked)}
               />
             </Group>

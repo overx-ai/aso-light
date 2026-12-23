@@ -1326,7 +1326,7 @@ export default function PricingPage() {
         </Tabs.Panel>
 
         <Tabs.Panel value="localizations" pt="md">
-          <LocalizationsTab appId={appId} />
+          <LocalizationsTab key={appId} appId={appId} />
         </Tabs.Panel>
       </Tabs>
     </Container>

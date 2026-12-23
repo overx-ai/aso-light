@@ -77,6 +77,14 @@ export function exceedsLimits(fields: PlayListingFields): boolean {
   return PLAY_TEXT_FIELDS.some((f) => fields[f.key].length > f.limit);
 }
 
+export function currentFields(
+  edits: ListingMap,
+  loaded: ListingMap,
+  language: string,
+): PlayListingFields {
+  return edits[language] ?? loaded[language] ?? EMPTY_LISTING;
+}
+
 export interface ListingTranslation {
   language: string;
   field: PlayTextField;
@@ -85,13 +93,13 @@ export interface ListingTranslation {
   text: string;
 }
 
-/** Drops the translation when its field was edited in the meantime. */
+/** Drops the translation when its field was edited or its new locale removed meanwhile. */
 export function applyTranslation(
   edits: ListingMap,
   loaded: ListingMap,
   { language, field, replaces, text }: ListingTranslation,
 ): ListingMap {
-  const fields = edits[language] ?? loaded[language] ?? EMPTY_LISTING;
-  if (fields[field] !== replaces) return edits;
+  const fields = edits[language] ?? loaded[language];
+  if (fields?.[field] !== replaces) return edits;
   return { ...edits, [language]: { ...fields, [field]: text } };
 }

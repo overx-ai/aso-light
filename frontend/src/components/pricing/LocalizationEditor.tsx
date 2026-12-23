@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useMemo } from "react";
 import {
   Paper,
   Stack,
@@ -23,9 +23,12 @@ import {
 } from "@tabler/icons-react";
 import { LOCALE_OPTIONS } from "@/components/metadata/localeLabel";
 import {
+  isComplete,
   mergeRows,
+  sendableEdits,
   type EditableRow,
   type LocalizationEdits,
+  type LocalizationText,
 } from "@/components/pricing/localizationRows";
 import { dropSaved } from "@/lib/unsavedEdits";
 import type { Localization, LocalizationCreate } from "@/types";
@@ -49,7 +52,7 @@ export default function LocalizationEditor({
     () => mergeRows(localizations, edits),
     [localizations, edits],
   );
-  const dirty = Object.keys(edits).length > 0;
+  const sendable = sendableEdits(edits);
 
   const usedLocales = new Set(rows.map((r) => r.locale));
   const availableLocales = LOCALE_OPTIONS.filter(
@@ -78,7 +81,7 @@ export default function LocalizationEditor({
 
   const handleFieldChange = (
     { locale, name, description }: EditableRow,
-    change: Partial<Pick<EditableRow, "name" | "description">>,
+    change: Partial<LocalizationText>,
   ) =>
     setEdits((prev) => ({
       ...prev,
@@ -86,21 +89,12 @@ export default function LocalizationEditor({
     }));
 
   const handleSave = () => {
-    const items = rows
-      .filter((r) => r.name.trim() && r.description.trim())
-      .map((r) => ({
-        locale: r.locale,
-        name: r.name.trim(),
-        description: r.description.trim(),
-      }));
-    // A row without a name or description is not sent, so its text stays unsaved.
-    const unsent = new Set(
-      rows.map((r) => r.locale).filter((l) => !items.some((i) => i.locale === l)),
-    );
-    const sent = Object.fromEntries(
-      Object.entries(edits).filter(([locale]) => !unsent.has(locale)),
-    );
-    onSave(items, () => setEdits((current) => dropSaved(current, sent)));
+    const items = rows.filter(isComplete).map((r) => ({
+      locale: r.locale,
+      name: r.name.trim(),
+      description: r.description.trim(),
+    }));
+    onSave(items, () => setEdits((current) => dropSaved(current, sendable)));
   };
 
   const [jsonOpened, { open: openJson, close: closeJson }] =
@@ -108,7 +102,7 @@ export default function LocalizationEditor({
   const [jsonValue, setJsonValue] = useState("");
   const [jsonError, setJsonError] = useState("");
 
-  const handleJsonImport = useCallback(() => {
+  const handleJsonImport = () => {
     try {
       const parsed = JSON.parse(jsonValue);
       const items: LocalizationCreate[] = [];
@@ -118,14 +112,14 @@ export default function LocalizationEditor({
       // Object: {"en-US":{"name":"...","description":"..."}}
       if (Array.isArray(parsed)) {
         for (const item of parsed) {
-          if (item.locale && item.name && item.description) {
+          if (item.locale && isComplete(item)) {
             items.push(item);
           }
         }
       } else if (typeof parsed === "object") {
         for (const [locale, val] of Object.entries(parsed)) {
-          const v = val as { name?: string; description?: string };
-          if (v.name && v.description) {
+          const v = val as LocalizationText;
+          if (isComplete(v)) {
             items.push({
               locale,
               name: v.name,
@@ -155,7 +149,7 @@ export default function LocalizationEditor({
     } catch {
       setJsonError("Invalid JSON.");
     }
-  }, [jsonValue, closeJson]);
+  };
 
   return (
     <>
@@ -222,6 +216,7 @@ export default function LocalizationEditor({
               data={availableLocales}
               onChange={handleAddLocale}
               value={null}
+              disabled={isLoading}
               searchable
               size="xs"
               w={200}
@@ -233,7 +228,7 @@ export default function LocalizationEditor({
               onClick={handleSave}
               loading={isSaving}
               disabled={
-                !dirty ||
+                Object.keys(sendable).length === 0 ||
                 rows.length === 0 ||
                 rows.some((r) => r.name.length > 30 || r.description.length > 55)
               }

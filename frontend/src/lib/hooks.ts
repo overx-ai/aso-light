@@ -12,6 +12,7 @@ import {
   priceApplyToast,
   rankingsRefreshToast,
 } from "@/lib/resultToasts";
+import { storeSaved } from "@/lib/unsavedEdits";
 import type {
   ASCCredential,
   App,
@@ -830,13 +831,11 @@ export function useSaveSubscriptionLocalizations() {
     },
     onSuccess: (result, variables) => {
       notifications.show(localizationSaveToast(result));
-      // Awaited, so the form drops its edits once the saved texts are loaded.
-      return queryClient.invalidateQueries({
-        queryKey: queryKeys.subscriptionLocalizations(
-          variables.appId,
-          variables.subId,
-        ),
-      });
+      return storeSaved(
+        queryClient,
+        queryKeys.subscriptionLocalizations(variables.appId, variables.subId),
+        result.localizations,
+      );
     },
     onError: () => {
       notifications.show({
@@ -882,9 +881,11 @@ export function useSaveIAPLocalizations() {
     },
     onSuccess: (result, variables) => {
       notifications.show(localizationSaveToast(result));
-      return queryClient.invalidateQueries({
-        queryKey: queryKeys.iapLocalizations(variables.appId, variables.iapId),
-      });
+      return storeSaved(
+        queryClient,
+        queryKeys.iapLocalizations(variables.appId, variables.iapId),
+        result.localizations,
+      );
     },
     onError: () => {
       notifications.show({
@@ -1610,11 +1611,12 @@ export function useUpdateAppAvailability() {
       return response.data;
     },
     onSuccess: (data, variables) => {
-      queryClient.setQueryData(
+      notifications.show(availabilityUpdateToast(data));
+      return storeSaved(
+        queryClient,
         queryKeys.appAvailability(variables.appId),
         data,
       );
-      notifications.show(availabilityUpdateToast(data));
     },
     onError: errorToast(
       "Update failed",
@@ -2416,18 +2418,23 @@ export function useSaveRevenueCatCredential() {
       );
       return response.data;
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: (data, variables) => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.app(variables.appId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.rcApps(variables.appId),
       });
       notifications.show({
         title: "RevenueCat connected",
         message: "Saved RevenueCat credentials.",
         color: "green",
       });
-      return queryClient.invalidateQueries({
-        queryKey: queryKeys.rcCredential(variables.appId),
-      });
+      return storeSaved(
+        queryClient,
+        queryKeys.rcCredential(variables.appId),
+        data,
+      );
     },
     onError: () => {
       notifications.show({
@@ -2446,9 +2453,7 @@ export function useDeleteRevenueCatCredential() {
       await api.delete(`/apps/${params.appId}/revenuecat/credential`);
     },
     onSuccess: (_data, variables) =>
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.rcCredential(variables.appId),
-      }),
+      storeSaved(queryClient, queryKeys.rcCredential(variables.appId), null),
   });
 }
 

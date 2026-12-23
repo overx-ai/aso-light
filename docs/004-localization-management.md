@@ -122,8 +122,9 @@ Reusable editor for both subscriptions and IAPs:
 - Table with locale badge, name input (max 30), description textarea (max 55)
 - Validation errors shown inline when limits exceeded
 - "Save All" disabled when validation fails
-- "Add locale" searchable dropdown (38 common App Store locales)
-- Remove button per row
+- "Add locale" searchable dropdown (Apple's 50 App Store locales)
+- Remove button per row; a saved text only disappears from the table, it is not deleted at Apple ([bug 106](bugs/106-removed-product-text-is-not-deleted.md))
+- Holds only unsaved edits, over the current server data; a refetch or a refused save keeps them
 - **JSON import**: paste array or object format to bulk-fill the table
 
 ### JSON Import Formats
