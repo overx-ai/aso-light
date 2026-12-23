@@ -385,6 +385,8 @@ async def paid_organic_join_tool(
 
     Tracked terms with no matching ASA keyword return zeros in the
     ``paid_*_30d`` columns. Useful for diagnosing paid+organic coverage gaps.
+    ``organic_rank`` is the rank in ``territory_code``, empty if unknown there; the paid
+    columns sum up all countries.
     """
     _validate_days(days)
     async with session_scope() as session:

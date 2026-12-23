@@ -7,6 +7,7 @@ a line comes from the same country. Reads the database only.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -290,6 +291,18 @@ def _terms(lines: list[_Line]) -> list[CountryTerm]:
 async def country_terms(session: AsyncSession, app_id: int) -> dict[str, list[CountryTerm]]:
     tracked = await _Tracked.load(session, app_id)
     return {country: _terms(lines) for country, lines in tracked.by_country().items()}
+
+
+async def terms_in_one_country(
+    session: AsyncSession, app_id: int, country_of: Callable[[str, str], str],
+) -> dict[str, list[CountryTerm]]:
+    """Every keyword in one country only: the one ``country_of`` picks for its text and main country."""
+    tracked = await _Tracked.load(session, app_id)
+    lines: dict[str, list[_Line]] = defaultdict(list)
+    for tracking in tracked.trackings:
+        country = country_of(tracking.keyword.text, tracked.main_country(tracking))
+        lines[country].append(tracked.line(tracking, country))
+    return {country: _terms(in_country) for country, in_country in lines.items()}
 
 
 async def country_visibility(session: AsyncSession, app_id: int) -> list[CountryVisibility]:

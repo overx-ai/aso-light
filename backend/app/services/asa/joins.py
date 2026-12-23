@@ -13,6 +13,9 @@ denormalized into `ASAMetricDaily.app_adam_id`.
 """
 from __future__ import annotations
 
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -20,10 +23,84 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.app import App
-from app.models.asa import ASAKeyword, ASAMetricDaily, ASASearchTerm
-from app.models.keyword import Keyword, KeywordRanking, KeywordTracking
+from app.models.asa import (
+    ASAAdGroup,
+    ASACampaign,
+    ASAKeyword,
+    ASAMetricDaily,
+    ASASearchTerm,
+)
+from app.models.keyword import Keyword, KeywordTracking
 from app.services.asa.analytics import owned_credential_ids, window_cutoff
-from app.services.keywords.tracker import latest_rankings
+from app.services.keywords.tracked import terms_in_one_country
+
+# For campaigns that run in several countries, none of them the keyword's own.
+FALLBACK_COUNTRY = "US"
+
+
+@dataclass(slots=True)
+class _Paid:
+    """Paid results of one keyword text over all its campaigns."""
+
+    impressions: int = 0
+    taps: int = 0
+    installs: int = 0
+    spend: Decimal = Decimal("0")
+    currency: str | None = None
+    countries: set[str] = field(default_factory=set)
+
+
+NOTHING_PAID = _Paid()
+
+
+async def _paid_by_text(
+    session: AsyncSession, *, app_adam_id: str, user_id: int, cutoff: date,
+) -> dict[str, _Paid]:
+    """Casefolded in Python, because SQLite's ``lower()`` knows only ASCII."""
+    rows = (await session.execute(
+        select(
+            ASAKeyword.text,
+            ASAAdGroup.campaign_id,
+            func.sum(ASAMetricDaily.impressions).label("impressions"),
+            func.sum(ASAMetricDaily.taps).label("taps"),
+            func.sum(ASAMetricDaily.installs).label("installs"),
+            func.sum(ASAMetricDaily.spend_amount).label("spend"),
+            func.max(ASAMetricDaily.spend_currency).label("currency"),
+        )
+        .select_from(ASAKeyword)
+        .join(
+            ASAMetricDaily,
+            (ASAMetricDaily.dim_kind == "KEYWORD")
+            & (ASAMetricDaily.dim_id == ASAKeyword.id)
+            & (ASAMetricDaily.date >= cutoff)
+            & (ASAMetricDaily.app_adam_id == app_adam_id)
+            & (ASAMetricDaily.credential_id.in_(owned_credential_ids(user_id))),
+        )
+        .join(ASAAdGroup, ASAAdGroup.id == ASAKeyword.ad_group_id)
+        .where(ASAKeyword.archived_at.is_(None))
+        .group_by(ASAKeyword.text, ASAAdGroup.campaign_id)
+    )).all()
+    storefronts = dict((await session.execute(
+        select(ASACampaign.id, ASACampaign.storefronts)
+        .where(ASACampaign.id.in_({row.campaign_id for row in rows}))
+    )).tuples().all())
+    paid: dict[str, _Paid] = defaultdict(_Paid)
+    for row in rows:
+        total = paid[row.text.casefold()]
+        total.impressions += row.impressions
+        total.taps += row.taps
+        total.installs += row.installs
+        total.spend += Decimal(str(row.spend))
+        total.currency = max(total.currency or "", row.currency)
+        total.countries.update(storefronts[row.campaign_id] or ())
+    return paid
+
+
+def _shown_country(main_country: str, paid: _Paid) -> str:
+    """The keyword's own country if nothing is paid elsewhere, else one where the campaigns run."""
+    if not paid.countries or main_country in paid.countries:
+        return main_country
+    return FALLBACK_COUNTRY if FALLBACK_COUNTRY in paid.countries else min(paid.countries)
 
 
 async def paid_organic_join(
@@ -35,77 +112,39 @@ async def paid_organic_join(
     case-insensitive on text. Tracked terms with no matching ASA keyword
     return zeros in the paid_*_30d columns and currency=None.
 
+    One row per term and country. The rank is the one of `territory_code`, a
+    country of the campaigns (see `_shown_country`), and None if it was never
+    checked there. The paid columns are the sum over all countries.
+
     Metrics are scoped to credentials owned by `user_id` (cross-tenant
     isolation). The window is inclusive of today (`days=30` ⇒ 30 calendar
     days). Multi-currency note: a tracked keyword whose ASA spend spans
     multiple currencies is summed across currencies and reported under a
-    single representative currency (``max(spend_currency)``); the row shape is
-    one-per-tracked-keyword, so per-currency splitting is not applied here.
+    single representative currency (the last by alphabet); per-currency
+    splitting is not applied here.
     """
     app = (await session.execute(select(App).where(App.id == app_id))).scalar_one()
-    cutoff = window_cutoff(days)
-
-    metrics_subq = (
-        select(
-            func.lower(ASAKeyword.text).label("text_lower"),
-            func.coalesce(func.sum(ASAMetricDaily.impressions), 0).label("imp"),
-            func.coalesce(func.sum(ASAMetricDaily.taps), 0).label("taps"),
-            func.coalesce(func.sum(ASAMetricDaily.installs), 0).label("ins"),
-            func.coalesce(func.sum(ASAMetricDaily.spend_amount), 0).label("spend"),
-            func.max(ASAMetricDaily.spend_currency).label("currency"),
-        )
-        .join(
-            ASAMetricDaily,
-            (ASAMetricDaily.dim_kind == "KEYWORD")
-            & (ASAMetricDaily.dim_id == ASAKeyword.id)
-            & (ASAMetricDaily.date >= cutoff)
-            & (ASAMetricDaily.app_adam_id == app.asc_app_id)
-            & (ASAMetricDaily.credential_id.in_(owned_credential_ids(user_id))),
-            isouter=True,
-        )
-        .where(ASAKeyword.archived_at.is_(None))
-        .group_by(func.lower(ASAKeyword.text))
-        .subquery()
+    paid = await _paid_by_text(
+        session, app_adam_id=app.asc_app_id, user_id=user_id, cutoff=window_cutoff(days),
     )
 
-    latest_rank = latest_rankings(app_id, KeywordRanking.tracking_id)
+    def country_of(text: str, main_country: str) -> str:
+        return _shown_country(main_country, paid.get(text.casefold(), NOTHING_PAID))
 
-    stmt = (
-        select(
-            Keyword.text.label("term"),
-            latest_rank.c.rank.label("rank"),
-            metrics_subq.c.imp,
-            metrics_subq.c.taps,
-            metrics_subq.c.ins,
-            metrics_subq.c.spend,
-            metrics_subq.c.currency,
-        )
-        .select_from(KeywordTracking)
-        .join(Keyword, Keyword.id == KeywordTracking.keyword_id)
-        .join(
-            latest_rank,
-            latest_rank.c.tracking_id == KeywordTracking.id,
-            isouter=True,
-        )
-        .join(
-            metrics_subq,
-            func.lower(Keyword.text) == metrics_subq.c.text_lower,
-            isouter=True,
-        )
-        .where(KeywordTracking.app_id == app_id)
-    )
-    rows = (await session.execute(stmt)).all()
     return [
         {
-            "term": r.term,
-            "organic_rank": r.rank,
-            "paid_impressions_30d": int(r.imp or 0),
-            "paid_taps_30d": int(r.taps or 0),
-            "paid_installs_30d": int(r.ins or 0),
-            "paid_spend_30d": Decimal(str(r.spend or 0)),
-            "paid_spend_currency": r.currency,
+            "term": term.text,
+            "territory_code": country,
+            "organic_rank": term.rank,
+            "paid_impressions_30d": match.impressions,
+            "paid_taps_30d": match.taps,
+            "paid_installs_30d": match.installs,
+            "paid_spend_30d": match.spend,
+            "paid_spend_currency": match.currency,
         }
-        for r in rows
+        for country, terms in (await terms_in_one_country(session, app_id, country_of)).items()
+        for term in terms
+        for match in (paid.get(term.text.casefold(), NOTHING_PAID),)
     ]
 
 

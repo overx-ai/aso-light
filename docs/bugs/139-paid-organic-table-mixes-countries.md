@@ -1,7 +1,7 @@
 ---
 id: 139
 title: "The paid and organic table shows the rank of any country"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
@@ -13,7 +13,7 @@ release:
 
 # BUG 139 - The paid and organic table shows the rank of any country
 
-> **TL;DR** — The table that compares Apple Search Ads with organic ranks takes the newest rank from any country. A keyword that is advertised in the US can show its rank from Austria. Nothing breaks today, because no Ads account is linked.
+> **TL;DR** — The table that compares Apple Search Ads with organic ranks took the newest rank from any country. The same fault as [bug 091](091-paid-organic-join-mixes-countries.md), fixed there. Nothing to do.
 
 ## Symptom
 
@@ -25,8 +25,8 @@ Check "calm" in the US (rank 5), then in Germany (rank 90). `GET /apps/7/asa/key
 
 ## Fix
 
-Take the ranks of the countries that the campaigns with this keyword target, and name the country. If that is too much for one row per term, use the home store of the keyword's language, as `services/keywords/tracked.py` does. `latest_rankings` then needs no grouping argument.
+See [bug 091](091-paid-organic-join-mixes-countries.md): the rank is the one of the campaign's country, or of the keyword's own country, and the row names it.
 
 ## Regression test
 
-Ranks in two countries: the row shows the one of the campaign's country, whichever was checked last.
+`backend/tests/test_asa_paid_organic_country.py`.

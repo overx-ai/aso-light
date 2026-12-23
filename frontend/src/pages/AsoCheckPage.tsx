@@ -130,13 +130,17 @@ function PaidCoverageSection({ appId }: { appId: number }) {
           </Text>
           <Group gap="xs" wrap="wrap">
             {withoutPaid.slice(0, 30).map((r) => (
-              <Badge key={r.term} variant="outline" color="yellow" size="sm">
+              <Badge
+                key={`${r.term}-${r.territory_code}`}
+                variant="outline"
+                color="yellow"
+                size="sm"
+              >
                 {r.term}
-                {r.organic_rank !== null && (
-                  <Text component="span" ml={4} size="xs" c="dimmed">
-                    #{r.organic_rank}
-                  </Text>
-                )}
+                <Text component="span" ml={4} size="xs" c="dimmed">
+                  {r.organic_rank !== null && `#${r.organic_rank} `}
+                  {r.territory_code}
+                </Text>
               </Badge>
             ))}
             {withoutPaid.length > 30 && (

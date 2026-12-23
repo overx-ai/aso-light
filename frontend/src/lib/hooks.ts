@@ -3437,6 +3437,7 @@ export type ASANegativeKeywordOut = {
 
 export type PaidOrganicJoinRow = {
   term: string;
+  territory_code: string;
   organic_rank: number | null;
   paid_impressions_30d: number;
   paid_taps_30d: number;

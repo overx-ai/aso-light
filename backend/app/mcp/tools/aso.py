@@ -33,8 +33,9 @@ async def aso_check_tool(app_id: int) -> AsoCheckOut:
             session=session, app_id=app_id, user_id=get_user_id(), days=30,
         )
         if paid:
+            # A term has one row per country.
             out.paid_coverage = PaidCoverage(
-                tracked_with_paid=[p["term"] for p in paid if p["paid_impressions_30d"] > 0],
-                tracked_without_paid=[p["term"] for p in paid if p["paid_impressions_30d"] == 0],
+                tracked_with_paid=list(dict.fromkeys(p["term"] for p in paid if p["paid_impressions_30d"] > 0)),
+                tracked_without_paid=list(dict.fromkeys(p["term"] for p in paid if p["paid_impressions_30d"] == 0)),
             )
         return out

@@ -108,7 +108,7 @@ ASAMetricDaily   (polymorphic fact table)
 
 **File**: `backend/app/services/asa/joins.py`
 
-`paid_organic_join(session, app_id, days)` — for every search term that has ASA impressions in the window, looks up the organic rank from `keyword_rankings` (latest snapshot). Returns `PaidOrganicJoinRow(text, taps, installs, spend, organic_rank)`.
+`paid_organic_join(session, app_id, user_id, days)` — one `PaidOrganicJoinRow` per tracked term and country, with the ad results of the same text over the window (zeros if there are none). `organic_rank` is the newest rank in `territory_code`: the keyword's own country, or one where the campaigns run if they leave that out ([bug 091](bugs/091-paid-organic-join-mixes-countries.md)). The paid columns sum up all countries.
 
 `suggest_organic_keywords_to_track` — filters join rows where `taps >= min_taps` and keyword is not already tracked organically.
 

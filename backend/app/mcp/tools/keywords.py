@@ -186,9 +186,9 @@ async def list_tracked_keywords(
             paid = await paid_organic_join(
                 session=session, app_id=app_id, user_id=get_user_id(), days=30,
             )
-            paid_by_term = {p["term"].lower(): p for p in paid}
+            paid_by_term = {p["term"].casefold(): p for p in paid}
             for row in rows:
-                match = paid_by_term.get((row.keyword.text or "").lower())
+                match = paid_by_term.get((row.keyword.text or "").casefold())
                 if match is None or match["paid_impressions_30d"] == 0:
                     continue
                 row.paid_metrics_30d = KeywordPaidMetrics30d(

@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — organic ranks beside Search Ads results name their country (2026-12-23)
+- The rank is the one of the campaign's country instead of the newest from any country ([bug 091](bugs/091-paid-organic-join-mixes-countries.md), [bug 139](bugs/139-paid-organic-table-mixes-countries.md)).
+
 ### Fixed — a swap retry says when RevenueCat is no longer connected (2026-12-23)
 - The retry stays unfinished instead of reporting success, and a stored RevenueCat key that cannot be read has its own message ([bug 089](bugs/089-swap-retry-hides-a-missing-revenuecat-key.md)).
 

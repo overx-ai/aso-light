@@ -187,12 +187,14 @@ class ASASearchTermReportOut(BaseModel):
 class PaidOrganicJoinRow(BaseModel):
     """One row joining a tracked organic keyword with its 30-day paid metrics.
 
-    `term` and `organic_rank` come from `keyword_tracking`. `paid_*_30d`
+    `organic_rank` is the rank in `territory_code`: the keyword's own country, or
+    one where the campaigns run if they leave that out. `paid_*_30d`
     are summed from `asa_metric_daily` over the window. Paid columns are
     zero when the term has no matching ASA keyword (or zero traffic).
     """
 
     term: str
+    territory_code: str
     organic_rank: int | None = None
     paid_impressions_30d: int = 0
     paid_taps_30d: int = 0

@@ -1,23 +1,23 @@
 ---
 id: 091
 title: "The paid and organic table mixes ranks from different countries"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
 source: bug 068 review
 repo: aso-light
-files: backend/app/services/asa/joins.py, backend/tests/test_asa_paid_organic_country.py
+files: backend/app/services/asa/joins.py, backend/app/services/keywords/tracked.py, backend/app/schemas/asa.py, backend/app/mcp/tools/asa.py, backend/app/mcp/tools/aso.py, backend/app/mcp/tools/keywords.py, frontend/src/lib/hooks.ts, frontend/src/pages/AsoCheckPage.tsx, backend/tests/test_asa_paid_organic_country.py
 release:
 ---
 
 # BUG 091 - The paid and organic table mixes ranks from different countries
 
-> **TL;DR** — The table that puts Search Ads results beside your organic rank takes the latest rank of a keyword from any country. After a refresh over several countries it can show duplicate rows, or a German rank for a US campaign.
+> **TL;DR** — The table that puts Search Ads results beside your organic rank showed the newest rank from any country, for example a German one for a US campaign. It now shows the rank of the campaign's country and names that country. Nothing to do.
 
 ## Symptom
 
-From reading the code, not reproduced. Refresh one keyword in US and DE in the same run, then open the table. Expected: one row with the US rank. Actual: two rows, because both ranks have the same time. If the US search failed, only the DE rank is shown.
+Reproduced in tests; the duplicate rows were already gone since [spec 034](../specs/034-country-rank-tracking-with-rivals.md). Refresh one keyword in US and DE in the same run, then open the table. Expected: one row with the US rank. Actual: two rows, because both ranks have the same time. If the US search failed, only the DE rank is shown.
 
 ## Root cause
 
@@ -25,8 +25,11 @@ From reading the code, not reproduced. Refresh one keyword in US and DE in the s
 
 ## Fix
 
-Group and join by territory too, and pick the country of the campaign, or US when a campaign covers several. Name the country in the output. Reuse the rule from spec 033 if it has landed.
+- Each row has a country (`territory_code`) and the rank measured there. It is the keyword's own country, as on the Keywords page. If the campaigns of the keyword run only elsewhere, it is the US if they run there, else the first by code. A rank never checked in that country is empty.
+- A term tracked in several languages gives one row per country instead of repeated rows with the same spend. The paid columns stay the sum over all countries.
+- Paid and tracked terms match regardless of upper case in every script. SQLite's `lower()` knows only ASCII, so "Таймер" and "таймер" did not match.
+- The coverage list on the audit page names the country of each term. `aso_aso_check` lists a term once.
 
 ## Regression test
 
-`backend/tests/test_asa_paid_organic_country.py`: two countries in one refresh give one row with the right rank; a missing US rank is null, not another country's.
+`backend/tests/test_asa_paid_organic_country.py`: campaigns in one and several countries, a rank missing there, a term in two languages, no campaign, upper case in Russian.
