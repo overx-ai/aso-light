@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -66,6 +67,8 @@ def test_get_all_pages_handles_pagination():
 
     def handler(req: httpx.Request) -> httpx.Response:
         page = pages[state["i"]]
+        # The selector itself, not wrapped: Apple's documentation of every find request.
+        assert json.loads(req.content)["pagination"] == {"offset": 1000 * state["i"], "limit": 1000}
         state["i"] += 1
         return httpx.Response(200, json=page)
 

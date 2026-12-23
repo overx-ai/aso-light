@@ -34,6 +34,10 @@ class ASAAPIError(Exception):
         return f"ASA API: {self.message} ({body_preview})"
 
 
+class ProductPageNotFoundError(Exception):
+    """The campaign's app has no Custom Product Page with this id."""
+
+
 ASA_KEY_REJECTED_DETAIL = "Apple Ads rejected the key. Add a new one in Settings."
 ASA_UNREACHABLE_DETAIL = "Apple Ads did not answer. Try again in a few minutes."
 _KEY_REJECTED_STATUSES = (401, 403)

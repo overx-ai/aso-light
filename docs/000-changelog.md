@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — assigning a custom product page in Apple Ads (2026-12-23)
+- `asa_assign_cpp` sent the page's id instead of a creative's, so Apple could not accept it. It now creates the creative first and refuses a page of another app. List requests to Apple Ads send their paging as Apple documents it ([bug 061](bugs/061-asa-assign-cpp-does-not-check-the-page.md)).
+
 ### Fixed — a clone that breaks off is marked as failed (2026-12-23)
 - It stayed "running" for good, without a reason. It is now `failed`, says why, and the clone window offers a retry. A second clone onto the same product id is refused while one is running ([bug 058](bugs/058-clone-operation-stays-running-after-a-failure.md)).
 

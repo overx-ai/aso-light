@@ -51,7 +51,11 @@ from app.services.asa import campaigns as asa_campaigns
 from app.services.asa import cpp_ads as asa_cpp_ads
 from app.services.asa.analytics import performance_rows, search_term_report_rows
 from app.services.asa.client import ASAClient
-from app.services.asa.errors import ASAAPIError
+from app.services.asa.errors import (
+    ASAAPIError,
+    ProductPageNotFoundError,
+    asa_error_detail,
+)
 from app.services.asa.joins import (
     paid_organic_join,
     suggest_negative_candidates,
@@ -563,11 +567,10 @@ async def remove_negative_keyword(negative_keyword_id: int) -> dict:
 
 @mcp.tool(name="asa_list_cpp_ads")
 async def list_cpp_ads(ad_group_id: int) -> list[dict[str, Any]]:
-    """List the Ads in an ad group (each carries its Custom Product Page link).
+    """List the Ads in an ad group, for example to find the id to unassign.
 
-    Inspect the returned Ads' creative reference to see which Custom Product
-    Page (if any) the ad group currently serves. Returns the raw ASA ``Ad``
-    resources — there is no local Ad model.
+    An Ad names its creative (``creativeId``), not the Custom Product Page.
+    Returns the raw ASA ``Ad`` resources — there is no local Ad model.
     """
     async with session_scope() as session:
         ag, camp, org, cred = await _ad_group_owned_by_user(
@@ -593,13 +596,14 @@ async def assign_cpp(
 ) -> dict[str, Any]:
     """Attach a Custom Product Page to an ad group by creating an Ad.
 
-    Creates an ASA Ad in the ad group whose creative references the ASC
-    ``appCustomProductPage`` id, so the ad group serves that tailored page.
+    The ad group then serves that tailored page. The page must belong to the
+    campaign's app; its creative in Apple Ads is created if there is none yet.
+    Apple allows one Custom Product Page per ad group.
 
     Args:
         ad_group_id: The local ASA ad group id.
         cpp_id: The ASC ``appCustomProductPage`` id to serve.
-        name: A human-readable name for the new Ad.
+        name: A human-readable name for the new Ad, at most 255 characters.
 
     Returns the created ASA ``Ad`` resource.
     """
@@ -607,10 +611,16 @@ async def assign_cpp(
         raise ToolError("cpp_id must be non-empty")
     if not name.strip():
         raise ToolError("name must be non-empty")
+    if len(name) > asa_cpp_ads.AD_NAME_MAX_LENGTH:
+        raise ToolError(
+            f"name must be at most {asa_cpp_ads.AD_NAME_MAX_LENGTH} characters",
+        )
     async with session_scope() as session:
         ag, camp, org, cred = await _ad_group_owned_by_user(
             ad_group_id, session,
         )
+        if not camp.app_adam_id:
+            raise ToolError("The app of this campaign is unknown. Run asa_sync first.")
         client = await ASAClient.from_credential(cred)
         try:
             return await asa_cpp_ads.assign_cpp(
@@ -618,11 +628,18 @@ async def assign_cpp(
                 org_id=org.asa_org_id,
                 campaign_id=camp.asa_campaign_id,
                 adgroup_id=ag.asa_ad_group_id,
+                adam_id=camp.app_adam_id,
                 cpp_id=cpp_id,
                 name=name,
             )
+        except ProductPageNotFoundError as exc:
+            raise ToolError(
+                f"{cpp_id!r} is not a custom product page of this campaign's app",
+            ) from exc
         except ASAAPIError as exc:
-            raise ToolError(f"ASA rejected the CPP assign: {exc.message}") from exc
+            raise ToolError(
+                f"Apple Ads did not confirm the assignment. {asa_error_detail(exc)}",
+            ) from exc
         finally:
             await client.aclose()
 

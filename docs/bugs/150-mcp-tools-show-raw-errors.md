@@ -21,7 +21,7 @@ From reading, not reproduced. Let a tool raise an error nobody handles, such as 
 
 ## Root cause
 
-FastMCP masks nothing by default, and `AscErrorMiddleware` passes on what it does not know.
+FastMCP masks nothing by default, and `AscErrorMiddleware` passes on what it does not know. That includes `ASAAPIError`, whose text holds up to 500 characters of Apple's answer.
 
 ## Fix
 

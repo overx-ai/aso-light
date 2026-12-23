@@ -182,17 +182,22 @@ class ASAClient:
         *,
         org_id: int | None = None,
         page_size: int = 1000,
+        conditions: list[dict[str, Any]] | None = None,
     ) -> list[dict]:
-        """Walk a paginated `find`-style endpoint until exhausted."""
+        """Walk a paginated `find`-style endpoint until exhausted.
+
+        The body is the selector itself; only report requests wrap it in ``selector``.
+        """
         out: list[dict] = []
         offset = 0
+        selector = {"conditions": conditions} if conditions else {}
         while True:
             payload = await self.request(
                 method, path,
                 org_id=org_id,
-                json={"selector": {"pagination": {
-                    "offset": offset, "limit": page_size,
-                }}},
+                json=selector | {
+                    "pagination": {"offset": offset, "limit": page_size},
+                },
             )
             data = payload.get("data") or []
             out.extend(data)

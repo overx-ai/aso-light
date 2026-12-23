@@ -135,3 +135,4 @@ updated: 2026-12-23
 | B-077 | Analytics sync, two rare cases: a second sync of the same app at the same time can write older numbers last (no lock per app), and a corrupt gzip file without a checksum ends the sync with a server error | Backend | low | bug 141 review 2026-12-23 |
 | B-078 | Give FastAPI a lower bound in `pyproject.toml` (tested with 0.135.1): `DbSession` needs `Depends(scope=...)`. Run `uv lock` with it | Backend | low | bug 047 review 2026-12-23 |
 | B-079 | Price table, small things: a typed price can keep showing when the nearest price is the one already pending; an import blames missing price tiers for any failed lookup, also a network error | Frontend | low | bug 050 review 2026-12-23 |
+| B-080 | `ASAClient.request` sends a POST again after a timeout, so an ad, a creative or negative keywords can be sent twice; the App Store Connect client does not (services/asa/client.py) | Backend | low | bug 061 review 2026-12-23 |

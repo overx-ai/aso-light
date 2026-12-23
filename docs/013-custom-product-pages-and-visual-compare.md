@@ -106,7 +106,7 @@ and `placements`.
   `previewFrameImage` replaces `previewImage`.
 
 ## ASA → CPP assignment (Apple Search Ads Campaign Management API)
-- A Custom Product Page ad is an **Ad** inside an ad group that references the CPP id. Endpoint family: `POST /campaigns/{campaignId}/adgroups/{adGroupId}/ads` with the creative referencing `productPageId` (the CPP id) — confirm exact body against the ASA `Ad` schema during impl (`backend/app/services/asa/` already has the authed ASA client + ad-group tools to mirror). List/patch/delete ads on the ad group to manage the link.
+- A Custom Product Page ad is an **Ad** inside an ad group that points to a **creative**, and the creative points to the page. `asa_assign_cpp` checks the page against `GET /apps/{adamId}/product-pages`, finds or creates the creative (`POST /creatives` with `adamId`, `productPageId`, `name`, `type: CUSTOM_PRODUCT_PAGE`) and then creates the ad (`POST /campaigns/{campaignId}/adgroups/{adGroupId}/ads` with `creativeId`, `name`, `status`). Apple allows one creative per page and organization, and one custom page per ad group.
 
 ---
 
@@ -134,13 +134,13 @@ and `placements`.
 - Hooks in `frontend/src/lib/hooks.ts` (TanStack Query) for the new REST endpoints. Mantine components, matching existing pages.
 
 ## Phase E — ASA wiring
-- `backend/app/services/asa/` + `asa.py` tools: `asa.list_cpp_ads(campaign_id, adgroup_id)`, `asa.assign_cpp(campaign_id, adgroup_id, cpp_id)` (create/patch the Ad referencing the CPP), `asa.unassign_cpp(...)`. Surface in the ASA/paid-search frontend page.
+- `backend/app/services/asa/` + `asa.py` tools: `asa_list_cpp_ads(ad_group_id)`, `asa_assign_cpp(ad_group_id, cpp_id, name)` (creates the Ad, through the creative of the page), `asa_unassign_cpp(ad_group_id, ad_id)`. Surface in the ASA/paid-search frontend page.
 
 ## Phase F — tests + docs
 - `backend/tests/test_cpp.py` (service + tool ownership), `test_visual_compare.py` (compositor with sample images). Update `docs/INDEX.md`. Frontend vitest for the Compare page.
 
 ## Notes / risks
 - ASC marketing-screenshot fetch is new to this codebase — reuse the authed `ASCClient` + `_get_all_pages`; the image asset URL is built from `imageAsset.templateUrl` (`{w}`/`{h}`/`{f}` substitution) — download via plain httpx (no auth needed for the CDN URL).
-- Confirm the exact ASA Ad/CPP body against the live ASA `Ad` schema before Phase E.
+- The ASA requests follow Apple's v5 documentation (checked 2026-12-23) and were never tried against a live account.
 - CPP create auto-creates a draft version; localizations are added under that version.
 - Writes go only to an editable version (`PREPARE_FOR_SUBMISSION` or rejected); a page in review is refused. A whole variant export syncs with `cpp_screenshots_sync`: see [007](007-mcp-integration.md) and [spec 015](specs/015-cpp-screenshots-sync.md).
