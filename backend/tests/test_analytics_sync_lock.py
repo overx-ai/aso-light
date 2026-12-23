@@ -37,6 +37,7 @@ def apple(monkeypatch):
     class Apple:
         instances: dict[str, list[bytes]] = {}
         damaged: set[str] = set()
+        without_url: set[str] = set()
         on_download: Callable[[str], Awaitable[None]] | None = None
 
     async def find_report(client, *, request_id, category, names):
@@ -51,7 +52,7 @@ def apple(monkeypatch):
     async def list_segments(client, *, instance_id):
         return [
             {"attributes": {
-                "url": (url := f"{instance_id}/{i}"),
+                "url": None if (url := f"{instance_id}/{i}") in Apple.without_url else url,
                 "checksum": "0" * 32 if url in Apple.damaged else hashlib.md5(raw).hexdigest(),
             }}
             for i, raw in enumerate(Apple.instances[instance_id])
@@ -171,3 +172,19 @@ def test_a_damaged_segment_leaves_the_stored_numbers_of_its_instance(apple):
         return await _impressions(app)
 
     assert run_async(go()) == {"USA": 12, "DEU": 3}
+
+
+@pytest.mark.parametrize("fault", ["damaged", "without_url"])
+def test_an_older_instance_does_not_replace_a_day_of_an_unreadable_newer_one(apple, fault):
+    async def go():
+        app = await _enrolled_app()
+        apple.instances = {
+            SECOND: [_segment([_row(DAY, 9, 9)]), _segment([_row(DAY, 1, 1)])],
+            FIRST: [_segment([_row(DAY, 5, 5)])],
+        }
+        await _sync(app)
+        setattr(apple, fault, {f"{SECOND}/1"})
+        await _sync(app)
+        return await _impressions(app)
+
+    assert run_async(go()) == {"USA": 10}

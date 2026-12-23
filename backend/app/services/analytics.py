@@ -466,14 +466,20 @@ async def _ingest_instances(
     An instance repeats earlier days, and the newest one replaces the whole day:
     https://developer.apple.com/documentation/analytics-reports/data-completeness-corrections
     Going newest first, a sync that stops halfway never stores older numbers over newer ones.
+    An unreadable instance may have been read by an earlier sync, so the instances older than it
+    only fill days without any rows.
     """
+    stored = (AppAnalyticsDaily.app_id == app.id, AppAnalyticsDaily.report_kind == report_kind)
     stored_days: set[date] = set()
     for _, entry, instance_id in sorted(instances, key=lambda i: i[0], reverse=True):
         parsed = await _read_instance(client, instance_id, report_kind)
         if parsed is None:
             logger.warning(
-                "analytics segment checksum mismatch, skipping %s instance %s of app %s",
+                "analytics segment damaged or without url, skipping %s instance %s of app %s",
                 report_kind, instance_id, app.id,
+            )
+            stored_days.update(
+                await session.scalars(select(AppAnalyticsDaily.date).where(*stored).distinct())
             )
             continue
         parsed = [row for row in parsed if row["date"] not in stored_days]
@@ -481,11 +487,7 @@ async def _ingest_instances(
         if not days:
             continue
         await session.execute(
-            delete(AppAnalyticsDaily).where(
-                AppAnalyticsDaily.app_id == app.id,
-                AppAnalyticsDaily.report_kind == report_kind,
-                AppAnalyticsDaily.date.in_(days),
-            )
+            delete(AppAnalyticsDaily).where(*stored, AppAnalyticsDaily.date.in_(days))
         )
         entry["rows"] += await upsert_rows(session, to_fact_rows(
             parsed, app_id=app.id, credential_id=app.credential_id, report_kind=report_kind,
@@ -499,7 +501,7 @@ async def _ingest_instances(
 async def _read_instance(
     client: ASCClient, instance_id: str, report_kind: str,
 ) -> list[dict[str, Any]] | None:
-    """All segments of one instance added up; None if one is damaged.
+    """All segments of one instance added up; None if one is damaged or has no url.
 
     The rows replace the stored ones, so a partial sum would lower good numbers.
     """
@@ -508,7 +510,7 @@ async def _read_instance(
         attrs = segment.get("attributes") or {}
         url = attrs.get("url")
         if not url:
-            continue
+            return None
         raw = await asc_analytics.download_segment(client, url=url)
         expected = attrs.get("checksum")
         if expected and not _checksum_ok(raw, expected):

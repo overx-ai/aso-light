@@ -28,10 +28,10 @@ Both reproduced with made-up files in Apple's format, not with a real account.
 
 ## Fix
 
-`_read_instance` adds up all files of an instance and skips an instance with a damaged file. `_ingest_instances` goes through the instances of the snapshot and the ongoing report together, newest first, and replaces each day once.
+`_read_instance` adds up all files of an instance and skips an instance with a damaged or missing file; the instances older than it then only fill days without any rows. `_ingest_instances` goes through the instances of the snapshot and the ongoing report together, newest first, and replaces each day once.
 
 Days older than the synced window keep their numbers. A sync with `days=365` corrects as much as Apple still offers.
 
 ## Regression test
 
-`backend/tests/test_analytics_sync_lock.py`: split rows, listing order, an older snapshot, a day stored before, a damaged file.
+`backend/tests/test_analytics_sync_lock.py`: split rows, listing order, an older snapshot, a day stored before, a damaged file, an older instance behind an unreadable one.
