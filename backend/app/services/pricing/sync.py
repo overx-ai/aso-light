@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.data.territories import ALPHA2_TO_ALPHA3
 from app.models.iap import IAPPrice, InAppPurchase
-from app.models.subscription import Subscription
+from app.models.subscription import Subscription, SubscriptionPrice
 from app.models.territory import Territory
 from app.services.asc.client import ASCClient
 from app.services.asc.errors import (
@@ -80,6 +80,7 @@ TERRITORY_CODE_UNKNOWN_DETAIL = (
     "Unknown territory codes: {territories}. Use two-letter codes such as US."
 )
 MAX_TERRITORIES_NAMED = 5
+_PRODUCT_COLUMN = {IAPPrice: "iap_id", SubscriptionPrice: "subscription_id"}
 
 
 async def get_territory_map(session: AsyncSession) -> dict[str, Territory]:
@@ -116,7 +117,29 @@ async def sync_iap_prices(
             "IAP %s has Apple prices for unknown territories: %s",
             iap.id, ", ".join(unknown),
         )
-    return await _mirror_iap_prices(session, iap.id, prices)
+    return await _mirror_rows(session, IAPPrice, iap.id, prices)
+
+
+async def sync_subscription_prices(
+    session: AsyncSession, client: ASCClient, subscription: Subscription,
+) -> list[SubscriptionPrice]:
+    """Make the subscription's rows equal to the upfront prices in effect at Apple; return them."""
+    listed = await ASCPricingService(client).get_subscription_prices(
+        subscription.asc_subscription_id,
+    )
+    territory_map = await get_territory_map(session)
+    prices: dict[int, dict[str, Any]] = {}
+    for price in listed:
+        code = price["territory_code"]
+        if code is None:
+            raise _refused_schedule(SUBSCRIPTION_PRICE_TERRITORY_MISSING_DETAIL)
+        if territory := territory_map.get(code):
+            prices[territory.id] = price
+        else:
+            logger.warning(
+                "Subscription %s has an Apple price for unknown territory %s", subscription.id, code,
+            )
+    return await _mirror_rows(session, SubscriptionPrice, subscription.id, prices)
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,7 +298,7 @@ async def refresh_iap_prices_for_apply(
     Territories and price points always come from Apple; the amount of a
     price point we already store does not, or a worldwide IAP would take minutes.
     """
-    stored = await _iap_rows(session, iap.id)
+    stored = await _rows(session, IAPPrice, iap.id)
     known_amounts = {
         row.price_point_id: (row.customer_price, row.proceeds)
         for row in stored.values()
@@ -296,7 +319,7 @@ async def refresh_iap_prices_for_apply(
         )
     if stored and not prices:
         raise IAPScheduleUnsyncedError(IAP_PRICES_GONE_DETAIL)
-    refreshed = await _mirror_iap_prices(session, iap.id, prices)
+    refreshed = await _mirror_rows(session, IAPPrice, iap.id, prices)
     # Release the write lock before the caller's slow write to Apple.
     await session.commit()
     return IAPApplyBase(refreshed, end_dates, upcoming)
@@ -352,33 +375,35 @@ async def store_applied_iap_prices(
     if not applied:
         return
     try:
-        rows = await _iap_rows(session, iap_id)
-        _upsert_iap_rows(session, iap_id, rows, applied)
+        rows = await _rows(session, IAPPrice, iap_id)
+        _upsert_rows(session, IAPPrice, iap_id, rows, applied)
         await session.commit()
     except SQLAlchemyError:
         await session.rollback()
         logger.exception("Applied prices NOT saved for IAP %s", iap_id)
 
 
-async def _iap_rows(session: AsyncSession, iap_id: int) -> dict[int, IAPPrice]:
+async def _rows[Row: (IAPPrice, SubscriptionPrice)](
+    session: AsyncSession, model: type[Row], product_id: int,
+) -> dict[int, Row]:
     # populate_existing: a row loaded before a slow Apple call may have changed
     # since, and SQLAlchemy skips the UPDATE of a value equal to the loaded one.
     result = await session.execute(
-        select(IAPPrice)
-        .where(IAPPrice.iap_id == iap_id)
+        select(model)
+        .where(getattr(model, _PRODUCT_COLUMN[model]) == product_id)
         .execution_options(populate_existing=True)
     )
     return {row.territory_id: row for row in result.scalars()}
 
 
-async def _mirror_iap_prices(
-    session: AsyncSession, iap_id: int, prices: dict[int, dict[str, Any]],
-) -> list[IAPPrice]:
-    rows = await _iap_rows(session, iap_id)
+async def _mirror_rows[Row: (IAPPrice, SubscriptionPrice)](
+    session: AsyncSession, model: type[Row], product_id: int, prices: dict[int, dict[str, Any]],
+) -> list[Row]:
+    rows = await _rows(session, model, product_id)
     for territory_id, row in rows.items():
         if territory_id not in prices:
             await session.delete(row)
-    mirrored = _upsert_iap_rows(session, iap_id, rows, prices)
+    mirrored = _upsert_rows(session, model, product_id, rows, prices)
     await session.flush()
     return mirrored
 
@@ -462,18 +487,19 @@ def _prices_in_effect(
     return in_effect
 
 
-def _upsert_iap_rows(
+def _upsert_rows[Row: (IAPPrice, SubscriptionPrice)](
     session: AsyncSession,
-    iap_id: int,
-    rows: dict[int, IAPPrice],
+    model: type[Row],
+    product_id: int,
+    rows: dict[int, Row],
     prices: dict[int, dict[str, Any]],
-) -> list[IAPPrice]:
+) -> list[Row]:
     now = datetime.now(timezone.utc)
-    stored: list[IAPPrice] = []
+    stored: list[Row] = []
     for territory_id, price in prices.items():
         row = rows.get(territory_id)
         if row is None:
-            row = IAPPrice(iap_id=iap_id, territory_id=territory_id)
+            row = model(territory_id=territory_id, **{_PRODUCT_COLUMN[model]: product_id})
             session.add(row)
         row.customer_price = price["customer_price"]
         row.proceeds = price["proceeds"]

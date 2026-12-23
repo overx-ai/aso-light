@@ -288,7 +288,7 @@ Apple on every apply, because Apple replaces the whole schedule each time. Full 
 |--------|------|---------|
 | `GET` | `.../subscriptions` | List groups + subscriptions (syncs from ASC) |
 | `GET` | `.../subscriptions/{sub_id}/prices` | Read current prices from DB |
-| `POST` | `.../subscriptions/{sub_id}/sync` | Sync prices from ASC |
+| `POST` | `.../subscriptions/{sub_id}/sync` | Make the stored prices equal to Apple's upfront prices in effect; rows of other territories are deleted |
 | `POST` | `.../subscriptions/{sub_id}/price-points/sync` | Cache Apple price tiers to filesystem |
 | `GET` | `.../subscriptions/{sub_id}/price-points/status` | Cache status (territory count, sync date) |
 | `POST` | `.../subscriptions/{sub_id}/prices/preview` | Calculate suggested prices |

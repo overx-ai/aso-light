@@ -7,13 +7,13 @@ created: 2026-12-22
 updated: 2026-12-23
 source: bug 049 review
 repo: aso-light
-files: backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/app/services/pricing/sync.py, backend/tests/test_price_sync_service.py
+files: backend/app/services/pricing/sync.py, backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/tests/test_price_sync_service.py
 release:
 ---
 
 # BUG 077 - A subscription price sync keeps prices Apple no longer has
 
-> **TL;DR** — A subscription sync updates and adds rows but never deletes one. A territory Apple no longer prices stays in the cache, and the ±50% band, the start date and the preview use its old price.
+> **TL;DR** — A subscription price sync added and updated prices but never removed one that Apple no longer has, so previews, the ±50% band and clones could use an old price. A sync now makes the stored prices equal to Apple's. Sync each subscription's prices once.
 
 ## Symptom
 
@@ -27,8 +27,13 @@ Worse since [bug 080](080-price-sync-ignores-plan-type.md): a monthly price that
 
 ## Fix
 
-Do the same for subscriptions, only after a complete read. Spec 037 moves this loop into the shared service; whichever lands first does it.
+- `sync_subscription_prices` in `services/pricing/sync.py` deletes the row of every country without an upfront price in effect at Apple. REST and MCP both call it; their two loops are gone, and in-app purchases share the row code.
+- Rows are deleted only after a complete read. A failed page or a price without a country stops the sync and changes nothing.
+- If Apple reports no prices at all, all rows go, as for an in-app purchase.
+- This is the subscription half of spec 037. Left there: the in-app purchase price routes, which still have a loop of their own ([bug 073](073-iap-price-read-caches-scheduled-prices.md)).
+
+**Limit.** A country whose first price starts later has no row until that day.
 
 ## Regression test
 
-After a sync, a stored territory missing from Apple's answer has no row; a failed read deletes nothing.
+`backend/tests/test_price_sync_service.py`, by REST and MCP: a country missing from Apple's answer has no row after a sync, another subscription keeps its rows, and an incomplete read changes nothing.

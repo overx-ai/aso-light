@@ -104,6 +104,7 @@ from app.services.pricing.sync import (
     store_applied_iap_prices,
     submit_iap_schedule,
     sync_iap_prices as sync_iap_price_rows,
+    sync_subscription_prices as sync_subscription_price_rows,
 )
 from app.services.pricing.versions import (
     get_version,
@@ -482,6 +483,9 @@ async def sync_subscription_prices(
 ) -> SyncPricesResponse:
     """Sync current prices from ASC into DB cache.
 
+    Afterwards the rows hold exactly the upfront prices in effect at Apple;
+    rows of territories it no longer lists are deleted.
+
     Fetches the ~175 current prices (one per territory) — takes ~2 seconds.
     Price points (all available tiers) are NOT fetched here — they're looked
     up per-territory on demand during apply.
@@ -489,60 +493,16 @@ async def sync_subscription_prices(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     subscription = await _get_verified_subscription(subscription_id, app.id, session)
-    territory_map = await _get_territory_map(session)
 
     async with await _get_asc_client_for_app(app, session) as client:
-        pricing_service = ASCPricingService(client)
-
         try:
-            prices_data = await pricing_service.get_subscription_prices(
-                subscription.asc_subscription_id
-            )
+            prices = await sync_subscription_price_rows(session, client, subscription)
         except ASCAPIError as exc:
             raise asc_http_exception(exc)
-        now = datetime.now(timezone.utc)
-        prices_synced = 0
 
-        # Pre-load all existing prices in one query to avoid N+1
-        existing_result = await session.execute(
-            select(SubscriptionPrice).where(
-                SubscriptionPrice.subscription_id == subscription.id
-            )
-        )
-        existing_by_territory: dict[int, SubscriptionPrice] = {
-            p.territory_id: p for p in existing_result.scalars().all()
-        }
-
-        for price_item in prices_data:
-            territory_code = price_item.get("territory_code", "")
-            territory = territory_map.get(territory_code)
-            if territory is None:
-                continue
-
-            price_record = existing_by_territory.get(territory.id)
-
-            if price_record:
-                price_record.customer_price = price_item.get("customer_price", 0.0)
-                price_record.proceeds = price_item.get("proceeds", 0.0)
-                price_record.price_point_id = price_item.get("price_point_id")
-                price_record.synced_at = now
-            else:
-                price_record = SubscriptionPrice(
-                    subscription_id=subscription.id,
-                    territory_id=territory.id,
-                    customer_price=price_item.get("customer_price", 0.0),
-                    proceeds=price_item.get("proceeds", 0.0),
-                    price_point_id=price_item.get("price_point_id"),
-                    synced_at=now,
-                )
-                session.add(price_record)
-            prices_synced += 1
-
-        await session.flush()
-
-    logger.info("Sync complete: %d prices for subscription %s", prices_synced, subscription_id)
+    logger.info("Sync complete: %d prices for subscription %s", len(prices), subscription_id)
     return SyncPricesResponse(
-        prices_synced=prices_synced,
+        prices_synced=len(prices),
         price_points_synced=0,
     )
 
