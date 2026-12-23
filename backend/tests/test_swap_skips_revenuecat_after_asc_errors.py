@@ -127,3 +127,36 @@ def test_a_retry_that_completes_the_clone_then_swaps_revenuecat(ids, monkeypatch
     assert len(_RCSwap.calls) == 1
     assert [s.name for s in retried.revenuecat_steps] == ["find_old_product"]
     assert retried.status == "done"
+
+
+@pytest.mark.parametrize("rc_connected", [False, True])
+def test_the_checklist_does_not_say_to_ship_a_product_that_was_not_copied(ids, monkeypatch, rc_connected):
+    """Bug 157: without RevenueCat, or without asking for its swap, nothing mentioned the failure."""
+    async def _no_cred(app, user_id, session):
+        return None
+
+    if not rc_connected:
+        monkeypatch.setattr(clone_api, "_get_rc_credential", _no_cred)
+    monkeypatch.setattr(_Cloner, "errors", [PRICE_ERROR, "prices[DE]: 409", "screenshot: 500"])
+
+    result = run_async(swap_tools.swap_iap(app_id=ids["app"], iap_id=ids["iap"], new_product_id=NEW_PRODUCT_ID))
+
+    stop = result.ios_checklist[0]
+    assert stop.startswith("Do not change iOS yet")
+    assert "(prices, screenshot)" in stop and "clone_retry_operation" in stop
+    checklist = "\n".join(result.ios_checklist)
+    assert "PATH 3" not in checklist and "Attach the new productId" not in checklist
+    assert "Verify in sandbox" not in checklist
+    assert ("a retry does not update it either" in checklist) is rc_connected
+
+
+def test_without_revenuecat_a_complete_clone_still_says_to_ship(ids, monkeypatch):
+    async def _no_cred(app, user_id, session):
+        return None
+
+    monkeypatch.setattr(clone_api, "_get_rc_credential", _no_cred)
+    monkeypatch.setattr(_Cloner, "errors", [])
+
+    result = run_async(swap_tools.swap_iap(app_id=ids["app"], iap_id=ids["iap"], new_product_id=NEW_PRODUCT_ID))
+
+    assert "PATH 3" in "\n".join(result.ios_checklist)

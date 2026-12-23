@@ -12,6 +12,9 @@ updated: 2026-12-24
 
 ## [Unreleased]
 
+### Fixed — the swap checklist waits for failed Apple steps (2026-12-24)
+- If a step in App Store Connect failed, the MCP swap tools say not to change the app yet, also without RevenueCat ([bug 157](bugs/157-swap-checklist-says-ship-although-apple-steps-failed.md)).
+
 ### Fixed — a clone retry keeps in-app purchase prices set by hand (2026-12-24)
 - If the new in-app purchase already has other prices, a retry changes none and names the countries ([bug 156](bugs/156-iap-clone-retry-replaces-prices-set-by-hand.md)).
 

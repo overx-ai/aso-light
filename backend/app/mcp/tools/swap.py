@@ -9,6 +9,7 @@ tailored subset based on the actual swap outcome.
 
 from __future__ import annotations
 
+import re
 from typing import Annotated
 
 from fastapi import HTTPException
@@ -22,7 +23,6 @@ from app.api.v1.clone import (
     RC_NO_ENTITLEMENT_WARNING,
     RC_NOTHING_SWITCHED_WARNING,
     RC_PACKAGES_WAITING_WARNING,
-    RC_SWAP_GATED_WARNING,
     _row_to_out,
     finalize_swap,
     running_clone,
@@ -69,12 +69,14 @@ def _ios_checklist(
     target_asc_id: str | None,
     warnings: list[str] | None = None,
     rc_swap_requested: bool = True,
+    asc_errs: list[str] | None = None,
 ) -> list[str]:
     """Compose the iOS-side checklist from the swap outcome.
 
     ``warnings`` (ASC archive incomplete / old IAP still live) are
     surfaced first and prominently, so the operator is never told "no
-    iOS change required" while the OLD product is still on sale.
+    iOS change required" while the OLD product is still on sale. Only
+    the stop after failed App Store Connect steps comes before them.
     """
     warnings = warnings or []
     if target_asc_id is None:
@@ -83,6 +85,24 @@ def _ios_checklist(
             "Swap did not produce a new ASC product — do not change iOS yet.",
             "Re-run the swap or inspect the failed steps before touching the app.",
         ]
+
+    if asc_errs:
+        # "prices[US]: refused" -> "prices"
+        failed = dict.fromkeys(re.split(r"[\[:]", error)[0] for error in asc_errs)
+        stop = [
+            f"Do not change iOS yet: steps in App Store Connect failed ({', '.join(failed)}). Do what "
+            "error_log says, then run clone_retry_operation for this operation, unless error_log or a "
+            "refused retry names another way. If the retry is not done either, continue with the "
+            "operation it returned. Path 1 / Path 2 / Path 3 guidance for after that: "
+            f"{IOS_DOC_PATH}.",
+        ]
+        if rc_connected and not rc_swap_requested:
+            stop.append(
+                "RevenueCat was not updated, and a retry does not update it either, because this call "
+                "did not ask for it. Once the steps above are finished and Apple has approved the new "
+                f"product, update RevenueCat by hand before any iOS change: {IOS_DOC_PATH} §8.",
+            )
+        return [*stop, *warnings]
 
     items: list[str] = list(warnings)
     if rc_connected and rc_swap_ok:
@@ -100,11 +120,6 @@ def _ios_checklist(
             "entitlement lookup set additively. Do NOT remove the old "
             "productId — existing subscribers still bill on it.",
         ]
-    elif RC_SWAP_GATED_WARNING in warnings:
-        items.append(
-            "Do not change iOS yet: the retry finishes the new product and then "
-            f"updates RevenueCat. Path 1 / Path 2 guidance: {IOS_DOC_PATH}.",
-        )
     elif RC_PACKAGES_WAITING_WARNING in warnings:
         items += [
             "Submit the new product for review in App Store Connect. Only after "
@@ -175,11 +190,12 @@ def _to_swap_response(
     warnings: list[str],
     archive_status: str | None,
     rc_swap_requested: bool,
+    asc_errs: list[str],
 ) -> SwapResponse:
     return SwapResponse(
         **op_out_dict,
         ios_checklist=_ios_checklist(
-            rc_connected, rc_swap_ok, target_asc_id, warnings, rc_swap_requested,
+            rc_connected, rc_swap_ok, target_asc_id, warnings, rc_swap_requested, asc_errs,
         ),
         ios_doc_url=IOS_DOC_PATH,
         transition_window_note=(
@@ -233,6 +249,7 @@ async def _finalize_swap(
         warnings=health["warnings"],
         archive_status=archive_status,
         rc_swap_requested=swap_revenuecat,
+        asc_errs=asc_errs,
     )
 
 
