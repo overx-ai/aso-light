@@ -30,7 +30,12 @@ from app.models.clone_operation import CloneOperation
 from app.models.iap import IAPPrice, InAppPurchase
 from app.models.subscription import Subscription, SubscriptionGroup
 from app.models.territory import Territory
-from app.services.asc.errors import ASCAPIError, ASCNetworkError, asc_error_detail
+from app.services.asc.errors import (
+    ASCAnswerUnreadableError,
+    ASCAPIError,
+    ASCNetworkError,
+    asc_error_detail,
+)
 from app.services.asc.price_point_cache import compute_price_point_id, decode_tier_num
 from app.services.asc.pricing import (
     APPLE_PRICING_TZ,
@@ -317,8 +322,8 @@ async def _find_target_price_point_id(
 
 
 def _retry_post_once(exc: ASCAPIError) -> bool:
-    # A network failure (504, ASCNetworkError) may have landed the POST; re-sending could duplicate it.
-    return exc.status_code >= 500 and not isinstance(exc, ASCNetworkError)
+    # Without an answer, or with an unreadable one, the POST may have landed; re-sending could duplicate it.
+    return exc.status_code >= 500 and not isinstance(exc, (ASCNetworkError, ASCAnswerUnreadableError))
 
 class SubscriptionCloner:
     def __init__(

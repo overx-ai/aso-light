@@ -169,9 +169,9 @@ Apple's JSON. A caller catching `ValueError` around them would turn a malformed 
 confident 409 whose detail is a raw Python message — both mislabelled and a violation of the
 no-raw-errors rule. `test_local_guards_are_not_valueerror_subclasses` is the tripwire.
 
-Relatedly, `_raise_for_asc_error(raw)` is the single place raw ASC responses become `ASCAPIError`. It
-tolerates a non-JSON body (an HTML 502 from a gateway in front of ASC) rather than raising
-`JSONDecodeError` *past* every `except ASCAPIError`.
+Relatedly, `ASCClient` turns a body that is not JSON (a gateway's HTML page) into an `ASCAPIError`, on a
+success `ASCAnswerUnreadableError`, so no `JSONDecodeError` gets *past* every `except ASCAPIError`
+([002](002-asc-integration.md#error-handling)).
 
 ## Ownership
 

@@ -7,10 +7,14 @@ import pytest
 from app.services.asc import client as client_module
 from app.services.asc.client import _MAX_RETRIES, ASCClient
 from app.services.asc.errors import (
+    ASC_ANSWER_UNREADABLE_DETAIL,
     ASC_UNREACHABLE_DETAIL,
+    ASC_WRITE_UNCONFIRMED_DETAIL,
+    ASCAnswerUnreadableError,
     ASCAPIError,
     ASCNetworkError,
     ASCRateLimitError,
+    asc_error_detail,
 )
 
 
@@ -349,6 +353,32 @@ async def test_a_retry_after_http_date_falls_back_to_the_exponential_delay(asc):
 
     await client._get("/apps")
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("answer", [
+    httpx.Response(200, text="<html>edge</html>"), httpx.Response(200, json=["bad"]), httpx.Response(200),
+], ids=["html", "not-an-object", "empty"])
+async def test_a_success_that_cannot_be_read_is_a_fixed_502_sent_once(asc, answer):
+    calls: list[httpx.Request] = []
+
+    with pytest.raises(ASCAnswerUnreadableError) as read:
+        await asc(_replay([answer], calls))._get("/apps")
+    with pytest.raises(ASCAnswerUnreadableError) as write:
+        await asc(_replay([answer], calls))._post("/subscriptionPrices", json={})
+
+    assert len(calls) == 2
+    assert (read.value.status_code, asc_error_detail(read.value)) == (502, ASC_ANSWER_UNREADABLE_DETAIL)
+    assert (write.value.status_code, asc_error_detail(write.value)) == (502, ASC_WRITE_UNCONFIRMED_DETAIL)
+
+
+async def test_an_unreadable_later_page_raises_instead_of_ending_the_list(asc):
+    client = asc(_replay([
+        httpx.Response(200, json={"data": [{"id": 1}], "links": {"next": "https://api.appstoreconnect.apple.com/v1/apps?cursor=2"}}),
+        httpx.Response(200, text="<html>edge</html>"),
+    ], []))
+
+    with pytest.raises(ASCAnswerUnreadableError):
+        await client._get_all_pages("/apps")
 
 
 async def test_a_json_error_body_that_is_not_an_object_raises_an_api_error(asc):

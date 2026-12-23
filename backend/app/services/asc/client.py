@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from app.services.asc.errors import (
     REPLACE_ASC_KEY_HINT,
+    ASCAnswerUnreadableError,
     ASCAPIError,
     ASCNetworkError,
     ASCRateLimitError,
@@ -57,6 +58,25 @@ def _raise_for_status(response: httpx.Response) -> None:
         raise ASCRateLimitError(_error_body(response), retry_after=0)
     if response.status_code >= 400:
         raise ASCAPIError(response.status_code, _error_body(response))
+
+
+def _answer(response: httpx.Response) -> dict:
+    """The JSON object of a final answer; raises :class:`ASCAPIError` for anything else."""
+    _raise_for_status(response)
+    if response.status_code == 204:
+        return {}
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if isinstance(body, dict):
+        return body
+    method = response.request.method
+    logger.warning(
+        "ASC API %s answered %d without a JSON object: %s",
+        method, response.status_code, response.text[:500],
+    )
+    raise ASCAnswerUnreadableError(method)
 
 
 def _backoff_delay(attempt: int) -> float:
@@ -267,17 +287,14 @@ class ASCClient:
     ) -> dict:
         """Make an authenticated request to ASC API; see :meth:`_send`.
 
-        Raises ASCAPIError (ASCRateLimitError for 429) on a final 4xx/5xx.
+        Raises ASCAPIError (ASCRateLimitError for 429) on a final 4xx/5xx,
+        ASCAnswerUnreadableError on a success without a JSON object.
         """
         async def send() -> httpx.Response:
             client = await self._get_client()
             return await client.request(method, path, **kwargs)
 
-        response = await self._send(method, send, refresh_on_401=True)
-        _raise_for_status(response)
-        if response.status_code == 204:
-            return {}
-        return response.json()
+        return _answer(await self._send(method, send, refresh_on_401=True))
 
     # ------------------------------------------------------------------
     # Convenience HTTP methods
@@ -379,9 +396,7 @@ class ASCClient:
                 client = await self._get_client()
                 return await client.get(url)
 
-            raw_response = await self._send("GET", send, refresh_on_401=True)
-            _raise_for_status(raw_response)
-            response = raw_response.json()
+            response = _answer(await self._send("GET", send, refresh_on_401=True))
             all_items.extend(response.get("data", []))
 
         return all_items

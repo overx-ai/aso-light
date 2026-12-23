@@ -25,12 +25,13 @@ from app.services.asc import client as client_module
 from app.services.asc.availability import ASCAvailabilityService, _encode_territory_availability_id
 from app.services.asc.client import ASCClient
 from app.services.asc.errors import (
+    ASC_ANSWER_UNREADABLE_DETAIL,
     ASC_KEY_REJECTED_DETAIL,
     ASC_UNREACHABLE_DETAIL,
     ASCAPIError,
     ASCNetworkError,
 )
-from app.services.asc.pricing import IAP_SCHEDULE_UNREADABLE_DETAIL, ASCPricingService
+from app.services.asc.pricing import ASCPricingService
 
 Answer = httpx.Response | Exception
 ALPHA3 = {"US": "USA", "DE": "DEU", "FR": "FRA", "JP": "JPN"}
@@ -157,7 +158,7 @@ async def test_a_schedule_that_is_not_json_is_the_fixed_502(monkeypatch):
 
     with pytest.raises(ASCAPIError) as err:
         await ASCPricingService(apple.client).get_iap_price_schedule("IAP_1")
-    assert (err.value.status_code, err.value.message) == (502, IAP_SCHEDULE_UNREADABLE_DETAIL)
+    assert (err.value.status_code, err.value.message) == (502, ASC_ANSWER_UNREADABLE_DETAIL)
 
 
 class _Store:

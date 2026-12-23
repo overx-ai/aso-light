@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 
 from app.data.territories import ALPHA2_TO_ALPHA3
 from app.services.asc.errors import (
+    ASCAnswerUnreadableError,
     ASCAPIError,
     ASCRequestInvalidError,
     asc_error_detail,
@@ -35,9 +36,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-UPDATE_UNCONFIRMED_DETAIL = (
-    "App Store Connect returned an unreadable answer, so this change is not confirmed."
-)
 NO_COUNTRY_LEFT_DETAIL = (
     "None of the countries that would stay on is one Apple lists for this app, so it would "
     "be off sale everywhere. Nothing was changed."
@@ -66,6 +64,8 @@ def _decode_territory_availability_id(encoded: str) -> tuple[str, str] | None:
 
 
 def _is_outage(exc: ASCAPIError) -> bool:
+    if isinstance(exc, ASCAnswerUnreadableError):
+        return False
     return exc.status_code == 429 or exc.status_code >= 500
 
 
@@ -195,9 +195,6 @@ class ASCAvailabilityService:
         sem = asyncio.Semaphore(_PATCH_CONCURRENCY)
         errors: dict[str, ASCAPIError] = {}
         outage: ASCAPIError | None = None
-        unreadable = ASCAPIError(
-            502, {"errors": [{"detail": UPDATE_UNCONFIRMED_DETAIL}]},
-        )
 
         async def _patch_one(alpha2: str, target: bool) -> None:
             nonlocal outage
@@ -225,8 +222,6 @@ class ASCAvailabilityService:
                     errors[alpha2] = exc
                     if _is_outage(exc):
                         outage = exc
-                except ValueError:
-                    errors[alpha2] = unreadable
 
         async def _patch_all(target: bool) -> None:
             await asyncio.gather(*[_patch_one(a, t) for a, t in to_patch.items() if t is target])
@@ -244,7 +239,9 @@ class ASCAvailabilityService:
                 ]})
         await _patch_all(False)
 
-        if len(errors) == len(to_patch) and unreadable not in errors.values():
+        if len(errors) == len(to_patch) and not any(
+            isinstance(exc, ASCAnswerUnreadableError) for exc in errors.values()
+        ):
             raise _most_common(errors)
 
         snapshot = await self._read_back(asc_app_id, current, to_patch.keys() - errors)
@@ -272,7 +269,7 @@ class ASCAvailabilityService:
         """
         try:
             return await self.get_app_availability(asc_app_id)
-        except (ASCAPIError, ValueError) as exc:
+        except ASCAPIError as exc:
             logger.warning(
                 "Availability read-back failed: app=%s error=%s",
                 asc_app_id, type(exc).__name__,

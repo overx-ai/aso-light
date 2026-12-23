@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — an unreadable answer from Apple is explained (2026-12-23)
+- A success that carries no readable data gives a clear message instead of a bare server error. A change that may have gone through is not sent twice ([bug 074](bugs/074-a-non-json-apple-success-is-a-raw-500.md)).
+
 ### Fixed — applying in-app purchase prices leaves the rest alone (2026-12-23)
 - An apply keeps the base territory chosen at Apple instead of setting it to the US, and writes nothing when no price was accepted. A territory named twice in one request is refused ([bug 072](bugs/072-iap-apply-with-nothing-accepted-still-replaces-the-schedule.md)).
 

@@ -11,7 +11,9 @@ import pytest
 from app.api.v1 import pricing as pricing_routes
 from app.mcp.tools import pricing as mcp_pricing
 from app.services.asc.errors import (
+    ASC_ANSWER_UNREADABLE_DETAIL,
     ASC_KEY_REJECTED_DETAIL,
+    ASCAnswerUnreadableError,
     ASCAPIError,
     ASCNetworkError,
 )
@@ -29,8 +31,7 @@ NEXT_OFFERS_URL = "https://apple.test/offers?cursor=2"
 FAR_FUTURE = "2999-01-01"
 LONG_PAST = "2001-01-01"
 REFUSED = "Apple refused this offer"
-# The client lets a 2xx body that is not JSON through as a JSONDecodeError.
-UNREADABLE = jsonlib.JSONDecodeError("Expecting value", "<html>", 0)
+UNREADABLE = ASCAnswerUnreadableError("POST")
 UNCONFIRMED = [ASCNetworkError(TimeoutError()), ASCAPIError(500, {}), UNREADABLE]
 UNCONFIRMED_IDS = ["timeout", "server-error", "unreadable"]
 
@@ -175,10 +176,10 @@ def test_a_failed_read_changes_no_offer(apple, apply, path):
 def test_an_unreadable_read_changes_no_offer(apple, apply, path):
     apple.price("USA")
     apple.offers = [_offer("us", "USA"), _offer("fr", "FRA")]
-    apple.failing_reads, apple.read_error = {path}, UNREADABLE
+    apple.failing_reads, apple.read_error = {path}, ASCAnswerUnreadableError("GET")
     result = apply()
     assert apple.calls == []
-    assert "unreadable answer. No offer was changed" in result.intro_offer_error
+    assert result.intro_offer_error == ASC_ANSWER_UNREADABLE_DETAIL
 
 
 def test_a_page_without_data_is_not_a_complete_list(monkeypatch, apple, apply):

@@ -86,6 +86,7 @@ _BACKOFF_BASE = 1.0           # exponential: 1s, 2s, 4s, 8s, 16s, 32s
 - **401**: Token expired → new token on the open connection, retry once. Closing the connection would drop the requests other tasks have in flight
 - **404 on a retried DELETE**: success, when an earlier attempt got a 5xx or no answer
 - **Error body that is not JSON** (a gateway page): logged, never shown; the message is "ASC API error {status}"
+- **Success without a JSON object**: `ASCAnswerUnreadableError` (502, fixed text). A change may be live, so the client never sends it again; the asset sync reads the set first and repeats only what is missing ([bug 074](bugs/074-a-non-json-apple-success-is-a-raw-500.md))
 - **429**: Rate limited → exponential backoff (up to 6 retries, max ~32s delay)
 - **4xx/5xx**: Raise `ASCAPIError` with parsed Apple error messages
 - **REST mapping**: routes call `asc_http_exception(exc)` (`app/api/v1/_deps.py`): 400/404/409/422/429 keep their status, 401/403 → 502 (key rejected, add a new key), `ASCNetworkError` → 504 with a fixed detail, anything else → 502 (bug 027)

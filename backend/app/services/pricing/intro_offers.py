@@ -22,7 +22,7 @@ from app.schemas.pricing import (
     IntroOfferDuration,
     IntroOfferMode,
 )
-from app.services.asc.availability import ALPHA3_TO_ALPHA2, UPDATE_UNCONFIRMED_DETAIL
+from app.services.asc.availability import ALPHA3_TO_ALPHA2
 from app.services.asc.clone import (
     _decode_offer_id,
     is_on_standard_plan,
@@ -43,9 +43,6 @@ OFFER_WRITE_CONCURRENCY = 2
 OFFER_TERRITORY_MISSING_DETAIL = (
     "App Store Connect returned an introductory offer without its territory. "
     "No offer was changed."
-)
-READ_UNREADABLE_DETAIL = (
-    "App Store Connect returned an unreadable answer. No offer was changed."
 )
 NO_PRICES_DETAIL = (
     "App Store Connect reports no prices for this subscription. "
@@ -108,10 +105,9 @@ async def apply_free_trial(
     try:
         price_starts = await pricing.get_subscription_price_territories(asc_id)
         listed = await pricing.list_subscription_introductory_offers(asc_id)
-    except (ASCAPIError, ValueError) as exc:
-        error = _as_api_error(exc, READ_UNREADABLE_DETAIL)
-        _log_failure("read prices and offers", subscription, None, error)
-        return FreeTrialResult(intro_offer_error=asc_error_detail(error))
+    except ASCAPIError as exc:
+        _log_failure("read prices and offers", subscription, None, exc)
+        return FreeTrialResult(intro_offer_error=asc_error_detail(exc))
     if None in price_starts:
         return FreeTrialResult(
             intro_offer_error=SUBSCRIPTION_PRICE_TERRITORY_MISSING_DETAIL,
@@ -195,10 +191,8 @@ async def _execute(
         problems[template, reason.rstrip(".")].append(_name(territory))
 
     def fail(
-        action: str, territory: str, exc: ASCAPIError | ValueError,
-        refused: str, unconfirmed: str,
+        action: str, territory: str, error: ASCAPIError, refused: str, unconfirmed: str,
     ) -> None:
-        error = _as_api_error(exc, UPDATE_UNCONFIRMED_DETAIL)
         _log_failure(action, subscription, territory, error)
         result.intro_offer_failed += 1
         # After a timeout, a 5xx or an unreadable answer the write may be live.
@@ -220,7 +214,7 @@ async def _execute(
                 number_of_periods=wanted.number_of_periods,
                 territory_id=territory,
             )
-        except (ASCAPIError, ValueError) as exc:
+        except ASCAPIError as exc:
             fail("create", territory, exc, refused, unconfirmed)
             return
         result.intro_offer_applied += 1
@@ -230,7 +224,7 @@ async def _execute(
     ) -> bool:
         try:
             await pricing.delete_subscription_introductory_offer(offer_id)
-        except (ASCAPIError, ValueError) as exc:
+        except ASCAPIError as exc:
             fail("delete", territory, exc, NOT_DELETED_DETAIL, unconfirmed)
             return False
         logger.info(
@@ -325,13 +319,6 @@ def _is_understood(offer: dict[str, Any], today: str) -> bool:
         and attributes.get("duration") in get_args(IntroOfferDuration)
         and isinstance(attributes.get("numberOfPeriods"), int)
     )
-
-
-def _as_api_error(exc: ASCAPIError | ValueError, unreadable: str) -> ASCAPIError:
-    """The client lets a 2xx body that is not JSON escape as a ``ValueError``."""
-    if isinstance(exc, ASCAPIError):
-        return exc
-    return ASCAPIError(502, {"errors": [{"detail": unreadable}]})
 
 
 def _log_failure(

@@ -1021,23 +1021,17 @@ class ASCPricingService:
     # IAP Price Schedule
     # ------------------------------------------------------------------
 
-    async def _get_iap_schedule_page(self, url: str) -> dict:
-        try:
-            return await self.client._get(url)
-        except ValueError as exc:
-            raise _unreadable_iap_schedule() from exc
-
     async def get_iap_base_territory(self, iap_id: str) -> str:
         """Alpha-3 territory from which Apple derives the prices the schedule leaves out.
 
         ``GET /v1/inAppPurchasePriceSchedules/{id}/baseTerritory``; the IAP must have prices.
         """
-        schedule = await self._get_iap_schedule_page(
+        schedule = await self.client._get(
             f"{self.base_v2}/inAppPurchases/{iap_id}/iapPriceSchedule"
         )
         try:
             schedule_id = schedule["data"]["id"]
-            territory = await self._get_iap_schedule_page(
+            territory = await self.client._get(
                 f"/inAppPurchasePriceSchedules/{schedule_id}/baseTerritory"
             )
             return territory["data"]["id"]
@@ -1080,7 +1074,7 @@ class ASCPricingService:
 
         # 1. Fetch the parent schedule to get the manualPrices related link.
         try:
-            schedule = await self._get_iap_schedule_page(
+            schedule = await self.client._get(
                 f"{self.base_v2}/inAppPurchases/{iap_id}/iapPriceSchedule"
             )
         except ASCAPIError as exc:
@@ -1105,7 +1099,7 @@ class ASCPricingService:
         manual_items: list[dict] = []
         next_url = f"{related}?limit=200"
         while next_url:
-            page = await self._get_iap_schedule_page(next_url)
+            page = await self.client._get(next_url)
             try:
                 manual_items.extend(page["data"])
             except (KeyError, TypeError) as exc:
@@ -1181,7 +1175,7 @@ class ASCPricingService:
             found = False
 
             while pp_url and not found:
-                pp_data = await self._get_iap_schedule_page(pp_url)
+                pp_data = await self.client._get(pp_url)
 
                 # Extract currency from included territories
                 if not currency_code:

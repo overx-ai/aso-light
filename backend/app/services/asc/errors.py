@@ -5,6 +5,11 @@ REPLACE_ASC_KEY_HINT = (
 )
 ASC_KEY_REJECTED_DETAIL = f"App Store Connect rejected the API key. {REPLACE_ASC_KEY_HINT}"
 ASC_UNREACHABLE_DETAIL = "App Store Connect could not be reached. Try again shortly."
+ASC_ANSWER_UNREADABLE_DETAIL = "App Store Connect sent an unreadable answer. Try again shortly."
+ASC_WRITE_UNCONFIRMED_DETAIL = (
+    "App Store Connect sent an unreadable answer, so this change is not confirmed. "
+    "Check it in App Store Connect before you repeat it."
+)
 _ASC_AUTH_STATUSES = frozenset({401, 403})
 
 
@@ -122,6 +127,16 @@ class ASCNetworkError(ASCAPIError):
     def __init__(self, cause: Exception):
         super().__init__(self.STATUS, {"errors": [{"detail": ASC_UNREACHABLE_DETAIL}]})
         self.cause = cause
+
+
+class ASCAnswerUnreadableError(ASCAPIError):
+    """A success status whose body is not a JSON object. A write may be live: never re-send it."""
+
+    STATUS = 502
+
+    def __init__(self, method: str):
+        detail = ASC_ANSWER_UNREADABLE_DETAIL if method == "GET" else ASC_WRITE_UNCONFIRMED_DETAIL
+        super().__init__(self.STATUS, {"errors": [{"detail": detail}]})
 
 
 def asc_error_detail(exc: ASCAPIError) -> str:

@@ -91,7 +91,6 @@ updated: 2026-12-23
 | B-030 | idea_digest_list returns the owner's idea store to every tenant (mcp/tools/ideas.py:29) | Backend | low | audit 2026-11-28 |
 | B-031 | MCP keywords_suggestions/keywords_search lack the 30/min per-user limit of their REST twins (mcp/tools/keywords.py:85/106) | Backend | low | audit 2026-11-28 |
 | B-032 | Prices stored as float; use Numeric/Decimal (models/subscription.py:75, iap.py:52) | Backend | low | audit 2026-11-28 |
-| B-034 | availability.py:148 bare except ValueError returns raw JSONDecodeError as 400; raise ASCRequestInvalidError | Backend | low | audit 2026-11-28 |
 | B-035 | MCP subscription/IAP apply duplicates REST apply (mcp/tools/pricing.py:1038, :1985); one shared service | Backend | low | audit 2026-11-28 |
 | B-036 | 72 MCP tool sites call _get_asc_client_for_app instead of resolve_asc_client (mcp/tools/metadata.py:116 etc.) | Backend | low | audit 2026-11-28 |
 | B-038 | price_point_cache writes in place and unlinks on parse error; temp file + os.replace (price_point_cache.py:284/117) | Backend | low | audit 2026-11-28 |
@@ -118,7 +117,7 @@ updated: 2026-12-23
 | B-059 | A clone retry does not reload the subscription and in-app purchase lists, although it can create or archive a product (`useRetryCloneOperation` in lib/hooks.ts) | Frontend | low | bug 104 review 2026-12-23 |
 | B-060 | Deleting an Apple Ads key while its sync runs gives a bare 500 on SQLite ("database is locked" after about 5 s); answer 409 with a clear text (api/v1/asa.py, mcp/tools/asa.py) | Backend | low | bug 108 review 2026-12-23 |
 | B-061 | The availability page does not reload after a failed save, so a country that was turned on although its answer was lost still shows as off (`useUpdateAppAvailability` in lib/hooks.ts) | Frontend | low | bug 110 review 2026-12-23 |
-| B-062 | An availability answer with an unexpected shape (`data: null`, not JSON) raises a raw Python error instead of the fixed 502 (services/asc/availability.py `get_app_availability`) | Backend | low | bug 110 review 2026-12-23 |
+| B-062 | An availability answer with an unexpected shape (`data: null`) raises a raw Python error instead of the fixed 502 (services/asc/availability.py `get_app_availability`) | Backend | low | bug 110 review 2026-12-23 |
 | B-063 | The RevenueCat page is not keyed by app: an attach or edit dialog left open while going back to another app sends the old entitlement id under the new app (pages/RevenueCatEntitlementsPage.tsx, from reading) | Frontend | low | bug 112 review 2026-12-23 |
 | B-064 | After a review reply the page says "live", although Apple can still report `PENDING_PUBLISH` and needs some time (`useCreateReply`, `useUpdateReply` in lib/hooks.ts) | Frontend | low | bug 113 review 2026-12-23 |
 | B-065 | `services/reviews/serialize.py` is an unused third copy of the review serializer; keep one for REST and MCP | Backend | low | bug 113 review 2026-12-23 |
@@ -137,3 +136,4 @@ updated: 2026-12-23
 | B-080 | `ASAClient.request` sends a POST again after a timeout, so an ad, a creative or negative keywords can be sent twice; the App Store Connect client does not (services/asa/client.py) | Backend | low | bug 061 review 2026-12-23 |
 | B-081 | Saving an Apple Ads key: an invalid .p8 gives a bare 500 (`build_client_secret` raises `ValueError`), and an outage of Apple Ads answers 400 instead of 504 (api/v1/asa.py, `create_credential`) | Backend | low | bug 063 review 2026-12-23 |
 | B-082 | Subscription clone: a planned price change of a country that already has a price is neither copied nor named; and the price count in the clone dialog comes from the local copy, so it can differ from what is copied (services/asc/clone.py, api/v1/clone.py) | Backend | low | bug 066 2026-12-23 |
+| B-083 | Outcomes after a done write that the user is not told: an experiment that was submitted reads as failed if the read after it fails (`submit_experiment_for_review`, services/asc/experiment.py); a custom page that could not be made visible and an availability that could not be set after creating a subscription are only logged | Backend | low | bug 074 review 2026-12-23 |
