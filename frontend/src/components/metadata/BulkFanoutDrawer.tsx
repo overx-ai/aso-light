@@ -114,13 +114,6 @@ export default function BulkFanoutDrawer({
     [snapshot, fieldCfg],
   );
 
-  // When source locale or field changes, prefill the value.
-  useEffect(() => {
-    if (sourceLocale && field) {
-      setValue(valueForLocale(snapshot, sourceLocale, field));
-    }
-  }, [sourceLocale, field, snapshot]);
-
   const allSelected =
     targets.length > 0 && targets.length === localePool.length;
   const toggleAll = () => {
@@ -188,6 +181,7 @@ export default function BulkFanoutDrawer({
               value={sourceLocale}
               onChange={(v) => {
                 setSourceLocale(v);
+                if (v) setValue(valueForLocale(snapshot, v, fieldCfg.key));
                 setPreviewResults([]);
               }}
               searchable

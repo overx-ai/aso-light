@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useMemo } from "react";
 import {
   Paper,
   Stack,
@@ -22,18 +22,18 @@ import {
   IconCode,
 } from "@tabler/icons-react";
 import { LOCALE_OPTIONS } from "@/components/metadata/localeLabel";
+import {
+  mergeRows,
+  type EditableRow,
+  type LocalizationEdits,
+} from "@/components/pricing/localizationRows";
+import { dropSaved } from "@/lib/unsavedEdits";
 import type { Localization, LocalizationCreate } from "@/types";
 
-interface EditableRow {
-  locale: string;
-  name: string;
-  description: string;
-  isNew: boolean;
-}
-
+/** Mount one per product (`key`): unsaved edits belong to it. */
 interface LocalizationEditorProps {
   localizations: Localization[];
-  onSave: (items: LocalizationCreate[]) => void;
+  onSave: (items: LocalizationCreate[], onSaved: () => void) => void;
   isSaving: boolean;
   isLoading: boolean;
 }
@@ -44,55 +44,48 @@ export default function LocalizationEditor({
   isSaving,
   isLoading,
 }: LocalizationEditorProps) {
-  const [rows, setRows] = useState<EditableRow[]>([]);
-  const [dirty, setDirty] = useState(false);
-
-  // Sync from props when localizations change
-  useEffect(() => {
-    setRows(
-      localizations.map((l) => ({
-        locale: l.locale,
-        name: l.name,
-        description: l.description,
-        isNew: false,
-      })),
-    );
-    setDirty(false);
-  }, [localizations]);
+  const [edits, setEdits] = useState<LocalizationEdits>({});
+  const rows = useMemo(
+    () => mergeRows(localizations, edits),
+    [localizations, edits],
+  );
+  const dirty = Object.keys(edits).length > 0;
 
   const usedLocales = new Set(rows.map((r) => r.locale));
   const availableLocales = LOCALE_OPTIONS.filter(
     (l) => !usedLocales.has(l.value),
   );
 
-  const handleAddLocale = useCallback(
-    (locale: string | null) => {
-      if (!locale) return;
-      setRows((prev) => [
-        ...prev,
-        { locale, name: "", description: "", isNew: true },
-      ]);
-      setDirty(true);
-    },
-    [],
-  );
+  const isSaved = (locale: string) =>
+    localizations.some((l) => l.locale === locale);
 
-  const handleRemoveRow = useCallback((locale: string) => {
-    setRows((prev) => prev.filter((r) => r.locale !== locale));
-    setDirty(true);
-  }, []);
+  const clearEdit = (locale: string) =>
+    setEdits(({ [locale]: _, ...rest }) => rest);
 
-  const handleFieldChange = useCallback(
-    (locale: string, field: "name" | "description", value: string) => {
-      setRows((prev) =>
-        prev.map((r) => (r.locale === locale ? { ...r, [field]: value } : r)),
-      );
-      setDirty(true);
-    },
-    [],
-  );
+  const handleAddLocale = (locale: string | null) => {
+    if (!locale) return;
+    if (isSaved(locale)) {
+      clearEdit(locale);
+    } else {
+      setEdits((prev) => ({ ...prev, [locale]: { name: "", description: "" } }));
+    }
+  };
 
-  const handleSave = useCallback(() => {
+  const handleRemoveRow = (locale: string) => {
+    if (isSaved(locale)) setEdits((prev) => ({ ...prev, [locale]: null }));
+    else clearEdit(locale);
+  };
+
+  const handleFieldChange = (
+    { locale, name, description }: EditableRow,
+    change: Partial<Pick<EditableRow, "name" | "description">>,
+  ) =>
+    setEdits((prev) => ({
+      ...prev,
+      [locale]: { ...(prev[locale] ?? { name, description }), ...change },
+    }));
+
+  const handleSave = () => {
     const items = rows
       .filter((r) => r.name.trim() && r.description.trim())
       .map((r) => ({
@@ -100,8 +93,15 @@ export default function LocalizationEditor({
         name: r.name.trim(),
         description: r.description.trim(),
       }));
-    onSave(items);
-  }, [rows, onSave]);
+    // A row without a name or description is not sent, so its text stays unsaved.
+    const unsent = new Set(
+      rows.map((r) => r.locale).filter((l) => !items.some((i) => i.locale === l)),
+    );
+    const sent = Object.fromEntries(
+      Object.entries(edits).filter(([locale]) => !unsent.has(locale)),
+    );
+    onSave(items, () => setEdits((current) => dropSaved(current, sent)));
+  };
 
   const [jsonOpened, { open: openJson, close: closeJson }] =
     useDisclosure(false);
@@ -111,7 +111,7 @@ export default function LocalizationEditor({
   const handleJsonImport = useCallback(() => {
     try {
       const parsed = JSON.parse(jsonValue);
-      const items: EditableRow[] = [];
+      const items: LocalizationCreate[] = [];
 
       // Support both array and object formats
       // Array: [{"locale":"en-US","name":"...","description":"..."}]
@@ -119,7 +119,7 @@ export default function LocalizationEditor({
       if (Array.isArray(parsed)) {
         for (const item of parsed) {
           if (item.locale && item.name && item.description) {
-            items.push({ ...item, isNew: true });
+            items.push(item);
           }
         }
       } else if (typeof parsed === "object") {
@@ -130,7 +130,6 @@ export default function LocalizationEditor({
               locale,
               name: v.name,
               description: v.description,
-              isNew: true,
             });
           }
         }
@@ -141,15 +140,15 @@ export default function LocalizationEditor({
         return;
       }
 
-      // Merge: update existing rows, add new ones
-      setRows((prev) => {
-        const existing = new Map(prev.map((r) => [r.locale, r]));
-        for (const item of items) {
-          existing.set(item.locale, item);
-        }
-        return Array.from(existing.values());
-      });
-      setDirty(true);
+      setEdits((prev) => ({
+        ...prev,
+        ...Object.fromEntries(
+          items.map(({ locale, name, description }) => [
+            locale,
+            { name, description },
+          ]),
+        ),
+      }));
       setJsonError("");
       closeJson();
       setJsonValue("");
@@ -276,11 +275,7 @@ export default function LocalizationEditor({
                       placeholder="Display name"
                       value={row.name}
                       onChange={(e) =>
-                        handleFieldChange(
-                          row.locale,
-                          "name",
-                          e.currentTarget.value,
-                        )
+                        handleFieldChange(row, { name: e.currentTarget.value })
                       }
                       error={row.name.length > 30 ? `${row.name.length}/30` : undefined}
                       maxLength={30}
@@ -292,11 +287,9 @@ export default function LocalizationEditor({
                       placeholder="Description (max 55 chars)"
                       value={row.description}
                       onChange={(e) =>
-                        handleFieldChange(
-                          row.locale,
-                          "description",
-                          e.currentTarget.value,
-                        )
+                        handleFieldChange(row, {
+                          description: e.currentTarget.value,
+                        })
                       }
                       error={row.description.length > 55 ? `${row.description.length}/55` : undefined}
                       autosize

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import {
   Container,
@@ -24,6 +24,7 @@ import {
   IconTrash,
 } from "@tabler/icons-react";
 import { confirmAction } from "@/lib/confirm";
+import { dropSaved } from "@/lib/unsavedEdits";
 import {
   useRevenueCatCredential,
   useSaveRevenueCatCredential,
@@ -32,27 +33,35 @@ import {
   useRevenueCatApps,
 } from "@/lib/hooks";
 
+interface CredentialForm {
+  name: string;
+  projectId: string;
+  rcAppId: string | null;
+  secretKey: string;
+}
+
 export default function RevenueCatSettingsPage() {
-  const { id } = useParams<{ id: string }>();
-  const appId = id ?? "";
+  const { id = "" } = useParams<{ id: string }>();
+  return <RevenueCatSettings key={id} appId={id} />;
+}
+
+function RevenueCatSettings({ appId }: { appId: string }) {
   const credQuery = useRevenueCatCredential(appId);
   const saveMutation = useSaveRevenueCatCredential();
   const deleteMutation = useDeleteRevenueCatCredential();
   const testMutation = useTestRevenueCatCredential();
   const appsQuery = useRevenueCatApps(appId);
 
-  const [name, setName] = useState("");
-  const [projectId, setProjectId] = useState("");
-  const [rcAppId, setRcAppId] = useState<string | null>(null);
-  const [secretKey, setSecretKey] = useState("");
-
-  useEffect(() => {
-    if (credQuery.data) {
-      setName(credQuery.data.name);
-      setProjectId(credQuery.data.project_id);
-      setRcAppId(credQuery.data.rc_app_id ?? null);
-    }
-  }, [credQuery.data]);
+  const [edits, setEdits] = useState<Partial<CredentialForm>>({});
+  const edit = (change: Partial<CredentialForm>) =>
+    setEdits((prev) => ({ ...prev, ...change }));
+  const { name, projectId, rcAppId, secretKey }: CredentialForm = {
+    name: credQuery.data?.name ?? "",
+    projectId: credQuery.data?.project_id ?? "",
+    rcAppId: credQuery.data?.rc_app_id ?? null,
+    secretKey: "",
+    ...edits,
+  };
 
   const handleSave = () => {
     if (!projectId || !secretKey) return;
@@ -66,7 +75,7 @@ export default function RevenueCatSettingsPage() {
           secret_key: secretKey,
         },
       },
-      { onSuccess: () => setSecretKey("") },
+      { onSuccess: () => setEdits((current) => dropSaved(current, edits)) },
     );
   };
 
@@ -81,14 +90,7 @@ export default function RevenueCatSettingsPage() {
       onConfirm: () =>
         deleteMutation.mutate(
           { appId },
-          {
-            onSuccess: () => {
-              setName("");
-              setProjectId("");
-              setRcAppId(null);
-              setSecretKey("");
-            },
-          },
+          { onSuccess: () => setEdits({}) },
         ),
     });
   };
@@ -138,14 +140,14 @@ export default function RevenueCatSettingsPage() {
                   label="Display name"
                   placeholder="e.g. Production project"
                   value={name}
-                  onChange={(e) => setName(e.currentTarget.value)}
+                  onChange={(e) => edit({ name: e.currentTarget.value })}
                 />
                 <TextInput
                   label="Project ID"
                   description="Find under RevenueCat dashboard → Project settings."
                   placeholder="proj_xxx"
                   value={projectId}
-                  onChange={(e) => setProjectId(e.currentTarget.value)}
+                  onChange={(e) => edit({ projectId: e.currentTarget.value })}
                   required
                 />
                 <PasswordInput
@@ -158,7 +160,7 @@ export default function RevenueCatSettingsPage() {
                   placeholder={isConnected ? "•••••••• (unchanged)" : "sk_..."}
                   leftSection={<IconKey size={16} />}
                   value={secretKey}
-                  onChange={(e) => setSecretKey(e.currentTarget.value)}
+                  onChange={(e) => edit({ secretKey: e.currentTarget.value })}
                   required={!isConnected}
                 />
                 {apps.length > 0 ? (
@@ -170,7 +172,7 @@ export default function RevenueCatSettingsPage() {
                       label: a.name ? `${a.name} (${a.id})` : a.id,
                     }))}
                     value={rcAppId}
-                    onChange={setRcAppId}
+                    onChange={(v) => edit({ rcAppId: v })}
                     clearable
                   />
                 ) : isConnected ? (
@@ -179,7 +181,7 @@ export default function RevenueCatSettingsPage() {
                     description="Copy from RC → Project → Apps."
                     value={rcAppId ?? ""}
                     onChange={(e) =>
-                      setRcAppId(e.currentTarget.value || null)
+                      edit({ rcAppId: e.currentTarget.value || null })
                     }
                   />
                 ) : null}

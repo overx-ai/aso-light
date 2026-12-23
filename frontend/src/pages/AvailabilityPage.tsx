@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
   Alert,
@@ -30,46 +30,42 @@ import {
   useApps,
   useUpdateAppAvailability,
 } from "@/lib/hooks";
+import { disabledCodes, dropSaved } from "@/lib/unsavedEdits";
 import type { TerritoryAvailability } from "@/types";
 
 export default function AvailabilityPage() {
-  const { id: appId } = useParams<{ id: string }>();
+  const { id = "" } = useParams<{ id: string }>();
+  return <AvailabilityForm key={id} appId={id} />;
+}
+
+function AvailabilityForm({ appId }: { appId: string }) {
   const { data: apps } = useApps();
   const app = apps?.find((a) => String(a.id) === appId);
   const ascAppUrl = app?.asc_app_id
     ? `https://appstoreconnect.apple.com/apps/${app.asc_app_id}`
     : "https://appstoreconnect.apple.com";
 
-  const { data, isLoading, error, refetch, isFetching } = useAppAvailability(
-    appId ?? "",
-  );
+  const { data, isLoading, error, refetch, isFetching } =
+    useAppAvailability(appId);
   const update = useUpdateAppAvailability();
 
-  // Local working copy: server state + user toggles since last save.
-  const [disabled, setDisabled] = useState<Set<string>>(new Set());
-  const [availableInNew, setAvailableInNew] = useState(true);
+  const [switched, setSwitched] = useState<Record<string, boolean>>({});
+  const [newTerritories, setNewTerritories] = useState<boolean | null>(null);
+  const disabled = useMemo(
+    () => disabledCodes(data?.territories ?? [], switched),
+    [data, switched],
+  );
+  const availableInNew =
+    newTerritories ?? data?.available_in_new_territories ?? true;
   const [search, setSearch] = useState("");
   const [sortStatus, setSortStatus] = useState<
     DataTableSortStatus<TerritoryAvailability>
   >({ columnAccessor: "territory_name", direction: "asc" });
 
-  // Reset local state whenever server data arrives.
-  useEffect(() => {
-    if (!data) return;
-    setDisabled(
-      new Set(
-        data.territories.filter((t) => !t.available).map((t) => t.territory_code),
-      ),
-    );
-    setAvailableInNew(data.available_in_new_territories);
-  }, [data]);
-
-  const baselineDisabled = useMemo(() => {
-    if (!data) return new Set<string>();
-    return new Set(
-      data.territories.filter((t) => !t.available).map((t) => t.territory_code),
-    );
-  }, [data]);
+  const baselineDisabled = useMemo(
+    () => disabledCodes(data?.territories ?? [], {}),
+    [data],
+  );
 
   const dirty = useMemo(() => {
     if (!data) return false;
@@ -79,41 +75,37 @@ export default function AvailabilityPage() {
     return false;
   }, [data, disabled, availableInNew, baselineDisabled]);
 
-  const handleToggle = (code: string) => {
-    setDisabled((prev) => {
-      const next = new Set(prev);
-      if (next.has(code)) next.delete(code);
-      else next.add(code);
-      return next;
-    });
-  };
-
-  const handleReset = () => {
-    if (!data) return;
-    setDisabled(
-      new Set(
-        data.territories.filter((t) => !t.available).map((t) => t.territory_code),
+  const switchAll = (available: boolean) =>
+    setSwitched(
+      Object.fromEntries(
+        (data?.territories ?? []).map((t) => [t.territory_code, available]),
       ),
     );
-    setAvailableInNew(data.available_in_new_territories);
-  };
 
-  const handleEnableAll = () => setDisabled(new Set());
-
-  const handleDisableAll = () => {
-    if (!data) return;
-    setDisabled(new Set(data.territories.map((t) => t.territory_code)));
+  const handleReset = () => {
+    setSwitched({});
+    setNewTerritories(null);
   };
 
   const handleSave = () => {
-    if (!appId) return;
-    update.mutate({
-      appId,
-      data: {
-        available_in_new_territories: availableInNew,
-        disabled_territories: Array.from(disabled),
+    update.mutate(
+      {
+        appId,
+        data: {
+          available_in_new_territories: availableInNew,
+          disabled_territories: Array.from(disabled),
+        },
       },
-    });
+      {
+        onSuccess: (result) => {
+          if (result.failed_territories.length > 0) return;
+          setSwitched((current) => dropSaved(current, switched));
+          setNewTerritories((current) =>
+            current === newTerritories ? null : current,
+          );
+        },
+      },
+    );
   };
 
   const filteredRows = useMemo(() => {
@@ -258,7 +250,7 @@ export default function AvailabilityPage() {
                 size="xs"
                 variant="light"
                 color="green"
-                onClick={handleEnableAll}
+                onClick={() => switchAll(true)}
                 disabled={disabledCount === 0}
               >
                 Enable all
@@ -267,7 +259,7 @@ export default function AvailabilityPage() {
                 size="xs"
                 variant="subtle"
                 color="red"
-                onClick={handleDisableAll}
+                onClick={() => switchAll(false)}
                 disabled={availableCount === 0}
               >
                 Disable all
@@ -275,7 +267,7 @@ export default function AvailabilityPage() {
               <Switch
                 label="Auto-enable new territories Apple adds"
                 checked={availableInNew}
-                onChange={(e) => setAvailableInNew(e.currentTarget.checked)}
+                onChange={(e) => setNewTerritories(e.currentTarget.checked)}
               />
             </Group>
           </Group>
@@ -358,7 +350,12 @@ export default function AvailabilityPage() {
                       size="xs"
                       variant={row.available ? "subtle" : "light"}
                       color={row.available ? "red" : "green"}
-                      onClick={() => handleToggle(row.territory_code)}
+                      onClick={() =>
+                        setSwitched((prev) => ({
+                          ...prev,
+                          [row.territory_code]: !row.available,
+                        }))
+                      }
                     >
                       {row.available ? "Disable" : "Enable"}
                     </Button>

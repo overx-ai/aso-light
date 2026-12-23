@@ -1133,17 +1133,23 @@ function LocalizationsTab({ appId }: { appId: string }) {
   );
 
   const handleSaveSubLocs = useCallback(
-    (items: LocalizationCreate[]) => {
+    (items: LocalizationCreate[], onSaved: () => void) => {
       if (!selectedSubId) return;
-      saveSubLocs.mutate({ appId, subId: selectedSubId, localizations: items });
+      saveSubLocs.mutate(
+        { appId, subId: selectedSubId, localizations: items },
+        { onSuccess: (result) => result.failed === 0 && onSaved() },
+      );
     },
     [appId, selectedSubId, saveSubLocs],
   );
 
   const handleSaveIapLocs = useCallback(
-    (items: LocalizationCreate[]) => {
+    (items: LocalizationCreate[], onSaved: () => void) => {
       if (!selectedIapId) return;
-      saveIapLocs.mutate({ appId, iapId: selectedIapId, localizations: items });
+      saveIapLocs.mutate(
+        { appId, iapId: selectedIapId, localizations: items },
+        { onSuccess: (result) => result.failed === 0 && onSaved() },
+      );
     },
     [appId, selectedIapId, saveIapLocs],
   );
@@ -1204,6 +1210,7 @@ function LocalizationsTab({ appId }: { appId: string }) {
                 isLoading={subScreenshotLoading}
               />
               <LocalizationEditor
+                key={selectedSubId}
                 localizations={subLocalizations}
                 onSave={handleSaveSubLocs}
                 isSaving={saveSubLocs.isPending}
@@ -1242,6 +1249,7 @@ function LocalizationsTab({ appId }: { appId: string }) {
                 isLoading={iapScreenshotLoading}
               />
               <LocalizationEditor
+                key={selectedIapId}
                 localizations={iapLocalizations}
                 onSave={handleSaveIapLocs}
                 isSaving={saveIapLocs.isPending}

@@ -829,13 +829,14 @@ export function useSaveSubscriptionLocalizations() {
       return response.data;
     },
     onSuccess: (result, variables) => {
-      queryClient.invalidateQueries({
+      notifications.show(localizationSaveToast(result));
+      // Awaited, so the form drops its edits once the saved texts are loaded.
+      return queryClient.invalidateQueries({
         queryKey: queryKeys.subscriptionLocalizations(
           variables.appId,
           variables.subId,
         ),
       });
-      notifications.show(localizationSaveToast(result));
     },
     onError: () => {
       notifications.show({
@@ -880,10 +881,10 @@ export function useSaveIAPLocalizations() {
       return response.data;
     },
     onSuccess: (result, variables) => {
-      queryClient.invalidateQueries({
+      notifications.show(localizationSaveToast(result));
+      return queryClient.invalidateQueries({
         queryKey: queryKeys.iapLocalizations(variables.appId, variables.iapId),
       });
-      notifications.show(localizationSaveToast(result));
     },
     onError: () => {
       notifications.show({
@@ -2417,15 +2418,15 @@ export function useSaveRevenueCatCredential() {
     },
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({
-        queryKey: queryKeys.rcCredential(variables.appId),
-      });
-      queryClient.invalidateQueries({
         queryKey: queryKeys.app(variables.appId),
       });
       notifications.show({
         title: "RevenueCat connected",
         message: "Saved RevenueCat credentials.",
         color: "green",
+      });
+      return queryClient.invalidateQueries({
+        queryKey: queryKeys.rcCredential(variables.appId),
       });
     },
     onError: () => {
@@ -2444,11 +2445,10 @@ export function useDeleteRevenueCatCredential() {
     mutationFn: async (params: { appId: string }): Promise<void> => {
       await api.delete(`/apps/${params.appId}/revenuecat/credential`);
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: (_data, variables) =>
       queryClient.invalidateQueries({
         queryKey: queryKeys.rcCredential(variables.appId),
-      });
-    },
+      }),
   });
 }
 

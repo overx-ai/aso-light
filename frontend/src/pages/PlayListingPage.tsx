@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useParams } from "react-router-dom";
 import {
   Alert,
@@ -27,6 +27,7 @@ import {
 } from "@tabler/icons-react";
 import CharLimitCounter from "@/components/metadata/CharLimitCounter";
 import {
+  applyTranslation,
   buildListingChanges,
   EMPTY_LISTING,
   exceedsLimits,
@@ -225,7 +226,10 @@ function PlayImagesSection({
 
 export default function PlayListingPage() {
   const { id } = useParams<{ id: string }>();
-  const appId = Number(id);
+  return <PlayListingEditor key={id} appId={Number(id)} />;
+}
+
+function PlayListingEditor({ appId }: { appId: number }) {
   const { data: apps } = usePlayApps();
   const { data, isLoading, isError, refetch, isFetching } =
     usePlayListing(appId);
@@ -239,6 +243,10 @@ export default function PlayListingPage() {
   const [hold, setHold] = useState(false);
 
   const loaded = useMemo(() => toListingMap(data?.listings ?? []), [data]);
+  const latestLoaded = useRef(loaded);
+  useEffect(() => {
+    latestLoaded.current = loaded;
+  }, [loaded]);
   const languages = useMemo(
     () => [...new Set([...Object.keys(loaded), ...Object.keys(edits)])],
     [loaded, edits],
@@ -259,7 +267,10 @@ export default function PlayListingPage() {
     if (!current) return;
     setEdits((prev) => ({
       ...prev,
-      [current]: { ...valuesOf(current), [field]: value },
+      [current]: {
+        ...(prev[current] ?? loaded[current] ?? EMPTY_LISTING),
+        [field]: value,
+      },
     }));
   };
 
@@ -280,6 +291,7 @@ export default function PlayListingPage() {
 
   const translateField = (field: (typeof PLAY_TEXT_FIELDS)[number]) => {
     if (!current || !defaultLanguage) return;
+    const replaces = valuesOf(current)[field.key];
     translate.mutate(
       {
         text: valuesOf(defaultLanguage)[field.key],
@@ -287,7 +299,17 @@ export default function PlayListingPage() {
         target_language: current,
         field_kind: field.kind,
       },
-      { onSuccess: (res) => setField(field.key, res.text) },
+      {
+        onSuccess: ({ text }) =>
+          setEdits((prev) =>
+            applyTranslation(prev, latestLoaded.current, {
+              language: current,
+              field: field.key,
+              replaces,
+              text,
+            }),
+          ),
+      },
     );
   };
 
