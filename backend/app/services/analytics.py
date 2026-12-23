@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -415,10 +415,10 @@ async def sync_app_analytics(
 
     cutoff = date.today() - timedelta(days=days - 1)
     summary: list[dict[str, Any]] = []
-    total = 0
 
-    for enrollment in enrollments:
-        for report_kind, category, report_names in _REPORTS:
+    for report_kind, category, report_names in _REPORTS:
+        instances: list[tuple[date, dict[str, Any], str]] = []
+        for enrollment in enrollments:
             report = await asc_analytics.find_report(
                 client,
                 request_id=enrollment.asc_request_id,
@@ -427,69 +427,98 @@ async def sync_app_analytics(
             )
             if report is None:
                 continue
-            written = await _ingest_report(
-                session,
-                client=client,
-                app=app,
-                report_id=str(report["id"]),
-                report_kind=report_kind,
-                cutoff=cutoff,
-            )
-            total += written
-            summary.append(
-                {
-                    "access_type": enrollment.access_type,
-                    "report_kind": report_kind,
-                    "rows": written,
-                }
-            )
-        enrollment.last_synced_at = datetime.now(timezone.utc)
+            entry = {
+                "access_type": enrollment.access_type,
+                "report_kind": report_kind,
+                "rows": 0,
+            }
+            summary.append(entry)
+            for instance in await asc_analytics.list_instances(
+                client, report_id=str(report["id"])
+            ):
+                attrs = instance.get("attributes") or {}
+                processed = _parse_date(attrs.get("processingDate")) or date.min
+                if date.min < processed < cutoff:
+                    continue
+                instances.append((processed, entry, str(instance["id"])))
+        await _ingest_instances(
+            session, client=client, app=app, report_kind=report_kind, instances=instances,
+        )
 
+    now = datetime.now(timezone.utc)
+    for enrollment in enrollments:
+        enrollment.last_synced_at = now
     await session.commit()
+    total = sum(entry["rows"] for entry in summary)
     return {"enrolled": True, "rows": total, "reports": summary}
 
 
-async def _ingest_report(
+async def _ingest_instances(
     session: AsyncSession,
     *,
     client: ASCClient,
     app: App,
-    report_id: str,
     report_kind: str,
-    cutoff: date,
-) -> int:
-    """Download and upsert every in-window segment of one report."""
-    written = 0
-    for instance in await asc_analytics.list_instances(
-        client, report_id=report_id
-    ):
-        attrs = instance.get("attributes") or {}
-        processing_date = _parse_date(attrs.get("processingDate"))
-        if processing_date is not None and processing_date < cutoff:
-            continue
-        for segment in await asc_analytics.list_segments(
-            client, instance_id=str(instance["id"])
-        ):
-            seg_attrs = segment.get("attributes") or {}
-            url = seg_attrs.get("url")
-            if not url:
-                continue
-            raw = await asc_analytics.download_segment(client, url=url)
-            expected = seg_attrs.get("checksum")
-            if expected and not _checksum_ok(raw, expected):
-                logger.warning(
-                    "analytics segment checksum mismatch, skipping (report=%s)",
-                    report_id,
-                )
-                continue
-            rows = to_fact_rows(
-                parse_segment(raw, report_kind=report_kind),
-                app_id=app.id,
-                credential_id=app.credential_id,
-                report_kind=report_kind,
+    instances: list[tuple[date, dict[str, Any], str]],
+) -> None:
+    """Store the instances (processing date, summary entry, id) and count their rows.
+
+    An instance repeats earlier days, and the newest one replaces the whole day:
+    https://developer.apple.com/documentation/analytics-reports/data-completeness-corrections
+    Going newest first, a sync that stops halfway never stores older numbers over newer ones.
+    """
+    stored_days: set[date] = set()
+    for _, entry, instance_id in sorted(instances, key=lambda i: i[0], reverse=True):
+        parsed = await _read_instance(client, instance_id, report_kind)
+        if parsed is None:
+            logger.warning(
+                "analytics segment checksum mismatch, skipping %s instance %s of app %s",
+                report_kind, instance_id, app.id,
             )
-            written += await upsert_rows(session, rows)
-    return written
+            continue
+        parsed = [row for row in parsed if row["date"] not in stored_days]
+        days = {row["date"] for row in parsed}
+        if not days:
+            continue
+        await session.execute(
+            delete(AppAnalyticsDaily).where(
+                AppAnalyticsDaily.app_id == app.id,
+                AppAnalyticsDaily.report_kind == report_kind,
+                AppAnalyticsDaily.date.in_(days),
+            )
+        )
+        entry["rows"] += await upsert_rows(session, to_fact_rows(
+            parsed, app_id=app.id, credential_id=app.credential_id, report_kind=report_kind,
+        ))
+        # SQLite allows one writer: an open write would block every other save
+        # during the next downloads.
+        await session.commit()
+        stored_days |= days
+
+
+async def _read_instance(
+    client: ASCClient, instance_id: str, report_kind: str,
+) -> list[dict[str, Any]] | None:
+    """All segments of one instance added up; None if one is damaged.
+
+    The rows replace the stored ones, so a partial sum would lower good numbers.
+    """
+    merged: dict[tuple, dict[str, Any]] = {}
+    for segment in await asc_analytics.list_segments(client, instance_id=instance_id):
+        attrs = segment.get("attributes") or {}
+        url = attrs.get("url")
+        if not url:
+            continue
+        raw = await asc_analytics.download_segment(client, url=url)
+        expected = attrs.get("checksum")
+        if expected and not _checksum_ok(raw, expected):
+            return None
+        for row in parse_segment(raw, report_kind=report_kind):
+            key = (row["date"], *(row[name] for name in _DIMENSION_COLUMNS.values()))
+            if (total := merged.setdefault(key, row)) is not row:
+                for name in _ALL_METRICS:
+                    total[name] += row[name]
+    return list(merged.values())
 
 
 def _checksum_ok(raw: bytes, expected: str) -> bool:

@@ -1,7 +1,7 @@
 ---
 id: 141
 title: "An analytics sync locks the database while it downloads"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23
@@ -13,7 +13,7 @@ release:
 
 # BUG 141 - An analytics sync locks the database while it downloads
 
-> **TL;DR** — On SQLite, an analytics sync blocks every other save until all of Apple's reports are downloaded. Someone saving in the app meanwhile can get an error. The daily job (spec 027) makes this happen once a day for each enrolled app.
+> **TL;DR** — On SQLite, an analytics sync blocked every other save until all of Apple's reports were downloaded, so saving something meanwhile could fail. The sync now saves in small steps between the downloads.
 
 ## Symptom
 
@@ -25,8 +25,8 @@ Start an analytics sync with two or more report segments and save something else
 
 ## Fix
 
-Commit after each segment. The upserts can be repeated safely, so a sync that stops halfway leaves correct rows and the next one adds the rest.
+Each report instance is downloaded completely, then written and committed at once. No request to Apple happens while a write is open. A sync that stops halfway keeps the instances it has written; the next one repeats them.
 
 ## Regression test
 
-`backend/tests/test_analytics_sync_lock.py`: a second session writes during the second download.
+`backend/tests/test_analytics_sync_lock.py::test_another_save_works_during_a_download`.

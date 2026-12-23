@@ -12,6 +12,10 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — analytics numbers and saving during a sync (2026-12-23)
+- Stored impressions, page views and downloads could be too low: numbers split over two of Apple's files were not added up, and an older file could replace a newer one ([bug 143](bugs/143-stored-analytics-numbers-can-be-too-low.md)). Sync each app's analytics once to correct the last 30 days.
+- Saving something during an analytics sync no longer fails with a locked database ([bug 141](bugs/141-analytics-sync-locks-the-database.md)).
+
 ### Added — daily sync without anyone pressing Sync (2026-12-23)
 - `make sync-daily` refreshes prices, analytics, keyword ranks and visibility watches of every App Store app; `make install-sync` runs it every day at 4:30 on a Mac, `make uninstall-sync` stops that ([spec 027](specs/027-daily-unattended-sync.md)). A failure in one app does not stop the others. Searches are 3.5 seconds apart, so Apple does not block the address.
 
