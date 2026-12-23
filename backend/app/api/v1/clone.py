@@ -938,7 +938,7 @@ async def _retry_revenuecat_part(
     """Finish the RevenueCat half of an operation whose Apple half is complete.
 
     The cloners must not run again on a finished product: some of their steps
-    write each time (availability, screenshot, an IAP's whole price schedule),
+    write each time (availability, screenshot),
     and by now the product may be in review or live.
     """
     if previous.source_kind == "subscription":

@@ -27,17 +27,24 @@ LATER, LATER_STILL = "2999-01-01", "2999-02-01"
 REFUSED = ASCAPIError(500, {"errors": [{"detail": "server error"}]})
 
 
-def _price(territory: str, tier: str, start: str | None = None, end: str | None = None) -> dict:
+def _price(
+    territory: str, tier: str, start: str | None = None, end: str | None = None, product: str = SOURCE,
+) -> dict:
     return {
-        "territory_code": territory, "price_point_id": compute_price_point_id(SOURCE, territory, tier),
+        "territory_code": territory, "price_point_id": compute_price_point_id(product, territory, tier),
         "start_date": start, "end_date": end,
     }
 
 
 class _Pricing:
-    def __init__(self, schedule: list[dict] | ASCAPIError, base: str | ASCAPIError = "USA") -> None:
+    def __init__(
+        self, schedule: list[dict] | ASCAPIError, base: str | ASCAPIError = "USA",
+        on_target: list[dict] | ASCAPIError = [], target_base: str = "USA",
+    ) -> None:
         self.schedule = schedule
         self.base = base
+        self.on_target = on_target
+        self.target_base = target_base
         self.sent: list[dict] = []
         self.target = f"{TARGET}{uuid.uuid4().hex[:8]}"
 
@@ -50,12 +57,15 @@ class _Pricing:
     async def create_iap(self, **_kwargs):
         return {"id": self.target}
 
-    async def list_iap_schedule_entries(self, _asc_iap_id):
-        if isinstance(self.schedule, ASCAPIError):
-            raise self.schedule
-        return self.schedule
+    async def list_iap_schedule_entries(self, asc_iap_id):
+        schedule = self.on_target if asc_iap_id == self.target else self.schedule
+        if isinstance(schedule, ASCAPIError):
+            raise schedule
+        return schedule
 
-    async def get_iap_base_territory(self, _asc_iap_id):
+    async def get_iap_base_territory(self, asc_iap_id):
+        if asc_iap_id == self.target:
+            return self.target_base
         if isinstance(self.base, ASCAPIError):
             raise self.base
         return self.base
@@ -138,9 +148,43 @@ def test_planned_changes_are_copied_and_past_prices_are_not():
     ] == [("USA", "2", None, LATER), ("USA", "3", LATER, None), ("FRA", "4", LATER, LATER_STILL)]
 
 
-@pytest.mark.parametrize(
-    "pricing", [_Pricing(REFUSED), _Pricing([_price("USA", "1")], base=REFUSED)], ids=["schedule", "base-territory"],
-)
+def test_a_retry_sends_nothing_when_the_new_product_has_the_same_prices():
+    """Bug 156."""
+    pricing = _Pricing(
+        [_price("USA", "1", "2001-01-01", LATER), _price("USA", "2", LATER), _price("DEU", "3")],
+        on_target=[
+            _price("DEU", "3", product=TARGET), _price("USA", "2", LATER, product=TARGET),
+            _price("USA", "1", product=TARGET),
+        ],
+    )
+
+    result = run_async(_clone(pricing))
+
+    assert _step(result) == ("price_schedule", "done")
+    assert result["errors"] == pricing.sent == []
+
+
+@pytest.mark.parametrize(("on_target", "base", "named"), [
+    ([_price("USA", "1", product=TARGET), _price("DEU", "9", product=TARGET)], "USA", "DEU"),
+    ([_price("USA", "1", product=TARGET)], "USA", "DEU"),
+    ([_price(c, t, product=TARGET) for c, t in (("USA", "1"), ("DEU", "3"), ("FRA", "3"))], "USA", "FRA"),
+    ([_price("USA", "1", product=TARGET), _price("DEU", "3", end=LATER, product=TARGET)], "USA", "DEU"),
+    ([_price("USA", "1", product=TARGET), _price("DEU", "3", product=TARGET)], "DEU", "base country DEU"),
+], ids=["other-price", "missing", "added", "end-date", "base"])
+def test_prices_set_by_hand_on_the_new_product_are_named_and_kept(on_target, base, named):
+    pricing = _Pricing([_price("USA", "1"), _price("DEU", "3")], on_target=on_target, target_base=base)
+
+    result = run_async(_clone(pricing))
+
+    assert pricing.sent == []
+    assert _step(result) == ("price_schedule", "failed")
+    [error] = result["errors"]
+    assert f": {named}" in error
+
+
+@pytest.mark.parametrize("pricing", [
+    _Pricing(REFUSED), _Pricing([_price("USA", "1")], base=REFUSED), _Pricing([_price("USA", "1")], on_target=REFUSED),
+], ids=["schedule", "base-territory", "new-product"])
 def test_unreadable_prices_fail_the_step_and_send_nothing(pricing):
     result = run_async(_clone(pricing))
 

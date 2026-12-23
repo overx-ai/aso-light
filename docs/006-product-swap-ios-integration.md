@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-05-09
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # 006 — Product Swap & iOS Integration
@@ -99,7 +99,9 @@ product cannot be read, the step fails and no price is sent: retry later. If App
 prices or introductory offers are copied, that step stops and names the countries not tried
 ([bug 154](bugs/154-price-writes-keep-trying-during-an-outage.md)): retry later. If every retry stops at the same country,
 add its price or offer to the new product in App Store Connect, then retry. An IAP is copied with its planned
-changes and base territory ([bug 087](bugs/087-iap-clone-without-prices-reports-success.md)).
+changes and base territory ([bug 087](bugs/087-iap-clone-without-prices-reports-success.md)). If the new
+IAP already has prices and they differ, none is changed and the countries are named: correct them, or leave
+intended ones, finish the other failed steps and retry after the approval ([bug 156](bugs/156-iap-clone-retry-replaces-prices-set-by-hand.md)).
 
 An introductory offer whose country Apple does not name is reported and not copied. If a
 retry says the same, add the offers the new product lacks in App Store Connect. Then clone

@@ -104,6 +104,12 @@ PRICE_DIFFERS_DETAIL = (
     "same archive and RevenueCat options, but without prices and any other part that the new "
     "product already has."
 )
+IAP_PRICES_DIFFER_DETAIL = (
+    "The new product already has prices that differ from the old one's, so none was changed: "
+    "{countries}. Correct them in App Store Connect, then retry. If they are intended, leave "
+    "them and finish the other failed steps: a retry after Apple approves the new product goes "
+    "on without this one."
+)
 PRICE_TERRITORY_MISSING_DETAIL = "Apple returned a price without its country."
 SCREENSHOT_NOT_COPIED_DETAIL = "source screenshot could not be downloaded"
 OFFER_WITHOUT_COUNTRY_DETAIL = (
@@ -243,8 +249,7 @@ def _refuse_past_review(
 ) -> dict | None:
     """The clone result that stops a run onto a product Apple has already approved.
 
-    The copy steps replace its availability, screenshot and an IAP's whole price
-    schedule, which would hit a live product.
+    The copy steps replace its availability and screenshot, which would hit a live product.
     """
     state = (existing.get("attributes") or {}).get("state")
     if state not in _PAST_REVIEW_STATES or not any(
@@ -964,6 +969,21 @@ class SubscriptionCloner:
 # ---------------------------------------------------------------------------
 
 
+def _schedule_keys(entries: list[dict]) -> set[tuple]:
+    """What makes two prices of different products the same: the id names the product too.
+
+    Apple may leave out an end date on which the territory's next price starts.
+    """
+    starts = {(entry["territory_code"], entry["start_date"]) for entry in entries}
+    return {
+        (
+            entry["territory_code"], decode_tier_num(entry["price_point_id"]), entry["start_date"],
+            None if (entry["territory_code"], entry["end_date"]) in starts else entry["end_date"],
+        )
+        for entry in entries
+    }
+
+
 class IAPCloner:
     def __init__(
         self,
@@ -979,12 +999,10 @@ class IAPCloner:
         self.app_id = app_id
         self.app_asc_id = app_asc_id
 
-    async def _copy_price_schedule(self, source_asc_id: str, new_asc_id: str) -> tuple[str, str]:
-        """Give the target the source's prices, planned changes and base territory.
-
-        Returns the step's status and detail. Read from Apple: the local copy can be old or empty.
-        """
-        schedule = await self.pricing.list_iap_schedule_entries(source_asc_id)
+    async def _prices_to_copy(self, asc_iap_id: str) -> tuple[list[dict], list[dict]]:
+        """The prices in effect, undated, and the planned changes, read from Apple: the local
+        copy can be old or empty."""
+        schedule = await self.pricing.list_iap_schedule_entries(asc_iap_id)
         today = datetime.now(APPLE_PRICING_TZ).date()
         current = [
             # A past start date is refused; an undated price applies at once.
@@ -994,20 +1012,42 @@ class IAPCloner:
         planned = _one_price_per_start(
             [entry for entry in schedule if (entry["start_date"] or "") > today.isoformat()],
         )
-        if not current and not planned:
+        return current, planned
+
+    async def _copy_price_schedule(self, source_asc_id: str, new_asc_id: str) -> tuple[str, str]:
+        """Give the target the source's prices, planned changes and base territory.
+
+        Returns the step's status and detail. A write replaces the whole schedule, so a
+        target that already has prices is only compared.
+        """
+        current, planned = await self._prices_to_copy(source_asc_id)
+        wanted = [*current, *planned]
+        if not wanted:
             return "skipped", "source has no prices"
-        await self.pricing.set_iap_price(
-            iap_id=new_asc_id,
-            price_entries=[
-                # A price point id names its product; the tier inside is the same for every IAP.
-                entry | {"price_point_id": compute_price_point_id(
-                    new_asc_id, entry["territory_code"], decode_tier_num(entry["price_point_id"]),
-                )}
-                for entry in (*current, *planned)
-            ],
-            base_territory_alpha3=await self.pricing.get_iap_base_territory(source_asc_id),
-        )
-        detail = f"{len({entry['territory_code'] for entry in (*current, *planned)})} territories"
+        base = await self.pricing.get_iap_base_territory(source_asc_id)
+        held = [entry for part in await self._prices_to_copy(new_asc_id) for entry in part]
+        if held:
+            different = sorted({code for code, *_ in _schedule_keys(wanted) ^ _schedule_keys(held)})
+            held_base = await self.pricing.get_iap_base_territory(new_asc_id)
+            if held_base != base:
+                different.insert(0, f"base country {held_base} instead of {base}")
+            if different:
+                raise ASCAPIError(409, {"errors": [{
+                    "detail": IAP_PRICES_DIFFER_DETAIL.format(countries=named_territories(different)),
+                }]})
+        else:
+            await self.pricing.set_iap_price(
+                iap_id=new_asc_id,
+                price_entries=[
+                    # A price point id names its product; the tier inside is the same for every IAP.
+                    entry | {"price_point_id": compute_price_point_id(
+                        new_asc_id, entry["territory_code"], decode_tier_num(entry["price_point_id"]),
+                    )}
+                    for entry in wanted
+                ],
+                base_territory_alpha3=base,
+            )
+        detail = f"{len({entry['territory_code'] for entry in wanted})} territories"
         return "done", f"{detail}, {len(planned)} planned changes" if planned else detail
 
     async def clone(
@@ -1147,7 +1187,7 @@ class IAPCloner:
                 ))
                 errors.append(f"localizations: {asc_error_detail(exc)}")
 
-        # Step 4: price schedule (single bulk call replaces all manual prices)
+        # Step 4: price schedule
         if scope.get("price_schedule", True):
             steps.append(_step("price_schedule", "running"))
             try:

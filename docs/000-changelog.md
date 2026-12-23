@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-04-26
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # 000 - Changelog
@@ -11,6 +11,9 @@ updated: 2026-12-23
 > out. Nothing to do unless you are about to cut a release.
 
 ## [Unreleased]
+
+### Fixed — a clone retry keeps in-app purchase prices set by hand (2026-12-24)
+- If the new in-app purchase already has other prices, a retry changes none and names the countries ([bug 156](bugs/156-iap-clone-retry-replaces-prices-set-by-hand.md)).
 
 ### Fixed — a price apply stops when Apple is down (2026-12-23)
 - Applying or cloning subscription prices stops at the first failure that means an outage and names the countries not tried ([bug 154](bugs/154-price-writes-keep-trying-during-an-outage.md)).
