@@ -4,7 +4,7 @@ title: "A subscription clone copies prices from a partial or stale local cache"
 status: open
 priority: p2
 created: 2026-12-02
-updated: 2026-12-02
+updated: 2026-12-23
 source: bug 042 review
 repo: aso-light
 files: backend/app/services/asc/clone.py, backend/tests/test_clone_price_source.py
@@ -17,6 +17,8 @@ files: backend/app/services/asc/clone.py, backend/tests/test_clone_price_source.
 ## Symptom
 
 `SubscriptionCloner.clone` step 5 iterates local `SubscriptionPrice` rows. Territories missing from the cache are not priced on the clone and no error is recorded. A cached row with `price_point_id is None` is counted as copied.
+
+A second case: the cache is empty, a country has a monthly price now and an upfront price that starts later. The clone finds "nothing to copy" and does not mention the later price.
 
 ## Root cause
 

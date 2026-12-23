@@ -335,9 +335,10 @@ def test_an_offer_where_the_price_starts_later_is_left_alone(apple, apply):
 def test_a_country_with_only_the_monthly_price_gets_and_loses_no_trial(apple, apply):
     apple.price("USA", "FRA", "DEU")
     apple.only_monthly = {"FRA", "DEU"}
-    apple.offers = [_offer("fr", "FRA")]
-    apply()
+    apple.offers = [_offer("fr", "FRA", duration="ONE_MONTH")]
+    result = apply()
     assert apple.calls == [("create", "USA")]
+    assert "Left unchanged" in result.intro_offer_error and "FR" in result.intro_offer_error
 
 
 def test_a_monthly_price_does_not_confirm_an_upfront_write(apple, apply):
@@ -345,7 +346,8 @@ def test_a_monthly_price_does_not_confirm_an_upfront_write(apple, apply):
     apple.only_monthly = {"FRA"}
     apple.price_error = ASCNetworkError(TimeoutError())
     apple.offers = [_offer("us", "USA"), _offer("de", "DEU")]
-    apply("FR")
+    result = apply("FR")
+    assert (result.applied, result.failed) == (0, 1)
     assert apple.deleted() == []
 
 

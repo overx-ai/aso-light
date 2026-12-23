@@ -99,11 +99,11 @@ only what Apple reports, never the local price rows, so no sync is needed.
 | price in effect; the wanted trial, also beside a monthly-plan offer | kept |
 | price in effect; one different offer | deleted, then created at once |
 | no price, now or scheduled; one offer | deleted |
-| a price for the monthly plan only | no trial created or deleted; an offer there is named |
+| a price for the monthly plan only | no trial created or deleted; the wanted trial counts as kept, any other offer is named |
 | several offers, an offer that has not started, one for the monthly plan, unreadable attributes, a territory we do not know, or a territory named only in the offer id | left alone and named |
 
 - A failed, unreadable or incomplete read of prices or offers, or one without a territory, changes nothing.
-- If Apple reports no prices at all, or lacks any territory this apply sent a price to, no offer is removed as an orphan.
+- If Apple reports no prices at all, or no upfront price for a territory this apply sent one to, no offer is removed as an orphan.
 - Apple has no update for offers. A create that fails after its delete leaves the territory without a trial. A
   delete or create with an unknown outcome may do so. Both are in `intro_offer_lost_territories`, and no further offer
   is replaced in that apply. The old offer is not restored.

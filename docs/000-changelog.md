@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — the monthly plan's price is never taken for the yearly one (2026-12-23)
+- For a yearly subscription that also sells the monthly plan with a 12-month commitment, a sync could store the monthly price. Sync the prices of such a subscription once before you apply or clone ([bug 080](bugs/080-price-sync-ignores-plan-type.md)).
+
 ### Fixed — a swap keeps a product on sale whose monthly plan was not copied (2026-12-23)
 - A clone does not copy the monthly plan with a 12-month commitment. It now warns about that, leaves the old product on sale and can be retried once the new product has the plan ([bug 102](bugs/102-swap-archives-a-product-whose-monthly-plan-is-not-copied.md)).
 

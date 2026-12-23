@@ -150,3 +150,21 @@ def test_the_upfront_price_wins_over_the_monthly_plan(upfront_plan, monthly_star
         ASCPricingService(_OnePage(page)).get_subscription_prices("sub-1", today=TODAY)
     )
     assert {r["territory_code"]: r["customer_price"] for r in found} == {"USA": 49.99}
+
+
+@pytest.mark.parametrize("monthly_first", [True, False])
+def test_the_first_upfront_date_is_found_beside_the_monthly_plan(monthly_first):
+    from app.services.asc.pricing import NO_UPFRONT_PRICE, ASCPricingService
+
+    rows = [
+        _plan_row("m1", "USA", "pp", None, "MONTHLY"),
+        _plan_row("m2", "FRA", "pp", None, "MONTHLY"),
+        _plan_row("m3", "DEU", "pp", None, "MONTHLY"),
+        _plan_row("u1", "USA", "pp", None, "UPFRONT"),
+        _plan_row("u2", "FRA", "pp", "2026-10-04", "UPFRONT"),
+    ]
+    page = {"data": rows if monthly_first else rows[::-1], "links": {}}
+    found = run_async(
+        ASCPricingService(_OnePage(page)).get_subscription_price_territories("sub-1")
+    )
+    assert found == {"USA": "", "FRA": "2026-10-04", "DEU": NO_UPFRONT_PRICE}
