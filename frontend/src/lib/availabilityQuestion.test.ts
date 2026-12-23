@@ -22,6 +22,15 @@ describe("availabilityQuestion", () => {
     );
   });
 
+  it("does not count a country that is only being turned on", () => {
+    expect(availabilityQuestion(territories, off("France"))).toContain(
+      "It stays on sale in 5 countries.",
+    );
+    expect(
+      availabilityQuestion(territories, off(...NAMES.slice(0, 6))),
+    ).toContain("the app is off sale everywhere");
+  });
+
   it("names at most five", () => {
     expect(
       availabilityQuestion(territories, off(...NAMES.slice(1))),

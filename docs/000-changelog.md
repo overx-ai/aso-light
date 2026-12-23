@@ -12,6 +12,10 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — six more actions ask first (2026-12-23)
+- Turning countries off, removing a keyword, a competitor, a negative keyword or a price preset, and "Block" on a search term no longer run on one click ([bug 084](bugs/084-more-one-click-actions-without-a-confirm.md)).
+- With every country switched off, Availability explains why it cannot be saved.
+
 ### Fixed — an App Store Connect key can be deleted (2026-12-23)
 - Deleting a key always failed in the app. It works now, and the dialog names the apps and data that go with it ([bug 083](bugs/083-asc-credential-cannot-be-deleted.md)).
 - Deleting an Apple or Google Play key removes everything stored for its apps. Before, rows could stay behind and show up under a new app.

@@ -14,8 +14,17 @@ export function availabilityQuestion(
     .map((t) => t.territory_name);
   if (turnedOff.length === 0) return null;
 
+  // Apple may refuse or not list a country that is being turned on, so only those on now count.
+  const staying = territories.filter(
+    (t) => t.available && !disabled.has(t.territory_code),
+  ).length;
+  const outcome =
+    staying > 0
+      ? `It stays on sale in ${countries(staying)}.`
+      : "No country where it is on sale now stays on: if Apple does not turn on the new ones, the app is off sale everywhere.";
+
   const named = turnedOff.slice(0, MAX_NAMED).join(", ");
   const rest = turnedOff.length - MAX_NAMED;
   const list = rest > 0 ? `${named} and ${rest} more` : named;
-  return `Turn off ${countries(turnedOff.length)}: ${list}? New customers there can no longer get the app. It stays on sale in ${countries(territories.length - disabled.size)}.`;
+  return `Turn off ${countries(turnedOff.length)}: ${list}? New customers there can no longer get the app. ${outcome}`;
 }

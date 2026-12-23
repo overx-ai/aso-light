@@ -205,7 +205,7 @@ function AvailabilityForm({ appId }: { appId: string }) {
 
         {data && availableCount === 0 && (
           <Alert color="yellow" icon={<IconAlertCircle size={16} />}>
-            Leave at least one country on to save. To take the app off sale
+            At least one country has to be on to save. To take the app off sale
             everywhere, use{" "}
             <Anchor
               href={ascAppUrl}

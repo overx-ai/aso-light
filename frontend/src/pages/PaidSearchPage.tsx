@@ -166,7 +166,7 @@ function OverviewTab({ appId }: { appId: number }) {
     if (!defaultCampaign) return;
     confirmAction({
       title: "Block search term",
-      message: `Block "${text}" (exact match) in the campaign "${defaultCampaign.name}"? Your ads there stop showing for this search right away.`,
+      message: `Block "${text}" (exact match) in the campaign "${defaultCampaign.name}"? Ads in that campaign no longer show for this search. Other campaigns are not affected.`,
       confirmLabel: "Block",
       destructive: true,
       onConfirm: () =>
