@@ -183,7 +183,7 @@ async def list_reviews(
 
     ``territory`` is an alpha-3 ISO code (e.g. ``USA``), ``rating`` filters
     1-5, and ``has_response`` filters the page in memory after fetching
-    (Apple's API has no native filter).
+    (Apple can filter only by published replies, not by pending ones).
     """
     if rating is not None and not 1 <= rating <= 5:
         raise ToolError("rating must be between 1 and 5")
@@ -392,7 +392,7 @@ async def create_reply(
     review_id: str,
     body: str,
 ) -> ReviewResponseOut:
-    """Post a developer response to a review."""
+    """Post the public reply to a review. It overwrites the reply that is there, if any."""
     _validate_reply_body(body)
     async with session_scope() as session:
         app = await resolve_app(app_id, session)
@@ -426,22 +426,28 @@ async def update_reply(
     response_id: str,
     body: str,
 ) -> ReviewResponseOut:
-    """Edit an existing developer response."""
+    """Replace the public reply to a review.
+
+    The reply can get a new ``id``: use the returned one from then on.
+    """
     _validate_reply_body(body)
     async with session_scope() as session:
         app = await resolve_app(app_id, session)
-        await _assert_response_owned(session, response_id, app.id)
+        review_id = await _assert_response_owned(session, response_id, app.id)
         client = await resolve_asc_client(app, session)
         async with client:
             svc = ASCReviewService(client)
             try:
-                data = await svc.update_response(response_id, body)
+                data = await svc.create_response(review_id, body)
             except ASCAPIError as exc:
                 raise _wrap_asc(f"update reply {response_id}", exc) from exc
 
+        response_id = data.get("id") or response_id
+        await record_response_mapping(session, response_id, review_id)
+
     attrs = data.get("attributes") or {}
     return ReviewResponseOut(
-        id=data.get("id", response_id),
+        id=response_id,
         body=attrs.get("responseBody") or body,
         last_modified_date=attrs.get("lastModifiedDate"),
         state=attrs.get("state"),

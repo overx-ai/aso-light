@@ -13,7 +13,7 @@ release:
 
 # BUG 114 - Review calls use an address with a doubled version
 
-> **TL;DR** — Reading, answering and deleting review replies most likely fails for every app, because the requests go to `/v1/v1/...`. Until fixed, answer reviews in App Store Connect.
+> **TL;DR** — Reading, answering and deleting review replies used the address `/v1/v1/...`, so the Reviews page most likely never worked. The address is right now, and existing replies are requested too. Not tried against Apple: open the Reviews page once with your key.
 
 ## Symptom
 
@@ -23,11 +23,13 @@ The address is confirmed offline with the real client: `https://api.appstoreconn
 
 `ASCClient.BASE_URL` ends in `/v1`, and all five calls in `reviews.py` start their path with `/v1/` again. The tests miss it because their fake client expects exactly that text. This has been so since the feature was added.
 
+A second fault was hidden behind it: `fields[customerReviews]` did not name `response`, so Apple would leave out the link between a review and its reply. Every review would look unanswered, and "Post reply" overwrites the reply that is public.
+
 ## Fix
 
-- Drop the `/v1` from the five paths. Do it together with [bug 113](113-update-reply-uses-a-request-apple-does-not-document.md).
-- Check the paths in all other services the same way; none has this today.
+- The paths no longer repeat the version. No other service has this fault.
+- Both reads ask for `response` ([Apple's list of fields](https://developer.apple.com/documentation/appstoreconnectapi/get-v1-apps-_id_-customerreviews), read 2026-12-23).
 
 ## Regression test
 
-With the real client on a fake transport: each review call asks for exactly one `/v1`. A guard test finds no path that starts with `/v1/` in `backend/app/services/asc`.
+`backend/tests/test_reviews.py`: with the real client on a fake transport, each call reaches the documented address and both reads ask for `response`. A guard test finds no path in `services/asc` that starts with `/v1/`.

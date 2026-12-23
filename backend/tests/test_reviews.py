@@ -13,8 +13,11 @@ is exercised at the unit level only, same as every other ASC-backed router.
 """
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import NamedTuple
 
+import httpx
 import pytest
 from pydantic import ValidationError
 
@@ -24,8 +27,10 @@ from app.api.v1.reviews import (
     _territory_to_locale,
 )
 from app.schemas.review import DraftIn, ReplyIn, TranslateReviewIn
+from app.services import asc
 from app.services.asc.reviews import RESPONSE_BODY_MAX_LEN, ASCReviewService
 from tests._async_harness import run_async
+from tests.test_asc_raw_http_removed import _Apple
 
 
 class ASCCall(NamedTuple):
@@ -58,10 +63,6 @@ class FakeASCClient:
         self.calls.append(ASCCall("POST", path, json))
         return self._lookup("POST", path)
 
-    async def _patch(self, path: str, json: dict | None = None) -> dict:
-        self.calls.append(ASCCall("PATCH", path, json))
-        return self._lookup("PATCH", path)
-
     async def _delete(self, path: str) -> None:
         self.calls.append(ASCCall("DELETE", path, None))
 
@@ -83,7 +84,7 @@ def test_list_reviews_hits_app_scoped_endpoint_with_expected_params():
     run_async(svc.list_reviews("app-1"))
 
     call = client.calls[0]
-    assert call.path == "/v1/apps/app-1/customerReviews"
+    assert call.path == "/apps/app-1/customerReviews"
     assert call.payload["include"] == "response"
     assert call.payload["sort"] == "-createdDate"
     assert "filter[territory]" not in call.payload
@@ -123,7 +124,7 @@ def test_get_review_hits_expected_path_with_include():
     run_async(svc.get_review("rev-1"))
 
     call = client.calls[0]
-    assert call.path == "/v1/customerReviews/rev-1"
+    assert call.path == "/customerReviews/rev-1"
     assert call.payload["include"] == "response"
 
 
@@ -134,7 +135,7 @@ def test_get_review_hits_expected_path_with_include():
 
 def test_create_response_posts_expected_json_api_body():
     svc, client = _service({
-        ("POST", "/v1/customerReviewResponses"): {
+        ("POST", "/customerReviewResponses"): {
             "data": {"id": "resp-1", "attributes": {"responseBody": "Thanks!"}},
         },
     })
@@ -142,7 +143,7 @@ def test_create_response_posts_expected_json_api_body():
 
     assert out["id"] == "resp-1"
     call = client.calls[0]
-    assert call.path == "/v1/customerReviewResponses"
+    assert call.path == "/customerReviewResponses"
     data = call.payload["data"]
     assert data["type"] == "customerReviewResponses"
     assert data["attributes"] == {"responseBody": "Thanks!"}
@@ -151,30 +152,40 @@ def test_create_response_posts_expected_json_api_body():
     }
 
 
-def test_update_response_patches_expected_json_api_body():
-    svc, client = _service({
-        ("PATCH", "/v1/customerReviewResponses/resp-1"): {
-            "data": {"id": "resp-1", "attributes": {"responseBody": "Updated"}},
-        },
-    })
-    out = run_async(svc.update_response("resp-1", "Updated"))
-
-    assert out["id"] == "resp-1"
-    call = client.calls[0]
-    assert call.path == "/v1/customerReviewResponses/resp-1"
-    data = call.payload["data"]
-    assert data["type"] == "customerReviewResponses"
-    assert data["id"] == "resp-1"
-    assert data["attributes"] == {"responseBody": "Updated"}
-
-
 def test_delete_response_issues_expected_delete():
     svc, client = _service()
     run_async(svc.delete_response("resp-1"))
 
     assert client.calls[0] == ASCCall(
-        "DELETE", "/v1/customerReviewResponses/resp-1", None,
+        "DELETE", "/customerReviewResponses/resp-1", None,
     )
+
+
+async def test_each_call_reaches_an_address_apple_documents(monkeypatch):
+    apple = _Apple(monkeypatch, lambda request: (
+        httpx.Response(204) if request.method == "DELETE" else httpx.Response(200, json={"data": {"id": "resp-1"}})
+    ))
+    svc = ASCReviewService(apple.client)
+
+    await svc.list_reviews("app-1")
+    await svc.get_review("rev-1")
+    await svc.create_response("rev-1", "Thanks!")
+    await svc.delete_response("resp-1")
+
+    assert [(r.method, r.url.path) for r in apple.requests] == [
+        ("GET", "/v1/apps/app-1/customerReviews"),
+        ("GET", "/v1/customerReviews/rev-1"),
+        ("POST", "/v1/customerReviewResponses"),
+        ("DELETE", "/v1/customerReviewResponses/resp-1"),
+    ]
+    # Apple leaves out a relationship that is not among the fields, and the review looks unanswered.
+    for read in apple.requests[:2]:
+        assert "response" in read.url.params["fields[customerReviews]"].split(",")
+
+
+def test_no_path_repeats_the_version_of_the_base_url():
+    services = Path(asc.__file__).parent
+    assert [p.name for p in services.rglob("*.py") if re.search(r"""["']/v1/""", p.read_text())] == []
 
 
 # ------------------------------------------------------------------

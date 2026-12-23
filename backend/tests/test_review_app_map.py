@@ -96,7 +96,6 @@ class _FakeReviewsASCClient:
         self._pages: dict[str, dict] = {}
         self._reviews: dict[str, dict] = {}
         self.created: list[tuple[str, str]] = []
-        self.updated: list[tuple[str, str]] = []
         self.deleted: list[str] = []
 
     def seed_review(
@@ -117,33 +116,22 @@ class _FakeReviewsASCClient:
         }
 
     async def _get(self, path: str, params: dict | None = None) -> dict:
-        if path.startswith("/v1/apps/") and path.endswith("/customerReviews"):
-            asc_app_id = path.split("/")[3]
+        if path.startswith("/apps/") and path.endswith("/customerReviews"):
+            asc_app_id = path.split("/")[2]
             return self._pages.get(asc_app_id, {"data": [], "included": [], "links": {}})
-        if path.startswith("/v1/customerReviews/"):
+        if path.startswith("/customerReviews/"):
             review_id = path.rsplit("/", 1)[-1]
             return self._reviews.get(review_id, {"data": {}})
         raise AssertionError(f"unexpected GET {path}")
 
     async def _post(self, path: str, json: dict | None = None) -> dict:
-        assert path == "/v1/customerReviewResponses"
+        assert path == "/customerReviewResponses"
         review_id = json["data"]["relationships"]["review"]["data"]["id"]
         body = json["data"]["attributes"]["responseBody"]
         self.created.append((review_id, body))
         return {
             "data": {
-                "id": f"resp-new-{review_id}",
-                "attributes": {"responseBody": body, "state": "PUBLISHED"},
-            },
-        }
-
-    async def _patch(self, path: str, json: dict | None = None) -> dict:
-        response_id = path.rsplit("/", 1)[-1]
-        body = json["data"]["attributes"]["responseBody"]
-        self.updated.append((response_id, body))
-        return {
-            "data": {
-                "id": response_id,
+                "id": f"resp-new-{len(self.created)}-{review_id}",
                 "attributes": {"responseBody": body, "state": "PUBLISHED"},
             },
         }
@@ -585,28 +573,40 @@ def test_rest_same_app_access_still_works(monkeypatch: pytest.MonkeyPatch):
                 current_user=current_user,
                 session=session,
             )
-        assert created.id == "resp-new-rev-A1"
+        assert created.id == "resp-new-1-rev-A1"
 
         async with _request_session() as session:
             updated = await rest_reviews.update_reply(
                 app_id=world["app_a_id"],
                 review_id="rev-A1",
-                response_id="resp-A1",
+                response_id=created.id,
                 body=ReplyIn(body="Edited"),
                 current_user=current_user,
                 session=session,
             )
-        assert updated.id == "resp-A1"
+        assert updated.id == "resp-new-2-rev-A1"
 
         async with _request_session() as session:
             await rest_reviews.delete_reply(
                 app_id=world["app_a_id"],
                 review_id="rev-A1",
-                response_id="resp-A1",
+                response_id=updated.id,
                 current_user=current_user,
                 session=session,
             )
-        assert "resp-A1" in world["client"].deleted
+        assert world["client"].created == [("rev-A1", "Thanks!"), ("rev-A1", "Edited")]
+        assert world["client"].deleted == [updated.id]
+
+        with pytest.raises(HTTPException) as exc_info:
+            async with _request_session() as session:
+                await rest_reviews.delete_reply(
+                    app_id=world["app_a_id"],
+                    review_id="rev-A1",
+                    response_id=created.id,
+                    current_user=current_user,
+                    session=session,
+                )
+        assert exc_info.value.status_code == 404
 
     run_async(go())
 
@@ -715,17 +715,21 @@ def test_mcp_same_app_access_still_works(monkeypatch: pytest.MonkeyPatch):
         created = await mcp_reviews.create_reply(
             app_id=world["app_a_id"], review_id="rev-A1", body="Thanks!",
         )
-        assert created.id == "resp-new-rev-A1"
+        assert created.id == "resp-new-1-rev-A1"
 
         updated = await mcp_reviews.update_reply(
-            app_id=world["app_a_id"], response_id="resp-A1", body="Edited",
+            app_id=world["app_a_id"], response_id=created.id, body="Edited",
         )
-        assert updated.id == "resp-A1"
+        assert updated.id == "resp-new-2-rev-A1"
 
         result = await mcp_reviews.delete_reply(
-            app_id=world["app_a_id"], response_id="resp-A1",
+            app_id=world["app_a_id"], response_id=updated.id,
         )
         assert result == {"detail": "Response deleted"}
-        assert "resp-A1" in world["client"].deleted
+        assert world["client"].created == [("rev-A1", "Thanks!"), ("rev-A1", "Edited")]
+        assert world["client"].deleted == [updated.id]
+
+        with pytest.raises(ToolError):
+            await mcp_reviews.delete_reply(app_id=world["app_a_id"], response_id=created.id)
 
     run_async(go())

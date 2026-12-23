@@ -7,13 +7,13 @@ created: 2026-12-23
 updated: 2026-12-23
 source: bug 085 review
 repo: aso-light
-files: backend/app/services/asc/reviews.py, backend/app/api/v1/reviews.py, backend/app/mcp/tools/reviews.py, backend/app/services/reviews/ownership.py, backend/tests/test_reviews.py
+files: backend/app/services/asc/reviews.py, backend/app/api/v1/reviews.py, backend/app/mcp/tools/reviews.py, backend/app/mcp/consent.py, backend/app/services/reviews/ownership.py, backend/tests/test_reviews.py, backend/tests/test_review_app_map.py
 release:
 ---
 
 # BUG 113 - Update reply uses a request Apple does not document
 
-> **TL;DR** — "Update reply" on a review probably fails with an error. If it does, change the reply in App Store Connect. Nothing wrong is published.
+> **TL;DR** — "Update reply" on a review used a request that Apple does not document. It now uses the documented one. Not tried against Apple: edit one reply and check it in App Store Connect.
 
 ## Symptom
 
@@ -25,11 +25,10 @@ From reading the code and Apple's documentation, not tried against Apple. Open a
 
 ## Fix
 
-Do this together with [bug 114](114-review-calls-use-a-doubled-version-in-the-address.md), which is in the same file.
-
-- Send the update as a POST with the review id, through `create_response`, and drop `update_response`.
-- The answer can carry another response id. Record it for the review and forget the old one, or the next update or delete is refused with 404.
+- An update is sent as the documented POST with the review id, through `create_response`; `update_response` is gone.
+- A review has one reply. Recording a new one forgets the earlier id, for an update and for a reply that overwrites another. The MCP tool says that the id can change.
+- The MCP texts for "respond" say that an existing reply is replaced.
 
 ## Regression test
 
-With a fake client: an update sends one POST with the review id and the new text, and a delete right after it works with the id from the answer.
+`backend/tests/test_review_app_map.py`, through REST and MCP: an update sends one POST with the review id and the new text, a delete with the id from the answer works, and the old id is refused.

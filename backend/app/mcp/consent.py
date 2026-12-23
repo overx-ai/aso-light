@@ -137,7 +137,7 @@ DESTRUCTIVE: dict[str, str] = {
     ),
     "reviews_respond": (
         "Publishes public text under your app's name on the App Store, visible "
-        "to everyone browsing the listing."
+        "to everyone browsing the listing. Replaces your earlier reply, if any."
     ),
     "reviews_update_response": (
         "Edits public text published under your app's name on the App Store."

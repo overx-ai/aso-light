@@ -455,11 +455,14 @@ async def update_reply(
     async with await _get_asc_client_for_app(app, session) as client:
         svc = ASCReviewService(client)
         with _asc_to_502(f"update reply {response_id}"):
-            data = await svc.update_response(response_id, body.body)
+            data = await svc.create_response(review_id, body.body)
+
+    response_id = data.get("id") or response_id
+    await record_response_mapping(session, response_id, review_id)
 
     attrs = data.get("attributes") or {}
     return ReviewResponseOut(
-        id=data.get("id", response_id),
+        id=response_id,
         body=attrs.get("responseBody") or body.body,
         last_modified_date=attrs.get("lastModifiedDate"),
         state=attrs.get("state"),

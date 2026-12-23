@@ -98,14 +98,20 @@ async def record_review_app_mapping(
 async def record_response_mapping(
     session: AsyncSession, response_id: str, review_id: str,
 ) -> None:
-    """Record one response_id -> review_id pair, e.g. right after create_response.
+    """Record the reply that ``create_response`` has just published for a review.
 
-    ``list_reviews`` would not otherwise learn about a brand-new response
-    until its next page fetch, so ``create_response`` records it directly.
+    ``list_reviews`` would not otherwise learn about it until its next page
+    fetch. A review has one reply, so an earlier id was overwritten.
     """
     if not response_id:
         return
     await _upsert_response_mappings(session, [(response_id, review_id)])
+    await session.execute(
+        delete(ReviewResponseMap).where(
+            ReviewResponseMap.review_id == review_id,
+            ReviewResponseMap.response_id != response_id,
+        )
+    )
     await session.flush()
 
 
