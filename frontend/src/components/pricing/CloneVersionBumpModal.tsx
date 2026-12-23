@@ -163,18 +163,25 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
     typedProductId ??
     preview?.suggested_product_id ??
     "";
+  const productId = newProductId.trim();
+  const shownScope = operation?.scope ?? scope;
   const failedSteps = operation ? failedStepCount(operation) : 0;
   const retry = operation ? retryLabel(operation) : null;
   const busy = cloneMutation.isPending || retryMutation.isPending;
+  const locked = !!operation || busy;
 
   const operations = operationsQuery.data ?? [];
   const unfinishedOperation = operation
     ? undefined
     : findUnfinishedOperation(operations, target.kind, sourceId);
-  const earlier =
-    operation || busy
-      ? undefined
-      : earlierClone(operations, target.kind, sourceId, newProductId.trim());
+  // Next to an opened operation only a later one counts: a retry whose answer was lost.
+  const earlier = busy
+    ? undefined
+    : earlierClone(operations, target.kind, sourceId, productId, operation?.id);
+  const cannotStart = operationsQuery.isFetching || earlier?.status === "done";
+
+  const copyPart = (part: keyof CloneScope, checked: boolean) =>
+    setScope((s) => ({ ...s, [part]: checked }));
 
   const handleSubmit = () => {
     cloneMutation.mutate(
@@ -182,7 +189,7 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
         appId,
         target: targetKey,
         body: {
-          new_product_id: newProductId,
+          new_product_id: productId,
           new_name: newName || null,
           scope,
           swap_revenuecat: swapRevenuecat,
@@ -250,6 +257,7 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
                 size="xs"
                 variant="light"
                 color="yellow"
+                disabled={busy}
                 onClick={() => setOperation(unfinishedOperation)}
               >
                 Open this operation
@@ -317,7 +325,7 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
           value={newProductId}
           onChange={(e) => setTypedProductId(e.currentTarget.value)}
           required
-          disabled={!!operation || busy}
+          disabled={locked}
         />
         {earlier ? (
           <Alert
@@ -326,8 +334,8 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
             variant="light"
             title={
               earlier.status === "done"
-                ? `${newProductId} was already cloned`
-                : `A clone to ${newProductId} has not reported back`
+                ? `The clone to ${productId} is already done`
+                : `A clone to ${productId} has not reported back`
             }
           >
             <Text size="sm">
@@ -337,93 +345,76 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
             </Text>
           </Alert>
         ) : null}
+        {operationsQuery.isError && !busy && (!operation || retry) ? (
+          <Alert
+            color="yellow"
+            icon={<IconAlertCircle size={16} />}
+            variant="light"
+            title="Earlier clones could not be loaded"
+          >
+            <Text size="sm">
+              One may still be running. Check App Store Connect for the new
+              product before you start.
+            </Text>
+          </Alert>
+        ) : null}
         <TextInput
           label="Display name"
-          description="Defaults to the source name."
+          description="If empty, the new product ID is used."
           value={newName}
           onChange={(e) => setNewName(e.currentTarget.value)}
-          disabled={!!operation}
+          disabled={locked}
         />
 
         <Divider label="What to copy" labelPosition="left" />
         <Stack gap="xs">
           <Checkbox
             label="Localizations (name + description per locale)"
-            checked={scope.localizations}
-            onChange={(e) =>
-              setScope((s) => ({
-                ...s,
-                localizations: e.currentTarget.checked,
-              }))
-            }
-            disabled={!!operation}
+            checked={shownScope.localizations}
+            onChange={(e) => copyPart("localizations", e.currentTarget.checked)}
+            disabled={locked}
           />
           <Checkbox
             label="Price schedule (price_point per territory)"
-            checked={scope.price_schedule}
-            onChange={(e) =>
-              setScope((s) => ({
-                ...s,
-                price_schedule: e.currentTarget.checked,
-              }))
-            }
-            disabled={!!operation}
+            checked={shownScope.price_schedule}
+            onChange={(e) => copyPart("price_schedule", e.currentTarget.checked)}
+            disabled={locked}
           />
           {target.kind === "subscription" ? (
             <Checkbox
               label="Introductory offers"
-              checked={scope.intro_offers}
-              onChange={(e) =>
-                setScope((s) => ({
-                  ...s,
-                  intro_offers: e.currentTarget.checked,
-                }))
-              }
-              disabled={!!operation}
+              checked={shownScope.intro_offers}
+              onChange={(e) => copyPart("intro_offers", e.currentTarget.checked)}
+              disabled={locked}
             />
           ) : null}
           {target.kind === "subscription" ? (
             <Checkbox
               label="Group availability + family sharing flag"
-              checked={scope.group_availability}
-              onChange={(e) =>
-                setScope((s) => ({
-                  ...s,
-                  group_availability: e.currentTarget.checked,
-                }))
-              }
-              disabled={!!operation}
+              checked={shownScope.group_availability}
+              onChange={(e) => copyPart("group_availability", e.currentTarget.checked)}
+              disabled={locked}
             />
           ) : null}
           <Checkbox
             label="Review screenshot + notes"
-            checked={scope.screenshot}
-            onChange={(e) =>
-              setScope((s) => ({
-                ...s,
-                screenshot: e.currentTarget.checked,
-              }))
-            }
-            disabled={!!operation}
+            checked={shownScope.screenshot}
+            onChange={(e) => copyPart("screenshot", e.currentTarget.checked)}
+            disabled={locked}
           />
           <Checkbox
             label="Auto-archive old product (remove from sale)"
             description="Existing subscribers are unaffected — only new sign-ups are blocked."
-            checked={scope.auto_archive}
-            onChange={(e) =>
-              setScope((s) => ({
-                ...s,
-                auto_archive: e.currentTarget.checked,
-              }))
-            }
-            disabled={!!operation}
+            checked={shownScope.auto_archive}
+            onChange={(e) => copyPart("auto_archive", e.currentTarget.checked)}
+            disabled={locked}
           />
           {preview?.revenuecat_connected ? (
             <Checkbox
               label="Update RevenueCat (swap attached products)"
               checked={swapRevenuecat}
               onChange={(e) => setSwapRevenuecat(e.currentTarget.checked)}
-              disabled={!!operation}
+              disabled={locked}
             />
           ) : null}
         </Stack>
@@ -512,11 +503,7 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
             <Button
               onClick={handleSubmit}
               loading={cloneMutation.isPending}
-              disabled={
-                !newProductId ||
-                operationsQuery.isLoading ||
-                earlier?.status === "done"
-              }
+              disabled={!productId || cannotStart}
               leftSection={<IconCheck size={16} />}
             >
               Run clone
@@ -525,6 +512,7 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
             <Button
               onClick={handleRetry}
               loading={retryMutation.isPending}
+              disabled={cannotStart}
               leftSection={<IconRefresh size={16} />}
               color="yellow"
             >

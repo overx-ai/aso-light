@@ -1,7 +1,7 @@
 ---
 id: 104
 title: "The clone dialog forgets a finished clone and offers to clone again"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23
@@ -31,7 +31,9 @@ The first point is reproduced in a browser with a fake backend, the second is fr
 - The content of the dialog is mounted only while it is open, and no effect resets it. The id shown is the opened operation's, else the typed one, else the suggestion.
 - While a clone or a retry runs, the dialog cannot be closed: its result would be lost, and the form would invite a second clone.
 - The suggestion is always the next version, also when that was cloned already. The dialog now says so and does not run the same clone again. If an earlier clone has not reported back, it warns but still runs, because that is how an interrupted clone is finished.
-- The list of operations is loaded again after a failed request too, since the clone may be running although its answer was lost.
+- The list of operations is loaded again after a failed clone or retry too, since it may be running although its answer was lost. The dialog then warns, also when the list itself cannot be loaded.
+- An opened operation shows its own copy options, so a retry that takes the old product off sale says so.
+- Changing a second copy option crashed the page. That works now.
 
 **Limit.** A request that never returns keeps the dialog open; reloading the page gets out.
 

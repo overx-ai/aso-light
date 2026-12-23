@@ -58,11 +58,14 @@ export function earlierClone(
   kind: CloneOperationOut["source_kind"],
   sourceId: string,
   productId: string,
+  afterId = 0,
 ): CloneOperationOut | undefined {
   const newest = ofSource(ops, kind, sourceId).find(
     (op) => op.target_product_id === productId,
   );
-  return newest && ["done", "running", "pending"].includes(newest.status)
+  return newest &&
+    newest.id > afterId &&
+    ["done", "running", "pending"].includes(newest.status)
     ? newest
     : undefined;
 }

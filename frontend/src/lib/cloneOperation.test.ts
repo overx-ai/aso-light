@@ -110,6 +110,14 @@ describe("earlierClone", () => {
     expect(earlier({ status: "failed" })).toBeUndefined();
   });
 
+  it("counts only a later run next to an opened operation", () => {
+    const ops = [op({ id: 2, status: "running" }), op({ status: "partial" })];
+    const after = (id: number) =>
+      earlierClone(ops, "subscription", "7", "app.pro.v2", id)?.id;
+    expect(after(1)).toBe(2);
+    expect(after(2)).toBeUndefined();
+  });
+
   it("goes by the newest operation for the id", () => {
     const ops = [op({ id: 2, status: "partial" }), op({ status: "running" })];
     expect(earlierClone(ops, "subscription", "7", "app.pro.v2")).toBeUndefined();

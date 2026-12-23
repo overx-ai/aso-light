@@ -12,6 +12,10 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — the clone dialog keeps its result (2026-12-23)
+- After a clone the dialog could lose the result and offer the same clone again. It keeps the result, stays open while a clone runs, and refuses an id that was already cloned to ([bug 104](bugs/104-clone-dialog-forgets-a-finished-clone.md)).
+- The second click on a "What to copy" checkbox crashed the page.
+
 ### Fixed — a subscription price sync removes prices Apple no longer has (2026-12-23)
 - Previews, the ±50% check and clones could use the price of a country that Apple no longer prices. Sync each subscription once ([bug 077](bugs/077-subscription-sync-keeps-prices-apple-dropped.md)).
 

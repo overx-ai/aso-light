@@ -2335,8 +2335,8 @@ export function useCloneSubOrIAP() {
       }
     },
     onError: errorToast(
-      "Clone failed",
-      "Could not start the clone. Check ASC credentials.",
+      "No result from the clone",
+      "The server did not answer properly. The clone may still be running.",
     ),
     // Also after an error: the clone may be running, or done, although its answer was lost.
     onSettled: (_data, _error, variables) =>
@@ -2388,11 +2388,15 @@ export function useRetryCloneOperation() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.cloneOperation(variables.appId, variables.opId),
       });
+    },
+    onError: errorToast(
+      "No result from the retry",
+      "The server did not answer properly. The retry may still be running.",
+    ),
+    onSettled: (_data, _error, variables) =>
       queryClient.invalidateQueries({
         queryKey: queryKeys.cloneOperations(variables.appId),
-      });
-    },
-    onError: errorToast("Retry failed", "Could not retry the clone."),
+      }),
   });
 }
 
