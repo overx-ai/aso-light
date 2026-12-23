@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.preset import PricePreset
 from app.schemas.preset import PresetCreate, PresetResponse, PresetUpdate
 
@@ -56,7 +56,7 @@ async def _get_user_preset(
 @router.get("", response_model=list[PresetResponse])
 async def list_presets(
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[PresetResponse]:
     """List all price presets belonging to the current user."""
     user_id = int(current_user["user_id"])
@@ -73,7 +73,7 @@ async def list_presets(
 async def create_preset(
     body: PresetCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PresetResponse:
     """Create a new price preset for the current user."""
     user_id = int(current_user["user_id"])
@@ -97,7 +97,7 @@ async def create_preset(
 async def get_preset(
     preset_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PresetResponse:
     """Get a single preset by ID (owned by the current user)."""
     user_id = int(current_user["user_id"])
@@ -110,7 +110,7 @@ async def update_preset(
     preset_id: int,
     body: PresetUpdate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PresetResponse:
     """Update an existing preset (partial update, only provided fields)."""
     user_id = int(current_user["user_id"])
@@ -129,7 +129,7 @@ async def update_preset(
 async def delete_preset(
     preset_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     """Delete a preset owned by the current user."""
     user_id = int(current_user["user_id"])

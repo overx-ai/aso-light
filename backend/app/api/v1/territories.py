@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.territory import Territory
 from app.schemas.territory import TerritoryResponse
 
@@ -18,7 +18,7 @@ router = APIRouter()
 
 @router.get("", response_model=list[TerritoryResponse])
 async def list_territories(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[TerritoryResponse]:
     """Return all territories with currency and VAT rate info."""
     result = await session.execute(

@@ -134,3 +134,4 @@ updated: 2026-12-23
 | B-075 | Rank refresh pace: up to about 12 searches a second for 250 searches, while only 70 searches 3.5 s apart are proven safe. Watch the first real refresh; slow down if Apple refuses | Backend | medium | spec 034 review 2026-12-23 |
 | B-076 | An analytics sync downloads the whole window (30 days by default) again on every run. Remember the instances already stored and skip them | Backend | low | spec 027 review 2026-12-23 |
 | B-077 | Analytics sync, two rare cases: a second sync of the same app at the same time can write older numbers last (no lock per app), and a corrupt gzip file without a checksum ends the sync with a server error | Backend | low | bug 141 review 2026-12-23 |
+| B-078 | Give FastAPI a lower bound in `pyproject.toml` (tested with 0.135.1): `DbSession` needs `Depends(scope=...)`. Run `uv lock` with it | Backend | low | bug 047 review 2026-12-23 |

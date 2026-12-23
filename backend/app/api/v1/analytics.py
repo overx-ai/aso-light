@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import _get_asc_client_for_app, _get_verified_app
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.services import analytics as analytics_service
 from app.services.asc.errors import ASCAPIError
 
@@ -45,7 +45,7 @@ def _http_error(exc: ASCAPIError) -> HTTPException:
 async def enroll(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, Any]:
     """Enroll the app for snapshot + ongoing analytics reports.
 
@@ -67,7 +67,7 @@ async def enroll(
 async def status_(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, Any]:
     """Enrollment state and how much data is stored locally."""
     user_id = int(current_user["user_id"])
@@ -82,7 +82,7 @@ async def sync(
     app_id: int,
     days: int = Query(30, ge=1, le=365),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, Any]:
     """Pull new report instances from Apple and upsert them."""
     user_id = int(current_user["user_id"])
@@ -106,7 +106,7 @@ async def engagement(
     source_type: str | None = None,
     page_title: str | None = None,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, Any]:
     """Daily impressions, product page views and taps."""
     user_id = int(current_user["user_id"])
@@ -129,7 +129,7 @@ async def downloads(
     days: int = Query(30, ge=1, le=365),
     territory: str | None = None,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, Any]:
     """Daily downloads and redownloads."""
     user_id = int(current_user["user_id"])
@@ -149,7 +149,7 @@ async def cpp(
     app_id: int,
     days: int = Query(30, ge=1, le=365),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, Any]:
     """Per-Custom-Product-Page rollup with a derived conversion rate.
 

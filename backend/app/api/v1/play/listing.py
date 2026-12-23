@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import _get_verified_play_app, play_http_exception
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.schemas.play_listing import (
     PLAY_LANGUAGE_PATTERN,
     PlayImagesReplaceResponse,
@@ -72,7 +72,7 @@ async def _play_errors() -> AsyncIterator[None]:
 async def get_listing(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PlayListingResponse:
     app = await _get_verified_play_app(app_id, int(current_user["user_id"]), session)
     async with _play_errors():
@@ -84,7 +84,7 @@ async def update_listing(
     app_id: int,
     body: PlayListingUpdateRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PlayListingUpdateResponse:
     user_id = int(current_user["user_id"])
     app = await _get_verified_play_app(app_id, user_id, session)
@@ -97,7 +97,7 @@ async def translate_listing(
     app_id: int,
     body: PlayListingTranslateRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PlayListingTranslateResponse:
     app = await _get_verified_play_app(app_id, int(current_user["user_id"]), session)
     try:
@@ -125,7 +125,7 @@ async def list_images(
     app_id: int,
     language: str = Query(pattern=PLAY_LANGUAGE_PATTERN),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PlayImagesResponse:
     app = await _get_verified_play_app(app_id, int(current_user["user_id"]), session)
     async with _play_errors():
@@ -142,7 +142,7 @@ async def replace_images(
     files: list[UploadFile] = File(...),
     send_for_review: bool = Form(True),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PlayImagesReplaceResponse:
     user_id = int(current_user["user_id"])
     app = await _get_verified_play_app(app_id, user_id, session)

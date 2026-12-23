@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import _get_verified_app, itunes_http_exception
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.competitor import CompetitorApp
 from app.schemas.clash import AppClashOut, ClashRow
 from app.services.clash import build_row
@@ -25,7 +25,7 @@ async def app_clash(
     app_id: int,
     country: str = Query(default="us", min_length=2, max_length=2),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> AppClashOut:
     """Side-by-side iTunes lookup for our app + every saved competitor.
 

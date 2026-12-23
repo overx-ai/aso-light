@@ -12,6 +12,10 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — "saved" now means saved (2026-12-23)
+- Every request stores its changes before it answers. A failed save returns an error instead of success, and a page that reloads right after a save sees the new data ([bug 047](bugs/047-session-commits-after-response-is-sent.md)).
+- The keyword brainstorm after an app sync finds newly added apps.
+
 ### Changed — SQLite checks foreign keys (2026-12-23)
 - A delete that would leave orphaned rows is now refused on SQLite as on PostgreSQL ([bug 046](bugs/046-price-versions-fk-blocks-credential-delete-on-postgres.md)).
 

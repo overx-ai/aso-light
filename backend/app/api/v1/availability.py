@@ -12,7 +12,7 @@ from app.api.v1._deps import asc_http_exception
 from app.api.v1.pricing import _get_asc_client_for_app, _get_verified_app
 from app.core.security import get_current_user
 from app.data.territories import ALPHA2_TO_ALPHA3
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.territory import Territory
 from app.schemas.availability import (
     AppAvailabilityResponse,
@@ -73,7 +73,7 @@ def _build_response(
 async def get_availability(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> AppAvailabilityResponse:
     """Return current per-territory availability fetched from Apple."""
     user_id = int(current_user["user_id"])
@@ -110,7 +110,7 @@ async def update_availability(
     app_id: int,
     body: AppAvailabilityUpdateRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> AppAvailabilityResponse:
     """Submit a new availability snapshot to Apple, then return the result."""
     user_id = int(current_user["user_id"])

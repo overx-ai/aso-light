@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1._deps import _get_asc_client_for_app, _get_verified_app
 from app.core.config import settings
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.schemas.review import (
     DraftIn,
     DraftOut,
@@ -209,7 +209,7 @@ async def list_reviews(
     cursor: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ReviewListOut:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -247,7 +247,7 @@ async def get_review(
     app_id: int,
     review_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ReviewOut:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -275,7 +275,7 @@ async def draft_review_reply(
     review_id: str,
     body: DraftIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> DraftOut:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -340,7 +340,7 @@ async def translate_review(
     review_id: str,
     body: TranslateReviewIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> TranslateReviewOut:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -416,7 +416,7 @@ async def create_reply(
     review_id: str,
     body: ReplyIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ReviewResponseOut:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -459,7 +459,7 @@ async def update_reply(
     response_id: str,
     body: ReplyIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ReviewResponseOut:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -491,7 +491,7 @@ async def delete_reply(
     review_id: str,
     response_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)

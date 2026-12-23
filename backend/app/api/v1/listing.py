@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import _get_verified_app, itunes_http_exception
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.schemas.listing import (
     DEFAULT_LISTING_STOREFRONT,
     BrainstormIn,
@@ -52,7 +52,7 @@ async def get_listing_brainstorm(
     app_id: int,
     storefront: str = Query(default=DEFAULT_LISTING_STOREFRONT, min_length=2, max_length=3),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> BrainstormOut | None:
     service = await listing_service(app_id, current_user, session)
     return await run_listing(service.stored_brainstorm(storefront))
@@ -63,7 +63,7 @@ async def run_listing_brainstorm(
     app_id: int,
     body: BrainstormIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> BrainstormOut:
     service = await listing_service(app_id, current_user, session)
     return await run_listing(service.brainstorm(body.storefront, body.competitor_track_id))
@@ -73,7 +73,7 @@ async def run_listing_brainstorm(
 async def listing_gaps(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> GapsOut:
     service = await listing_service(app_id, current_user, session)
     return await run_listing(service.gaps())
@@ -83,7 +83,7 @@ async def listing_gaps(
 async def refresh_listing_rankings(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> RankingsRefreshOut:
     service = await listing_service(app_id, current_user, session)
     return await run_listing(service.refresh_rankings())
@@ -94,7 +94,7 @@ async def propose_listing(
     app_id: int,
     body: ProposeIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ProposalsOut:
     service = await listing_service(app_id, current_user, session)
     return await run_listing(service.propose(body.storefront))
@@ -105,7 +105,7 @@ async def localize_listing(
     app_id: int,
     body: LocalizeIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> LocalizeOut:
     service = await listing_service(app_id, current_user, session)
     return await run_listing(service.localize(body.proposal, body.storefront, body.locales))

@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload
 from app.api.v1._deps import _get_verified_app, itunes_http_exception
 from app.core.ratelimit import rate_limit
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.competitor import CompetitorApp
 from app.models.keyword import Keyword, KeywordRanking, KeywordTracking
 from app.models.territory import Territory
@@ -136,7 +136,7 @@ async def list_tracked_keywords(
     app_id: int,
     country: str | None = CountryQuery,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[KeywordTrackingResponse]:
     """List all tracked keywords for an app, each with the values of one country.
 
@@ -156,7 +156,7 @@ async def list_tracked_keywords(
 async def keyword_visibility(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[CountryVisibility]:
     """A visibility score for each country that has tracked keywords, from the stored ranks."""
     await _get_verified_app(app_id, int(current_user["user_id"]), session)
@@ -172,7 +172,7 @@ async def add_tracked_keyword(
     app_id: int,
     body: KeywordCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> KeywordTrackingResponse:
     """Add a keyword to track for an app."""
     user_id = int(current_user["user_id"])
@@ -225,7 +225,7 @@ async def import_tracked_keywords(
     app_id: int,
     body: KeywordImportIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> KeywordImportOut:
     """Track many keywords at once, with popularity, difficulty and ranks measured elsewhere.
 
@@ -244,7 +244,7 @@ async def remove_tracked_keyword(
     app_id: int,
     tracking_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     """Stop tracking a keyword for an app."""
     user_id = int(current_user["user_id"])
@@ -275,7 +275,7 @@ async def get_keyword_rankings(
     app_id: int,
     tracking_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[KeywordRankingHistory]:
     """Get ranking history for a tracked keyword."""
     user_id = int(current_user["user_id"])
@@ -336,7 +336,7 @@ async def refresh_keyword_rankings(
     app_id: int,
     territories: list[str] | None = Query(default=None),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, int]:
     """Check the ranks of the app and its competitors, each keyword in its own country.
 
@@ -367,7 +367,7 @@ async def refresh_keyword_rankings(
 async def list_competitors(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[CompetitorResponse]:
     """List competitor apps for an app."""
     user_id = int(current_user["user_id"])
@@ -391,7 +391,7 @@ async def add_competitor(
     app_id: int,
     body: CompetitorCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CompetitorResponse:
     """Add a competitor app to track.
 
@@ -429,7 +429,7 @@ async def remove_competitor(
     app_id: int,
     competitor_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     """Remove a competitor app."""
     user_id = int(current_user["user_id"])
@@ -460,7 +460,7 @@ async def check_competitor_keywords(
     app_id: int,
     competitor_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[CompetitorKeywordResult]:
     """Where a competitor and we rank for our tracked keywords, from the last rank refresh."""
     await _get_verified_app(app_id, int(current_user["user_id"]), session)

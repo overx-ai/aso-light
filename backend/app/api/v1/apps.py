@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.app import App
 from app.models.credential import ASCCredential
 from app.schemas.app import AppResponse, AppSyncResponse
@@ -28,7 +28,7 @@ async def _get_user_credential_ids(
 @router.get("", response_model=list[AppResponse])
 async def list_apps(
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[AppResponse]:
     user_id = int(current_user["user_id"])
     credential_ids = await _get_user_credential_ids(session, user_id)
@@ -47,7 +47,7 @@ async def sync_apps(
     background_tasks: BackgroundTasks,
     credential_id: int | None = Query(default=None),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> AppSyncResponse:
     user_id = int(current_user["user_id"])
 
@@ -99,7 +99,7 @@ async def sync_apps(
 async def get_app(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> AppResponse:
     user_id = int(current_user["user_id"])
 

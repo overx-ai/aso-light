@@ -164,6 +164,11 @@ app and one domain at a time: prices, analytics, keyword ranks, visibility watch
 | Translation safety | Suggestion-only + per-app rolling 30-day soft cap (500) + cache | No auto-apply ever; bounded spend |
 | Destructive-tool safety | `ConsentGate` middleware (`app/mcp/consent.py`) + `destructiveHint` | Extends "no auto-apply ever" to the 35 destructive MCP tools: per-operation single-use consent, never a session unlock. See `AUDITS.md` |
 
+### Request sessions
+
+Routes take `session: AsyncSession = DbSession` (`app/db/session.py`), never `Depends(get_session)`: FastAPI's default
+scope would commit after the response is sent. `tests/test_session_commit_order.py` fails for a route that does it.
+
 ## Multi-Tenancy Model
 
 Each user owns their credentials → credentials own apps → apps own all pricing/keyword data. All API endpoints verify the ownership chain: `app.credential_id → credential.user_id == current_user_id`.

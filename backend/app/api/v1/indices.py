@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ratelimit import rate_limit
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.economic_index import EconomicIndex
 from app.models.territory import Territory
 from app.services.indices.refresh import IndexRefreshService
@@ -22,7 +22,7 @@ INDEX_REFRESH_BUCKET = "indices.refresh"
 
 @router.get("/status")
 async def index_status(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, Any]:
     """Return last refresh timestamps and record counts per index type."""
     result = await session.execute(
@@ -68,7 +68,7 @@ async def refresh_indices(
     _current_user: dict[str, Any] = Depends(
         rate_limit(INDEX_REFRESH_BUCKET, per_min=INDEX_REFRESHES_PER_MIN),
     ),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, Any]:
     """Trigger refresh of economic indices.
 
@@ -93,7 +93,7 @@ async def refresh_indices(
 
 @router.get("/gdp")
 async def list_gdp(
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[dict[str, Any]]:
     """Return GDP/capita PPP per territory, sorted descending.
 

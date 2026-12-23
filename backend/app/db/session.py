@@ -1,5 +1,6 @@
 from collections.abc import AsyncGenerator
 
+from fastapi import Depends
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -37,3 +38,8 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
         except Exception:
             await session.rollback()
             raise
+
+
+# FastAPI's default scope runs the commit after the response is sent and after background tasks:
+# a failed commit would look like success, and the next request might not see the change yet.
+DbSession = Depends(get_session, scope="function")

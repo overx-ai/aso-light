@@ -28,7 +28,7 @@ from sqlalchemy.orm import selectinload
 from app.api.v1._deps import _get_asc_client_for_app, _get_verified_app
 from app.core.config import settings
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.keyword import KeywordTracking
 from app.models.metadata import AppMetadataLocalization, AppMetadataState
 from app.models.territory import Territory
@@ -224,7 +224,7 @@ async def get_metadata_snapshot(
     app_id: int,
     response: Response,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> AppMetadataSnapshotOut | None:
     """Return the cached metadata snapshot.
 
@@ -248,7 +248,7 @@ async def get_metadata_snapshot(
 async def sync_metadata(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> AppMetadataSnapshotOut:
     """Pull AppInfo + AppStoreVersion locales from ASC and upsert."""
     user_id = int(current_user["user_id"])
@@ -290,7 +290,7 @@ async def bulk_preview(
     app_id: int,
     body: BulkPreviewIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> BulkPreviewOut:
     """Compute a per-locale diff for a bulk fan-out. No ASC writes.
 
@@ -325,7 +325,7 @@ async def bulk_apply(
     app_id: int,
     body: BulkApplyIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> BulkApplyOut:
     """Replay a bulk plan against ASC and persist the snapshot deltas.
 
@@ -383,7 +383,7 @@ async def create_locale(
     locale: str,
     body: LocaleUpsertIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> AppMetadataLocalizationOut:
     """Create a new locale row for either AppInfo or AppStoreVersion."""
     _validate_kind(kind)
@@ -484,7 +484,7 @@ async def update_locale(
     locale: str,
     body: LocaleUpsertIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> AppMetadataLocalizationOut:
     """Patch an existing locale row."""
     _validate_kind(kind)
@@ -558,7 +558,7 @@ async def delete_locale(
     kind: str,
     locale: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     """Delete a locale row from ASC and the snapshot."""
     _validate_kind(kind)
@@ -615,7 +615,7 @@ async def translate_metadata(
     app_id: int,
     body: TranslateIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> TranslateOut:
     """Suggest Claude translations for (target_locale x field) pairs.
 
@@ -726,7 +726,7 @@ async def translate_metadata(
 async def keyword_coverage(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> KeywordCoverageOut:
     """Classify each tracked keyword against each snapshot locale.
 
@@ -773,7 +773,7 @@ async def export_metadata(
     app_id: int,
     source: ExportSource = Query(default="current"),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> JSONResponse:
     """Per-locale listing fields as a JSON download; ``proposal`` overlays the last localized proposal."""
     app = await _get_verified_app(app_id, int(current_user["user_id"]), session)
@@ -800,7 +800,7 @@ async def export_metadata(
 )
 async def cross_localization_grid(
     _current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CrossLocalizationGridOut:
     """Cross-localization grid joined with ``Territory.gdp_per_capita_usd``.
 

@@ -44,7 +44,7 @@ async def record_review_app_mappings(
     ``app.services.reviews.themes.upsert_classifications``: portable
     between SQLite-dev and Postgres-prod (no dialect-specific
     ``ON CONFLICT``). Caller is responsible for the surrounding transaction
-    (flush only here) — REST routes rely on ``Depends(get_session)``
+    (flush only here) — REST routes rely on ``DbSession``
     committing at the request boundary; MCP tools rely on
     ``session_scope()`` committing at the tool-call boundary.
     """

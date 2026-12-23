@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import encrypt_value, get_current_user
 from app.db.delete import delete_with_dependents
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.asa import ASACredential, ASAOrg
 from app.schemas.asa import (
     ASACredentialCreate,
@@ -53,7 +53,7 @@ async def _own_credential(
 @router.get("/credentials", response_model=list[ASACredentialOut])
 async def list_credentials(
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[ASACredentialOut]:
     user_id = int(current_user["user_id"])
     res = await session.execute(
@@ -72,7 +72,7 @@ async def list_credentials(
 async def create_credential(
     body: ASACredentialCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ASACredentialOut:
     """Create + immediately validate against Apple before persisting."""
     user_id = int(current_user["user_id"])
@@ -115,7 +115,7 @@ async def create_credential(
 async def delete_credential(
     credential_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     user_id = int(current_user["user_id"])
     await _own_credential(credential_id, user_id, session)
@@ -132,7 +132,7 @@ async def delete_credential(
 async def test_credential(
     credential_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ASATestResult:
     user_id = int(current_user["user_id"])
     cred = await _own_credential(credential_id, user_id, session)
@@ -157,7 +157,7 @@ async def test_credential(
 async def list_orgs(
     credential_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[ASAOrgOut]:
     user_id = int(current_user["user_id"])
     await _own_credential(credential_id, user_id, session)
@@ -175,7 +175,7 @@ async def sync_credential(
     credential_id: int,
     full: bool = False,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ASASyncOperationOut:
     user_id = int(current_user["user_id"])
     await _own_credential(credential_id, user_id, session)

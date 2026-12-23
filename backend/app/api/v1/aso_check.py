@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import _get_verified_app
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.schemas.aso_check import AsoCheckOut
 from app.services.aso_check.service import check_listing
 
@@ -19,7 +19,7 @@ router = APIRouter()
 async def run_aso_check(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> AsoCheckOut:
     """Audit the synced listing and score it per country, with the fixes that gain most.
 

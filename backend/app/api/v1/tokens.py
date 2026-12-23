@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import generate_pat, get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.personal_access_token import PersonalAccessToken
 from app.schemas.personal_access_token import (
     PATCreateRequest,
@@ -27,7 +27,7 @@ router = APIRouter()
 async def create_token(
     body: PATCreateRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PATCreateResponse:
     user_id = int(current_user["user_id"])
     plaintext, token_hash = generate_pat()
@@ -50,7 +50,7 @@ async def create_token(
 @router.get("", response_model=list[PATListItem])
 async def list_tokens(
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[PATListItem]:
     user_id = int(current_user["user_id"])
     res = await session.execute(
@@ -65,7 +65,7 @@ async def list_tokens(
 async def revoke_token(
     token_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     user_id = int(current_user["user_id"])
     res = await session.execute(

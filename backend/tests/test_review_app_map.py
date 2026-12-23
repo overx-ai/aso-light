@@ -229,7 +229,7 @@ async def _request_session():
 
     REST route functions are called directly here (this repo has no
     ``TestClient`` convention — see ``tests/test_reviews.py``'s module
-    docstring), which bypasses the ``Depends(get_session)`` commit-on-success
+    docstring), which bypasses the ``DbSession`` commit-on-success
     wrapper FastAPI provides in production. Reproducing that boundary per
     call means writes made by one "request" (e.g. ``list_reviews``
     populating the ownership map) are durably visible to the next, exactly

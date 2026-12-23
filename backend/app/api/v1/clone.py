@@ -23,7 +23,7 @@ from app.api.v1._deps import (
     asc_http_exception,
 )
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.app import App
 from app.models.clone_operation import CloneOperation
 from app.models.iap import InAppPurchase
@@ -411,7 +411,7 @@ async def preview_clone_subscription(
     app_id: int,
     sub_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ClonePreviewResponse:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -518,7 +518,7 @@ async def preview_clone_iap(
     app_id: int,
     iap_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ClonePreviewResponse:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -586,7 +586,7 @@ async def clone_subscription(
     sub_id: int,
     body: CloneRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CloneOperationOut:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -654,7 +654,7 @@ async def clone_iap(
     iap_id: int,
     body: CloneRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CloneOperationOut:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -721,7 +721,7 @@ async def get_clone_operation(
     app_id: int,
     op_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CloneOperationOut:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
@@ -748,7 +748,7 @@ async def get_clone_operation(
 async def list_clone_operations(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[CloneOperationOut]:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
@@ -871,7 +871,7 @@ async def retry_clone_operation(
     app_id: int,
     op_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CloneOperationOut:
     """Finish an operation for the same target productId.
 

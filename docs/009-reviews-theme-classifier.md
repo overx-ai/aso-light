@@ -158,7 +158,7 @@ half-life.
   skipped (`skipped_no_body` in the response) — there's nothing for the model
   to read.
 - **DB session held during the LLM call**: `classify_themes` keeps a
-  `Depends(get_session)` open while Claude responds (~1–10s for a batch of
+  `DbSession` open while Claude responds (~1–10s for a batch of
   30). Acceptable at current scale; refactor to (fetch → close → LLM →
   reopen for upsert) when concurrency rises. Same shape as
   `services/metadata/translate.py`'s `translate_with_cache`.

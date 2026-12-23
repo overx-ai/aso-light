@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import _get_verified_app
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.asa import (
     ASAAdGroup,
     ASACampaign,
@@ -116,7 +116,7 @@ async def list_campaigns_for_app(
     app_id: int,
     status_filter: str | None = Query(None, alias="status"),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[ASACampaignOut]:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -136,7 +136,7 @@ async def list_ad_groups_for_campaign(
     app_id: int,
     campaign_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[ASAAdGroupOut]:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -156,7 +156,7 @@ async def list_keywords_for_ad_group(
     app_id: int,
     ad_group_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[ASAKeywordOut]:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -177,7 +177,7 @@ async def list_negative_keywords(
     campaign_id: int | None = None,
     ad_group_id: int | None = None,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[ASANegativeKeywordOut]:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
@@ -210,7 +210,7 @@ async def paid_organic_join_route(
     app_id: int,
     days: int = Query(30, ge=1, le=90),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[PaidOrganicJoinRow]:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
@@ -230,7 +230,7 @@ async def search_term_report_route(
     ad_group_id: int | None = None,
     min_impressions: int | None = Query(None, ge=0),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ASASearchTermReportOut:
     """Search-term performance rollup (single-currency rows) over a window."""
     user_id = int(current_user["user_id"])
@@ -264,7 +264,7 @@ async def performance_report(
     days: int = Query(30, ge=1, le=90),
     storefront: str | None = None,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ASAPerformanceReportOut:
     """Raw daily metric rows for one app at one grain (the client rolls these up)."""
     user_id = int(current_user["user_id"])
@@ -296,7 +296,7 @@ async def insights_organic_candidates(
     days: int = Query(30, ge=1, le=90),
     min_taps: int = Query(20, ge=1),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[dict]:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
@@ -316,7 +316,7 @@ async def insights_negative_candidates(
     min_spend: float = Query(10.0, ge=0),
     max_conv_rate: float = Query(0.005, ge=0, le=1),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[dict]:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
@@ -339,7 +339,7 @@ async def add_negative_keywords(
     app_id: int,
     body: AddNegativeKeywordsRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[ASANegativeKeywordOut]:
     """Add negatives to a campaign or ad group; the underlying ASA call is
     POST .../negativekeywords/bulk. Persisted locally on success."""
@@ -401,7 +401,7 @@ async def remove_negative_keyword(
     app_id: int,
     negative_keyword_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)

@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1._deps import _get_verified_app
 from app.core.ratelimit import rate_limit
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.schemas.keyword_intel import (
     KeywordIntelOut,
     KeywordIntelRefreshOut,
@@ -60,7 +60,7 @@ async def refresh_keyword_intel(
     app_id: int,
     days: int = Query(default=DEFAULT_DAYS, ge=1, le=MAX_DAYS),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> KeywordIntelRefreshOut:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
@@ -83,7 +83,7 @@ async def list_keyword_intel(
     source: str | None = Query(default=None),
     limit: int = Query(default=DEFAULT_LIMIT, ge=1, le=MAX_LIMIT),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[KeywordIntelOut]:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)

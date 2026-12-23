@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import encrypt_value, get_current_user
 from app.db.delete import delete_with_dependents
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.app import App
 from app.models.play import PlayCredential
 from app.schemas.credential import CredentialTestResponse
@@ -63,7 +63,7 @@ async def create_play_credential(
     name: CredentialNameForm,
     key_file: UploadFile = File(...),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PlayCredentialResponse:
     content = await key_file.read(MAX_KEY_FILE_BYTES + 1)
     if len(content) > MAX_KEY_FILE_BYTES:
@@ -92,7 +92,7 @@ async def create_play_credential(
 @router.get("", response_model=list[PlayCredentialResponse])
 async def list_play_credentials(
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[PlayCredentialResponse]:
     result = await session.execute(
         select(PlayCredential, func.count(App.id))
@@ -109,7 +109,7 @@ async def delete_play_credential(
     credential_id: int,
     confirm_app_count: int | None = None,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, str]:
     """Delete a key and its apps, with everything hanging off them.
 
@@ -141,7 +141,7 @@ async def delete_play_credential(
 async def test_play_credential(
     credential_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CredentialTestResponse:
     credential = await get_owned_play_credential(
         credential_id, int(current_user["user_id"]), session,

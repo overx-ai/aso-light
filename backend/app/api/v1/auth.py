@@ -16,7 +16,7 @@ from app.core.security import (
     load_active_user,
     verify_password,
 )
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
@@ -42,7 +42,7 @@ _REGISTER_RATE_LIMIT = ip_rate_limit("auth.register", per_min=5)
 )
 async def register(
     body: RegisterRequest,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> TokenResponse:
     result = await session.execute(select(User).where(User.email == body.email))
     existing = result.scalar_one_or_none()
@@ -75,7 +75,7 @@ async def register(
 )
 async def login(
     body: LoginRequest,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> TokenResponse:
     result = await session.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
@@ -108,7 +108,7 @@ async def login(
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh(
     body: RefreshRequest,
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> TokenResponse:
     payload = decode_token(body.refresh_token)
     if payload.get("type") != "refresh":
@@ -129,7 +129,7 @@ async def refresh(
 @router.get("/me", response_model=UserResponse)
 async def get_me(
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> UserResponse:
     user_id = int(current_user["user_id"])
     result = await session.execute(select(User).where(User.id == user_id))

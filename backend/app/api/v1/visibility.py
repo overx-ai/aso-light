@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.v1._deps import _get_verified_app, itunes_http_exception
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.visibility import (
     KeywordVisibilitySnapshot,
     KeywordVisibilityWatch,
@@ -70,7 +70,7 @@ async def _load_watch(
 async def list_watches(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> WatchListOut:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
@@ -124,7 +124,7 @@ async def create_watch(
     app_id: int,
     body: WatchCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> WatchOut:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
@@ -178,7 +178,7 @@ async def delete_watch(
     app_id: int,
     watch_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
@@ -200,7 +200,7 @@ async def poll_now(
     app_id: int,
     watch_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> VisibilitySnapshotOut:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
@@ -229,7 +229,7 @@ async def list_snapshots(
     watch_id: int,
     days: int = Query(default=30, ge=1, le=365),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> SnapshotListOut:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
@@ -260,7 +260,7 @@ async def list_anomalies(
     days: int = Query(default=14, ge=1, le=180),
     min_delta: int = Query(default=5, ge=1, le=200),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> AnomaliesOut:
     """For each watched (keyword, country), surface position surges/drops
     plus tracks that newly appeared in or vanished from the latest snapshot
@@ -313,7 +313,7 @@ async def share_of_voice(
     app_id: int,
     days: int = Query(default=30, ge=1, le=365),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> FullSovOut:
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
@@ -358,7 +358,7 @@ async def competitor_sites(
     app_id: int,
     watch_id: int | None = Query(default=None),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CompetitorSitesOut:
     """Export the developer websites of competitor apps that appear in this
     app's visibility watches.

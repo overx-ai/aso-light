@@ -24,7 +24,7 @@ from app.api.v1._deps import (
     asc_http_exception,
 )
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.schemas.cpp import is_valid_display_type
 from app.services.asc.cpp import ASCCustomProductPageService
 from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError
@@ -53,7 +53,7 @@ async def compare_screenshots(
         description="Apple screenshotDisplayType, e.g. APP_IPHONE_67",
     ),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> Response:
     """Return a composited BEFORE/AFTER screenshot montage as a PNG.
 
@@ -99,7 +99,7 @@ async def default_screenshots(
         description="Apple screenshotDisplayType, e.g. APP_IPHONE_67",
     ),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, Any]:
     """Return the live DEFAULT product page's screenshots as JSON.
 

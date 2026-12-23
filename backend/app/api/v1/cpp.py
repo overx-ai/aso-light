@@ -34,7 +34,7 @@ from app.api.v1._deps import (
     asc_http_exception,
 )
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.schemas.cpp import (
     MAX_SCREENSHOT_BYTES,
     MAX_SCREENSHOT_FILES,
@@ -87,7 +87,7 @@ def _to_cpp_response(resource: dict) -> CPPResponse:
 async def list_cpps(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CPPListResponse:
     """List the Custom Product Pages for an app."""
     user_id = int(current_user["user_id"])
@@ -104,7 +104,7 @@ async def get_cpp(
     app_id: int,
     cpp_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CPPResponse:
     """Fetch a single Custom Product Page by its ASC id."""
     user_id = int(current_user["user_id"])
@@ -126,7 +126,7 @@ async def create_cpp(
     app_id: int,
     body: CPPCreateIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CPPResponse:
     """Create a Custom Product Page (Apple auto-creates a draft version)."""
     user_id = int(current_user["user_id"])
@@ -195,7 +195,7 @@ async def create_cpp_from_upload(
     display_type: str = Form(...),
     files: list[UploadFile] = File(...),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CPPFromUploadResponse:
     """Create a Custom Product Page from an uploaded "after" screenshot set.
 

@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.security import encrypt_value, get_current_user
 from app.db.delete import delete_with_dependents
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.analytics import AppAnalyticsDaily
 from app.models.app import App
 from app.models.credential import ASCCredential
@@ -67,7 +67,7 @@ async def create_credential(
     key_id: str = Form(...),
     private_key_file: UploadFile = File(...),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CredentialResponse:
     private_key_text = _validate_p8_upload(await private_key_file.read())
     encrypted_key = encrypt_value(private_key_text)
@@ -90,7 +90,7 @@ async def create_credential(
 @router.get("", response_model=list[CredentialResponse])
 async def list_credentials(
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[CredentialResponse]:
     user_id = int(current_user["user_id"])
     result = await session.execute(
@@ -139,7 +139,7 @@ async def delete_credential(
     credential_id: int,
     confirm_app_count: int | None = None,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, str]:
     """Delete a credential, every app bound to it, and everything hanging off those apps.
 
@@ -207,7 +207,7 @@ async def delete_credential(
 async def test_credential(
     credential_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> CredentialTestResponse:
     user_id = int(current_user["user_id"])
     result = await session.execute(

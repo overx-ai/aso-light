@@ -36,7 +36,7 @@ from app.api.v1._deps import (
 )
 from app.api.v1.cpp import _read_upload_payload
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.schemas.experiment import (
     SETTABLE_EXPERIMENT_STATES,
     EnsureTreatmentLocalizationResponse,
@@ -114,7 +114,7 @@ async def _experiment_service(
 async def list_experiments(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ExperimentListResponse:
     """List the Product Page Optimization experiments for an app."""
     async with _experiment_service(app_id, current_user, session) as (
@@ -135,7 +135,7 @@ async def create_experiment(
     app_id: int,
     body: ExperimentCreateIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ExperimentResponse:
     """Create an experiment (Apple allows one draft experiment per app)."""
     async with _experiment_service(app_id, current_user, session) as (
@@ -158,7 +158,7 @@ async def get_experiment(
     app_id: int,
     experiment_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ExperimentResponse:
     """Fetch a single experiment by its ASC id."""
     async with _experiment_service(app_id, current_user, session) as (
@@ -178,7 +178,7 @@ async def update_experiment(
     experiment_id: str,
     body: ExperimentUpdateIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ExperimentResponse:
     """Update an experiment's name, traffic proportion, and/or lifecycle state.
 
@@ -225,7 +225,7 @@ async def delete_experiment(
     app_id: int,
     experiment_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, bool]:
     """Delete an experiment (only allowed before it starts)."""
     async with _experiment_service(app_id, current_user, session) as (
@@ -249,7 +249,7 @@ async def list_treatments(
     app_id: int,
     experiment_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> TreatmentListResponse:
     """List the treatments (variants) of an experiment."""
     async with _experiment_service(app_id, current_user, session) as (
@@ -272,7 +272,7 @@ async def create_treatment(
     experiment_id: str,
     body: TreatmentCreateIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> TreatmentResponse:
     """Create a treatment (variant); Apple allows at most 3 per experiment."""
     async with _experiment_service(app_id, current_user, session) as (
@@ -300,7 +300,7 @@ async def update_treatment(
     treatment_id: str,
     body: TreatmentUpdateIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> TreatmentResponse:
     """Update a treatment's name and/or alternate app-icon name."""
     async with _experiment_service(app_id, current_user, session) as (
@@ -328,7 +328,7 @@ async def delete_treatment(
     experiment_id: str,
     treatment_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> dict[str, bool]:
     """Delete a treatment from an experiment."""
     async with _experiment_service(app_id, current_user, session) as (
@@ -356,7 +356,7 @@ async def ensure_treatment_localization(
     treatment_id: str,
     body: TreatmentLocalizationCreateIn,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> EnsureTreatmentLocalizationResponse:
     """Resolve (or create) a treatment localization for a locale (idempotent)."""
     async with _experiment_service(app_id, current_user, session) as (
@@ -385,7 +385,7 @@ async def list_treatment_screenshots(
     treatment_id: str,
     localization_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ScreenshotSetListResponse:
     """List the screenshot sets (+ assets) for a treatment localization.
 
@@ -426,7 +426,7 @@ async def populate_treatment_from_upload(
     display_type: str = Form(...),
     files: list[UploadFile] = File(...),
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> TreatmentFromUploadResponse:
     """Ensure a treatment localization and upload a screenshot set into it.
 

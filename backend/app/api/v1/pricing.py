@@ -18,7 +18,7 @@ from app.api.v1._deps import (
     asc_http_exception,
 )
 from app.core.security import get_current_user
-from app.db.session import get_session
+from app.db.session import DbSession
 from app.models.app import App
 from app.models.iap import IAPPrice, InAppPurchase
 from app.models.subscription import (
@@ -286,7 +286,7 @@ def _unique_territories(territory_map: dict[str, Territory]) -> list[Territory]:
 async def list_subscriptions(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[SubscriptionGroupWithSubscriptionsResponse]:
     """Fetch subscription groups and subscriptions from ASC, sync to DB."""
     user_id = int(current_user["user_id"])
@@ -381,7 +381,7 @@ async def get_subscription_prices(
     app_id: int,
     subscription_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> SubscriptionPricesResponse:
     """Return cached prices for a subscription from DB (no ASC calls)."""
     user_id = int(current_user["user_id"])
@@ -434,7 +434,7 @@ async def get_subscription_availability(
     app_id: int,
     subscription_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> SubscriptionAvailabilityResponse:
     """Return alpha-2 codes of territories the subscription is available in.
 
@@ -478,7 +478,7 @@ async def sync_subscription_prices(
     app_id: int,
     subscription_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> SyncPricesResponse:
     """Sync current prices from ASC into DB cache.
 
@@ -519,7 +519,7 @@ async def sync_price_points(
     app_id: int,
     subscription_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PricePointSyncResponse:
     """Sync Apple price tiers to the app-wide filesystem cache.
 
@@ -569,7 +569,7 @@ async def get_price_point_cache_status(
     app_id: int,
     subscription_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PricePointCacheStatus:
     """Return the status of the price point filesystem cache."""
     user_id = int(current_user["user_id"])
@@ -595,7 +595,7 @@ async def preview_subscription_prices(
     subscription_id: int,
     body: PricePreviewRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PricePreviewResponse:
     """Preview suggested prices based on economic index data.
 
@@ -739,7 +739,7 @@ async def resolve_manual_price(
     subscription_id: int,
     body: PriceResolveRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PriceResolveResponse:
     """Resolve a manual price to the nearest Apple price tier.
 
@@ -786,7 +786,7 @@ async def apply_subscription_prices(
     subscription_id: int,
     body: PriceApplyRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PriceApplyResponse:
     """Apply selected price points to a subscription via ASC API.
 
@@ -1043,7 +1043,7 @@ def _assert_family_sharing_supported(
 async def list_iaps(
     app_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[IAPResponse]:
     """Fetch in-app purchases from ASC and sync to DB."""
     user_id = int(current_user["user_id"])
@@ -1075,7 +1075,7 @@ async def create_iap(
     app_id: int,
     body: IAPCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> IAPResponse:
     """Create an in-app purchase in ASC and mirror it locally.
 
@@ -1112,7 +1112,7 @@ async def update_iap(
     iap_id: int,
     body: IAPUpdate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> IAPResponse:
     """Update editable IAP metadata.
 
@@ -1153,7 +1153,7 @@ async def delete_iap(
     app_id: int,
     iap_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     """Delete an in-app purchase.
 
@@ -1186,7 +1186,7 @@ async def delete_iap_localization(
     iap_id: int,
     localization_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     """Delete an IAP localization.
 
@@ -1222,7 +1222,7 @@ async def get_iap_prices(
     app_id: int,
     iap_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> IAPPricesResponse:
     """The prices in effect today, read from ASC and stored like a sync."""
     user_id = int(current_user["user_id"])
@@ -1249,7 +1249,7 @@ async def sync_iap_prices(
     app_id: int,
     iap_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> SyncPricesResponse:
     """Explicitly sync current IAP prices from ASC into DB cache.
 
@@ -1286,7 +1286,7 @@ async def sync_iap_price_points(
     app_id: int,
     iap_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PricePointSyncResponse:
     """Sync Apple IAP price tiers to the app-wide filesystem cache.
 
@@ -1334,7 +1334,7 @@ async def get_iap_price_point_cache_status(
     app_id: int,
     iap_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PricePointCacheStatus:
     """Return the status of the IAP price point filesystem cache."""
     user_id = int(current_user["user_id"])
@@ -1360,7 +1360,7 @@ async def preview_iap_prices(
     iap_id: int,
     body: PricePreviewRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> IAPPricePreviewResponse:
     """Preview suggested prices for an IAP based on economic index data.
 
@@ -1429,7 +1429,7 @@ async def resolve_iap_manual_price(
     iap_id: int,
     body: PriceResolveRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PriceResolveResponse:
     """Resolve a manual price to the nearest Apple IAP price tier.
 
@@ -1476,7 +1476,7 @@ async def apply_iap_prices(
     iap_id: int,
     body: PriceApplyRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PriceApplyResponse:
     """Apply selected price points to an IAP via ASC API.
 
@@ -1855,7 +1855,7 @@ async def list_subscription_localizations(
     app_id: int,
     subscription_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[LocalizationResponse]:
     """Fetch all localizations for a subscription from ASC."""
     user_id = int(current_user["user_id"])
@@ -1883,7 +1883,7 @@ async def create_subscription_localization(
     subscription_id: int,
     body: LocalizationCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> LocalizationResponse:
     """Create a localization for a subscription."""
     user_id = int(current_user["user_id"])
@@ -1917,7 +1917,7 @@ async def update_subscription_localization(
     localization_id: str,
     body: LocalizationUpdate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> LocalizationResponse:
     """Update a subscription localization (locale is immutable)."""
     user_id = int(current_user["user_id"])
@@ -1956,7 +1956,7 @@ async def delete_subscription(
     app_id: int,
     subscription_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     """Delete a subscription.
 
@@ -1994,7 +1994,7 @@ async def delete_subscription_localization(
     subscription_id: int,
     localization_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     """Delete a subscription localization.
 
@@ -2036,7 +2036,7 @@ async def bulk_sync_subscription_localizations(
     subscription_id: int,
     body: BulkLocalizationRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> BulkLocalizationResponse:
     """Bulk create/update subscription localizations.
 
@@ -2088,7 +2088,7 @@ async def list_iap_localizations(
     app_id: int,
     iap_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[LocalizationResponse]:
     """Fetch all localizations for an IAP from ASC."""
     user_id = int(current_user["user_id"])
@@ -2112,7 +2112,7 @@ async def create_iap_localization(
     iap_id: int,
     body: LocalizationCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> LocalizationResponse:
     """Create a localization for an IAP."""
     user_id = int(current_user["user_id"])
@@ -2144,7 +2144,7 @@ async def update_iap_localization(
     localization_id: str,
     body: LocalizationUpdate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> LocalizationResponse:
     """Update an IAP localization (locale is immutable)."""
     user_id = int(current_user["user_id"])
@@ -2182,7 +2182,7 @@ async def bulk_sync_iap_localizations(
     iap_id: int,
     body: BulkLocalizationRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> BulkLocalizationResponse:
     """Bulk create/update IAP localizations.
 
@@ -2252,7 +2252,7 @@ async def get_subscription_review_screenshot(
     app_id: int,
     subscription_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ReviewScreenshotResponse | None:
     """Get the review screenshot for a subscription."""
     user_id = int(current_user["user_id"])
@@ -2276,7 +2276,7 @@ async def upload_subscription_review_screenshot(
     subscription_id: int,
     file: UploadFile,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ReviewScreenshotResponse:
     """Upload a review screenshot for a subscription."""
     user_id = int(current_user["user_id"])
@@ -2308,7 +2308,7 @@ async def get_iap_review_screenshot(
     app_id: int,
     iap_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ReviewScreenshotResponse | None:
     """Get the review screenshot for an IAP."""
     user_id = int(current_user["user_id"])
@@ -2333,7 +2333,7 @@ async def upload_iap_review_screenshot(
     iap_id: int,
     file: UploadFile,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> ReviewScreenshotResponse:
     """Upload a review screenshot for an IAP."""
     user_id = int(current_user["user_id"])
@@ -2368,7 +2368,7 @@ async def create_subscription_group(
     app_id: int,
     body: SubscriptionGroupCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> SubscriptionGroupResponse:
     """Create a subscription group in ASC and mirror it to our DB."""
     user_id = int(current_user["user_id"])
@@ -2411,7 +2411,7 @@ async def update_subscription_group(
     group_id: int,
     body: SubscriptionGroupUpdate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> SubscriptionGroupResponse:
     """Rename a subscription group."""
     user_id = int(current_user["user_id"])
@@ -2447,7 +2447,7 @@ async def list_subscription_group_localizations(
     app_id: int,
     group_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[GroupLocalizationResponse]:
     """List localizations for a subscription group."""
     user_id = int(current_user["user_id"])
@@ -2476,7 +2476,7 @@ async def create_subscription_group_localization(
     group_id: int,
     body: GroupLocalizationCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> GroupLocalizationResponse:
     """Create a subscriptionGroupLocalization."""
     user_id = int(current_user["user_id"])
@@ -2508,7 +2508,7 @@ async def update_subscription_group_localization(
     localization_id: str,
     body: GroupLocalizationUpdate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> GroupLocalizationResponse:
     """Update a subscriptionGroupLocalization (locale is immutable)."""
     user_id = int(current_user["user_id"])
@@ -2544,7 +2544,7 @@ async def delete_subscription_group_localization(
     group_id: int,
     localization_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     """Delete a subscriptionGroupLocalization.
 
@@ -2590,7 +2590,7 @@ async def create_subscription(
     group_id: int,
     body: SubscriptionCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> SubscriptionResponse:
     """Create a new auto-renewable subscription within a group."""
     user_id = int(current_user["user_id"])
@@ -2666,7 +2666,7 @@ async def update_subscription(
     subscription_id: int,
     body: SubscriptionUpdate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> SubscriptionResponse:
     """Update editable subscription metadata.
 
@@ -2711,7 +2711,7 @@ async def list_subscription_intro_offers(
     app_id: int,
     subscription_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[IntroOfferResponse]:
     """List introductory offers for a subscription."""
     user_id = int(current_user["user_id"])
@@ -2740,7 +2740,7 @@ async def create_subscription_intro_offer(
     subscription_id: int,
     body: IntroOfferCreate,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> IntroOfferResponse:
     """Create an introductory offer for a subscription."""
     user_id = int(current_user["user_id"])
@@ -2800,7 +2800,7 @@ async def delete_subscription_intro_offer(
     subscription_id: int,
     offer_id: str,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> None:
     """Delete an introductory offer."""
     user_id = int(current_user["user_id"])
@@ -2837,7 +2837,7 @@ async def list_price_versions(
     product_kind: ProductKind,
     product_ref_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> list[PriceVersionResponse]:
     """Every saved price version of one subscription or IAP, newest first."""
     app = await _get_verified_app(app_id, int(current_user["user_id"]), session)
@@ -2857,7 +2857,7 @@ async def get_price_version(
     app_id: int,
     version_id: int,
     current_user: dict[str, Any] = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
+    session: AsyncSession = DbSession,
 ) -> PriceVersionResponse:
     app = await _get_verified_app(app_id, int(current_user["user_id"]), session)
     row = await get_version(session, app_id=app.id, version_id=version_id)
