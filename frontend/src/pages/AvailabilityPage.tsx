@@ -30,6 +30,8 @@ import {
   useApps,
   useUpdateAppAvailability,
 } from "@/lib/hooks";
+import { availabilityQuestion } from "@/lib/availabilityQuestion";
+import { confirmAction } from "@/lib/confirm";
 import { disabledCodes, unsavedSwitches } from "@/lib/unsavedEdits";
 import type { TerritoryAvailability } from "@/types";
 
@@ -87,7 +89,7 @@ function AvailabilityForm({ appId }: { appId: string }) {
     setNewTerritories(null);
   };
 
-  const handleSave = () => {
+  const save = () =>
     update.mutate(
       {
         appId,
@@ -105,6 +107,16 @@ function AvailabilityForm({ appId }: { appId: string }) {
         },
       },
     );
+
+  const handleSave = () => {
+    const question = availabilityQuestion(data?.territories ?? [], disabled);
+    if (!question) return save();
+    confirmAction({
+      title: "Turn off countries",
+      message: question,
+      destructive: true,
+      onConfirm: save,
+    });
   };
 
   const filteredRows = useMemo(() => {
@@ -178,7 +190,7 @@ function AvailabilityForm({ appId }: { appId: string }) {
               color="green"
               onClick={handleSave}
               loading={update.isPending}
-              disabled={!dirty}
+              disabled={!dirty || availableCount === 0}
             >
               Save changes
             </Button>
@@ -188,6 +200,22 @@ function AvailabilityForm({ appId }: { appId: string }) {
         {error && (
           <Alert color="red" icon={<IconAlertCircle size={16} />}>
             Failed to load availability from Apple.
+          </Alert>
+        )}
+
+        {data && availableCount === 0 && (
+          <Alert color="yellow" icon={<IconAlertCircle size={16} />}>
+            Leave at least one country on to save. To take the app off sale
+            everywhere, use{" "}
+            <Anchor
+              href={ascAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              size="sm"
+            >
+              App Store Connect
+            </Anchor>
+            .
           </Alert>
         )}
 

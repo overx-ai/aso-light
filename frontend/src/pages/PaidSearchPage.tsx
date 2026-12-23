@@ -48,6 +48,7 @@ import {
   type ASAOrganicCandidate,
   type ASASearchTermReportRow,
 } from "@/lib/hooks";
+import { confirmAction } from "@/lib/confirm";
 
 // ----- Helpers -----
 
@@ -154,21 +155,29 @@ function OverviewTab({ appId }: { appId: number }) {
   }, [perf.data]);
 
   // Pick a default campaign/ad-group to apply negatives against — first ENABLED campaign.
-  const defaultCampaignId = useMemo(() => {
+  const defaultCampaign = useMemo(() => {
     const list = campaigns.data ?? [];
-    const enabled = list.find((c) => c.status.toUpperCase() === "ENABLED");
-    return enabled?.id ?? list[0]?.id ?? null;
+    return (
+      list.find((c) => c.status.toUpperCase() === "ENABLED") ?? list[0] ?? null
+    );
   }, [campaigns.data]);
 
   const handleApplyNegative = (text: string) => {
-    if (!defaultCampaignId) return;
-    addNegatives.mutate({
-      app_id: appId,
-      body: {
-        scope: "CAMPAIGN",
-        scope_id: defaultCampaignId,
-        keywords: [{ text, match_type: "EXACT" }],
-      },
+    if (!defaultCampaign) return;
+    confirmAction({
+      title: "Block search term",
+      message: `Block "${text}" (exact match) in the campaign "${defaultCampaign.name}"? Your ads there stop showing for this search right away.`,
+      confirmLabel: "Block",
+      destructive: true,
+      onConfirm: () =>
+        addNegatives.mutate({
+          app_id: appId,
+          body: {
+            scope: "CAMPAIGN",
+            scope_id: defaultCampaign.id,
+            keywords: [{ text, match_type: "EXACT" }],
+          },
+        }),
     });
   };
 
@@ -371,7 +380,7 @@ function OverviewTab({ appId }: { appId: number }) {
                     variant="light"
                     color="red"
                     onClick={() => handleApplyNegative(r.text)}
-                    disabled={defaultCampaignId === null}
+                    disabled={defaultCampaign === null}
                     loading={
                       addNegatives.isPending &&
                       addNegatives.variables?.body.keywords[0]?.text === r.text
@@ -1027,9 +1036,16 @@ function NegativesTab({ appId }: { appId: number }) {
                   variant="subtle"
                   color="red"
                   onClick={() =>
-                    removeNegative.mutate({
-                      app_id: appId,
-                      negative_id: r.id,
+                    confirmAction({
+                      title: "Remove negative keyword",
+                      message: `Remove the negative keyword "${r.text}"? Your ads can show for it again and cost money.`,
+                      confirmLabel: "Remove",
+                      destructive: true,
+                      onConfirm: () =>
+                        removeNegative.mutate({
+                          app_id: appId,
+                          negative_id: r.id,
+                        }),
                     })
                   }
                   loading={

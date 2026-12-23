@@ -7,13 +7,13 @@ created: 2026-12-22
 updated: 2026-12-22
 source: bug 054 review
 repo: aso-light
-files: frontend/src/pages/AvailabilityPage.tsx, frontend/src/pages/KeywordsPage.tsx, frontend/src/pages/PaidSearchPage.tsx
+files: frontend/src/pages/AvailabilityPage.tsx, frontend/src/lib/availabilityQuestion.ts, frontend/src/pages/KeywordsPage.tsx, frontend/src/pages/PaidSearchPage.tsx, frontend/src/components/pricing/PresetManager.tsx
 release:
 ---
 
 # BUG 084 - Taking the app off sale and three other actions still run without a confirm
 
-> **TL;DR** — Bug 054 added a shared confirm but did not cover every page. "Disable all" and then "Save" on Availability takes the app off sale everywhere with no question. Removing a keyword or a competitor deletes its history, and "Block" on a search term changes a live ad campaign.
+> **TL;DR** — Turning countries off, removing a keyword, a competitor, a negative keyword or a price preset, and "Block" on a search term now ask first. "Disable all" and "Save" never took the app off sale, as this doc first said: the server refuses it.
 
 ## Symptom
 
@@ -27,14 +27,16 @@ These pages were outside the file list of bug 054.
 
 ## Fix
 
-Use `confirmAction` from `lib/confirm.tsx`:
+All of these use `confirmAction` from `lib/confirm.tsx`:
 
-- Availability: ask only when countries are turned off. Give the count and up to five names, and say so plainly when none is left on sale. Turning countries on does not ask.
-- Keywords and competitors: name the item and say that its history here is deleted.
-- Block: name the term, and the campaign or ad group.
+- Availability: a save that turns countries off asks, with the count, up to five names, and in how many countries the app stays. Turning countries on does not ask.
+- No country left: the server refuses such a save ("Refusing to make app globally unavailable"). The page now says so before you save, links to App Store Connect, and keeps "Save changes" off.
+- Keyword: names it and says that its rank history here is deleted. Competitor: names it. Nothing else is stored for a competitor, so nothing is lost.
+- "Block": names the term and the campaign. The campaign was chosen without telling the user: the first enabled one.
+- Also: removing a negative keyword, because ads can run for the term again, and deleting a price preset.
 
 The confirm for "Apply to all territories" stays with spec 022.
 
 ## Regression test
 
-A pure function builds the availability text: none turned off gives no question, some gives the count and names, all gives the off-sale warning.
+`availabilityQuestion.test.ts`: none turned off asks nothing, some gives the count, up to five names and what stays. The other questions have no automated test.

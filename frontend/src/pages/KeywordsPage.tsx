@@ -48,6 +48,7 @@ import {
   useKeywordCoverage,
   usePaidOrganicJoin,
 } from "@/lib/hooks";
+import { confirmAction } from "@/lib/confirm";
 import RankHistoryChart from "@/components/keywords/RankHistoryChart";
 import CrossLocalizationMatrix from "@/components/keywords/CrossLocalizationMatrix";
 import KeywordIntelBadge from "@/components/keywords/keywordIntel";
@@ -425,10 +426,17 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
                     variant="subtle"
                     color="red"
                     size="sm"
+                    aria-label="Stop tracking"
                     onClick={() =>
-                      removeKeywordMutation.mutate({
-                        appId,
-                        trackingId: row.id,
+                      confirmAction({
+                        title: "Stop tracking",
+                        message: `Stop tracking "${row.keyword.text}" (${row.keyword.locale})? Its rank history here is deleted. The App Store listing does not change.`,
+                        destructive: true,
+                        onConfirm: () =>
+                          removeKeywordMutation.mutate({
+                            appId,
+                            trackingId: row.id,
+                          }),
                       })
                     }
                     loading={removeKeywordMutation.isPending}
@@ -840,10 +848,17 @@ function CompetitorsTab({ appId }: { appId: string }) {
                       variant="subtle"
                       color="red"
                       size="sm"
+                      aria-label="Remove competitor"
                       onClick={() =>
-                        removeMutation.mutate({
-                          appId,
-                          competitorId: row.id,
+                        confirmAction({
+                          title: "Remove competitor",
+                          message: `Remove "${row.name}" from your competitors? You can add it again later.`,
+                          destructive: true,
+                          onConfirm: () =>
+                            removeMutation.mutate({
+                              appId,
+                              competitorId: row.id,
+                            }),
                         })
                       }
                       loading={removeMutation.isPending}

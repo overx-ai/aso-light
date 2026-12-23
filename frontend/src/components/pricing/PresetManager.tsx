@@ -12,6 +12,7 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { IconDeviceFloppy, IconTrash, IconBookmark } from "@tabler/icons-react";
+import { confirmAction } from "@/lib/confirm";
 import { usePresets, useCreatePreset, useDeletePreset } from "@/lib/hooks";
 import type { PricePreset, PresetCreate } from "@/types";
 
@@ -60,9 +61,14 @@ export default function PresetManager({
     }
   };
 
-  const handleDelete = (id: number, event: React.MouseEvent) => {
+  const handleDelete = (preset: PricePreset, event: React.MouseEvent) => {
     event.stopPropagation();
-    deleteMutation.mutate(id);
+    confirmAction({
+      title: "Delete preset",
+      message: `Delete the price preset "${preset.name}"? Prices already applied do not change.`,
+      destructive: true,
+      onConfirm: () => deleteMutation.mutate(preset.id),
+    });
   };
 
   return (
@@ -94,7 +100,7 @@ export default function PresetManager({
                       size="xs"
                       variant="subtle"
                       color="red"
-                      onClick={(e) => handleDelete(preset.id, e)}
+                      onClick={(e) => handleDelete(preset, e)}
                     >
                       <IconTrash size={12} />
                     </ActionIcon>
