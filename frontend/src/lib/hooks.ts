@@ -3481,6 +3481,8 @@ export type ASANegativeCandidate = {
   search_term_id: number;
   text: string;
   ad_group_id: number;
+  ad_group_name: string;
+  campaign_name: string;
   // Decimal fields serialized as strings by the backend.
   spend: string;
   spend_currency: string;

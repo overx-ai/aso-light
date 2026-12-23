@@ -15,6 +15,8 @@ import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
+import pytest
+
 from app.core.security import encrypt_value, hash_password
 from app.db.base import Base
 from app.db.session import async_session_factory, engine
@@ -307,3 +309,30 @@ def test_suggest_negative_candidates_low_conv_high_spend():
     assert rec["spend"] >= 10  # Decimal compares fine against int
     assert rec["spend_currency"] == "USD"  # M5: currency now returned
     assert rec["conversion_rate"] <= Decimal("0.005")
+
+
+@pytest.mark.parametrize("archived", [None, ASAAdGroup, ASACampaign])
+def test_a_candidate_names_where_it_was_paid_and_archived_places_are_left_out(archived):
+    async def go():
+        await _ensure_schema()
+        async with async_session_factory() as session:
+            app_id, asc_app_id, ag_id, user_id, cred_id = await _seed_world(session)
+            for text, spend in (("cheap", 20), ("wasteful", 200)):
+                term = ASASearchTerm(ad_group_id=ag_id, text=text, match_type="BROAD", source="SEARCHTERM")
+                session.add(term)
+                await session.flush()
+                session.add(ASAMetricDaily(
+                    dim_kind="SEARCH_TERM", dim_id=term.id, app_adam_id=asc_app_id, credential_id=cred_id,
+                    date=date.today(), taps=1000, installs=2, spend_amount=spend, spend_currency="USD",
+                ))
+            ad_group = await session.get_one(ASAAdGroup, ag_id)
+            if archived:
+                place = ad_group if archived is ASAAdGroup else await session.get_one(ASACampaign, ad_group.campaign_id)
+                place.archived_at = datetime.now(timezone.utc)
+            await session.commit()
+            rows = await suggest_negative_candidates(session=session, app_id=app_id, user_id=user_id)
+            return ag_id, [(r["text"], r["ad_group_id"], r["ad_group_name"], r["campaign_name"]) for r in rows]
+
+    ag_id, places = asyncio.run(go())
+    most_expensive_first = [("wasteful", ag_id, "ag", "c"), ("cheap", ag_id, "ag", "c")]
+    assert places == ([] if archived else most_expensive_first)

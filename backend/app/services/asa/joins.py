@@ -208,6 +208,9 @@ async def suggest_negative_candidates(
     single-currency Decimal (a term advertised in two currencies yields two
     rows, each carrying its own `spend_currency`). `min_spend` is therefore
     applied per-currency.
+
+    A row names the ad group that paid, the place to block the term. Archived ad groups and
+    campaigns pay no more and are left out.
     """
     app = (await session.execute(select(App).where(App.id == app_id))).scalar_one()
     cutoff = window_cutoff(days)
@@ -218,11 +221,15 @@ async def suggest_negative_candidates(
             ASASearchTerm.id,
             ASASearchTerm.text,
             ASASearchTerm.ad_group_id,
+            ASAAdGroup.name.label("ad_group_name"),
+            ASACampaign.name.label("campaign_name"),
             func.sum(ASAMetricDaily.spend_amount).label("spend"),
             func.sum(ASAMetricDaily.taps).label("taps"),
             func.sum(ASAMetricDaily.installs).label("installs"),
             ASAMetricDaily.spend_currency.label("currency"),
         )
+        .join(ASAAdGroup, ASAAdGroup.id == ASASearchTerm.ad_group_id)
+        .join(ASACampaign, ASACampaign.id == ASAAdGroup.campaign_id)
         .join(
             ASAMetricDaily,
             (ASAMetricDaily.dim_kind == "SEARCH_TERM")
@@ -231,13 +238,17 @@ async def suggest_negative_candidates(
             & (ASAMetricDaily.app_adam_id == app.asc_app_id)
             & (ASAMetricDaily.credential_id.in_(owned_credential_ids(user_id))),
         )
+        .where(ASAAdGroup.archived_at.is_(None), ASACampaign.archived_at.is_(None))
         .group_by(
             ASASearchTerm.id,
             ASASearchTerm.text,
             ASASearchTerm.ad_group_id,
+            ASAAdGroup.name,
+            ASACampaign.name,
             ASAMetricDaily.spend_currency,
         )
         .having(func.sum(ASAMetricDaily.spend_amount) >= min_spend_dec)
+        .order_by(func.sum(ASAMetricDaily.spend_amount).desc())
     )
     out: list[dict[str, Any]] = []
     for r in (await session.execute(stmt)).all():
@@ -249,6 +260,8 @@ async def suggest_negative_candidates(
                 "search_term_id": r.id,
                 "text": r.text,
                 "ad_group_id": r.ad_group_id,
+                "ad_group_name": r.ad_group_name,
+                "campaign_name": r.campaign_name,
                 "spend": Decimal(str(r.spend or 0)),
                 "spend_currency": r.currency,
                 "taps": taps,

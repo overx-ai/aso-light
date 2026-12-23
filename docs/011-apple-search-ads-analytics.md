@@ -100,9 +100,9 @@ ASAMetricDaily   (polymorphic fact table)
 | DELETE | `/{app_id}/asa/negative-keywords/{id}` | Remove one negative |
 | GET | `/{app_id}/asa/performance` | Campaign/ad-group performance report `?days=30&granularity=CAMPAIGN` |
 | GET | `/{app_id}/asa/search-terms` | Search-term report `?days=30&ad_group_id=` |
-| GET | `/{app_id}/asa/paid-organic-join` | Paid+organic join `?days=30` |
-| GET | `/{app_id}/asa/suggest-negatives` | Negative keyword candidates `?days=30&min_spend=10` |
-| GET | `/{app_id}/asa/suggest-organic-track` | Paid winners to add to organic tracker |
+| GET | `/{app_id}/asa/keywords/paid-organic-join` | Paid+organic join `?days=30` |
+| GET | `/{app_id}/asa/insights/negative-candidates` | Negative keyword candidates `?days=30&min_spend=10` |
+| GET | `/{app_id}/asa/insights/organic-candidates` | Paid winners to add to organic tracker |
 
 ## Paid-Organic Join
 
@@ -112,7 +112,7 @@ ASAMetricDaily   (polymorphic fact table)
 
 `suggest_organic_keywords_to_track` — filters join rows where `taps >= min_taps` and keyword is not already tracked organically.
 
-`suggest_negative_candidates` — filters rows where `spend >= min_spend` and `installs / taps <= max_conv_rate`.
+`suggest_negative_candidates` — filters rows where `spend >= min_spend` and `installs / taps <= max_conv_rate`. Each row names the ad group and campaign that paid; "Block" adds the term to that ad group. Archived ones are left out ([bug 111](bugs/111-block-can-hit-the-wrong-campaign.md)).
 
 ## MCP Tools
 

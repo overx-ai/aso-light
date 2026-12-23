@@ -1,19 +1,19 @@
 ---
 id: 111
 title: ""Block" on a search term can hit the wrong campaign"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
 source: bug 084 review
 repo: aso-light
-files: frontend/src/pages/PaidSearchPage.tsx, frontend/src/lib/hooks.ts, backend/app/services/asa/joins.py, backend/app/api/v1/asa_app.py, backend/tests/test_asa_joins.py
+files: frontend/src/pages/PaidSearchPage.tsx, frontend/src/lib/hooks.ts, backend/app/services/asa/joins.py, backend/app/mcp/tools/asa.py, backend/tests/test_asa_joins.py
 release:
 ---
 
 # BUG 111 - "Block" on a search term can hit the wrong campaign
 
-> **TL;DR** — "Block" on the Paid Search overview always uses the first enabled campaign, not the one where the money was spent. The question names the campaign now, so check it before you confirm. Affects only accounts with an Apple Ads key.
+> **TL;DR** — "Block" on the Paid Search overview used the first enabled campaign, not the one where the money was spent. It now blocks the term in the ad group that paid for it and names that one in the question. If you blocked terms there before, check that they sit in the right campaign.
 
 ## Symptom
 
@@ -28,9 +28,12 @@ The page picks a default campaign itself, although each candidate carries its `a
 
 ## Fix
 
-- Block in the ad group, or the campaign, that the candidate came from, and name it in the question.
-- Never pick an archived campaign; without a target the button is off.
+- Each candidate names the ad group and campaign that paid (`suggest_negative_candidates`), and "Block" adds the term to that ad group. A term that wastes money in two ad groups is listed twice, so each can be blocked.
+- Archived ad groups and campaigns pay no more; their terms are no longer suggested. So a target always exists, and the page picks none itself.
+- The most expensive terms come first; the page shows five.
+- "Add negative" on the Keywords and Search terms tabs kept the ad group of campaign A after a switch to campaign B, and would have blocked there. Switching the campaign clears it now.
+- The tool for AI agents returns the same names and says where to block.
 
 ## Regression test
 
-A pure function picks the target: the origin of the candidate, never an archived campaign, none if unknown.
+`backend/tests/test_asa_joins.py`: a candidate names its ad group and campaign, and one from an archived ad group or campaign is left out; the most expensive comes first. The request and the question were checked in a browser with a fake backend.

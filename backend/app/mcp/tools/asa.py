@@ -431,7 +431,11 @@ async def suggest_negatives(
     min_spend: float = 10.0,
     max_conv_rate: float = 0.005,
 ) -> list[dict[str, Any]]:
-    """Search terms with high spend and low conversion — negative-keyword candidates."""
+    """Search terms with high spend and low conversion — negative-keyword candidates.
+
+    Block a term where it was paid: ``asa_add_negative_keywords`` with scope ``AD_GROUP``
+    and the row's ``ad_group_id``.
+    """
     _validate_days(days)
     if min_spend < 0:
         raise ToolError("min_spend must be >= 0")

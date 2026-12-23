@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — "Block" works where the money was spent (2026-12-23)
+- "Block" on the Paid Search overview adds the search term to the ad group that paid for it, no longer to the first enabled campaign ([bug 111](bugs/111-block-can-hit-the-wrong-campaign.md)).
+
 ### Fixed — a deleted product takes its price versions along (2026-12-23)
 - Deleting a subscription or in-app purchase also deletes its saved price versions, and a clone cannot be retried once its old product was deleted here ([bug 109](bugs/109-deleted-product-leaves-price-versions.md), [bug 132](bugs/132-a-clone-retry-can-use-the-wrong-source.md)).
 

@@ -99,7 +99,6 @@ function OverviewTab({ appId }: { appId: number }) {
   const negativeCandidates = useASANegativeCandidates(appId, 30, 10, 0.005);
   const addKeyword = useAddKeyword();
   const addNegatives = useAddNegativeKeywords();
-  const campaigns = useASACampaigns(appId);
 
   const totals = useMemo(() => {
     const rows = perf.data?.rows ?? [];
@@ -143,32 +142,27 @@ function OverviewTab({ appId }: { appId: number }) {
     );
   }, [perf.data]);
 
-  // Pick a default campaign/ad-group to apply negatives against — first ENABLED campaign.
-  const defaultCampaign = useMemo(() => {
-    const list = campaigns.data ?? [];
-    return (
-      list.find((c) => c.status.toUpperCase() === "ENABLED") ?? list[0] ?? null
-    );
-  }, [campaigns.data]);
-
-  const handleApplyNegative = (text: string) => {
-    if (!defaultCampaign) return;
+  const handleBlock = ({
+    text,
+    ad_group_id,
+    ad_group_name,
+    campaign_name,
+  }: ASANegativeCandidate) =>
     confirmAction({
       title: "Block search term",
-      message: `Block "${text}" (exact match) in the campaign "${defaultCampaign.name}"? Ads in that campaign no longer show for this search. Other campaigns are not affected.`,
+      message: `Block "${text}" (exact match) in the ad group "${ad_group_name}" of the campaign "${campaign_name}", where it cost money? Ads in that ad group no longer show for this search. Other ad groups are not affected.`,
       confirmLabel: "Block",
       destructive: true,
       onConfirm: () =>
         addNegatives.mutate({
           app_id: appId,
           body: {
-            scope: "CAMPAIGN",
-            scope_id: defaultCampaign.id,
+            scope: "AD_GROUP",
+            scope_id: ad_group_id,
             keywords: [{ text, match_type: "EXACT" }],
           },
         }),
     });
-  };
 
   const handleTrackOrganic = (text: string) => {
     addKeyword.mutate({
@@ -373,11 +367,11 @@ function OverviewTab({ appId }: { appId: number }) {
                     size="xs"
                     variant="light"
                     color="red"
-                    onClick={() => handleApplyNegative(r.text)}
-                    disabled={defaultCampaign === null}
+                    onClick={() => handleBlock(r)}
                     loading={
                       addNegatives.isPending &&
-                      addNegatives.variables?.body.keywords[0]?.text === r.text
+                      addNegatives.variables?.body.scope_id === r.ad_group_id &&
+                      addNegatives.variables.body.keywords[0]?.text === r.text
                     }
                   >
                     Block
@@ -572,7 +566,10 @@ function AddNegativeModal({
             label: c.name,
           }))}
           value={campaignId}
-          onChange={setCampaignId}
+          onChange={(v) => {
+            setCampaignId(v);
+            setAdGroupId(null);
+          }}
           searchable
           required
         />
