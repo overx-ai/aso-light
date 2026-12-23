@@ -33,6 +33,7 @@ from app.models.subscription import (
 )
 from app.models.territory import Territory
 from app.services.asc.errors import ASCAPIError, ASCNetworkError, asc_error_detail
+from app.services.asc.price_point_cache import compute_price_point_id, decode_tier_num
 from app.services.asc.pricing import APPLE_PRICING_TZ, ASCPricingService
 
 logger = logging.getLogger(__name__)
@@ -86,6 +87,10 @@ OFFERS_OTHER_PLAN_NOTE = (
     "{territories}."
 )
 IAP_PRICES_NOT_CACHED_DETAIL = "source has no priced territories"
+IAP_PRICES_UNREADABLE_DETAIL = (
+    "The saved price of the source cannot be read for: {territories}. "
+    "Sync the prices of the source product, then retry."
+)
 IAP_SCREENSHOT_NOT_COPIED_DETAIL = "no downloadable URL on source"
 # Skips that a later run can turn into a copy. Every other skip is final: there was
 # nothing to copy, or Apple cannot do it.
@@ -950,16 +955,24 @@ class IAPCloner:
                 .join(Territory, Territory.id == IAPPrice.territory_id)
                 .where(IAPPrice.iap_id == source.id)
             )
-            rows = res.all()
-            price_entries = [
-                {
+            # A price point id names its product; the tier inside is the same for every IAP.
+            price_entries: list[dict] = []
+            unreadable: list[str] = []
+            for iap_price, territory in res.all():
+                alpha3 = ALPHA2_TO_ALPHA3.get(territory.code)
+                tier = decode_tier_num(iap_price.price_point_id or "")
+                if alpha3 is None or tier is None:
+                    unreadable.append(territory.code)
+                    continue
+                price_entries.append({
                     "territory_code": territory.code,
-                    "price_point_id": iap_price.price_point_id,
-                }
-                for iap_price, territory in rows
-                if iap_price.price_point_id
-            ]
-            if not price_entries:
+                    "price_point_id": compute_price_point_id(new_asc_id, alpha3, tier),
+                })
+            if unreadable:
+                detail = IAP_PRICES_UNREADABLE_DETAIL.format(territories=", ".join(sorted(unreadable)))
+                steps[-1] = _step("price_schedule", "failed", detail=detail)
+                errors.append(f"price_schedule: {detail}")
+            elif not price_entries:
                 steps[-1] = _step(
                     "price_schedule", "skipped",
                     detail=IAP_PRICES_NOT_CACHED_DETAIL,

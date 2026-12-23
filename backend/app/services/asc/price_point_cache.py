@@ -78,7 +78,7 @@ def compute_price_point_id(
     return base64.b64encode(payload.encode()).decode().rstrip("=")
 
 
-def _decode_tier_num(price_point_id: str) -> str | None:
+def decode_tier_num(price_point_id: str) -> str | None:
     """Extract the ``p`` field from one of Apple's encoded price_point_ids."""
     padded = price_point_id + "=" * (4 - len(price_point_id) % 4)
     try:
@@ -183,7 +183,7 @@ class PricePointCache:
 
         tiers: list[dict] = []
         for pp in raw:
-            tier_num = _decode_tier_num(pp.get("price_point_id", ""))
+            tier_num = decode_tier_num(pp.get("price_point_id", ""))
             if not tier_num:
                 continue
             tiers.append({
