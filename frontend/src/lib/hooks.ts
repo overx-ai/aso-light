@@ -3032,6 +3032,7 @@ export function useCreateReply(appId: number) {
     onError: (error, { reviewId }) => {
       errorToast("Post failed", "Could not post the reply.")(error);
       // The review may have a reply by now: written elsewhere, or this one with its answer lost.
+      queryClient.invalidateQueries({ queryKey: ["reviews", appId] });
       return queryClient.invalidateQueries({
         queryKey: queryKeys.review(appId, reviewId),
       });

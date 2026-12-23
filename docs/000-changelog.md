@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a new reply never replaces a public one (2026-12-23)
+- Posting to a review that already has a reply replaced the public text. It is refused now, through the page and MCP, and the current reply is shown ([bug 130](bugs/130-a-reply-can-overwrite-a-public-one-unnoticed.md)).
+
 ### Fixed — Apple Ads data is private to its owner (2026-12-23)
 - Users with the same app saw the Apple Ads campaigns, budgets, keywords and bids that another user had synced. Each user sees only the data behind their own keys now ([bug 125](bugs/125-users-of-the-same-app-see-each-others-apple-ads-campaigns.md)).
 

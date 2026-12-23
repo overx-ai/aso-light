@@ -1,7 +1,7 @@
 ---
 id: 130
 title: "A reply can overwrite a public one unnoticed"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23
@@ -29,7 +29,7 @@ Apple uses the same request to create and to overwrite. Neither `create_reply` n
 - The draft returns `existing_reply`.
 - On the page, a failed post loads the review again. The typed text stays, the button becomes "Update reply", and the current reply is shown below the field.
 
-**Limit.** A reply written between the check and the post is still replaced; Apple's request has no condition for that.
+**Limits.** A reply written between the check and the post is still replaced; Apple's request has no condition for that. The check relies on Apple naming the reply with `include=response`, which is not tried yet ([bug 114](114-review-calls-use-a-doubled-version-in-the-address.md)).
 
 ## Regression test
 

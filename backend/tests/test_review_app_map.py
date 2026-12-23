@@ -45,6 +45,7 @@ from app.models.credential import ASCCredential
 from app.models.review_app_map import ReviewResponseMap
 from app.models.user import User
 from app.schemas.review import DraftIn, ReplyIn, TranslateReviewIn
+from app.services.asc.errors import ASCAPIError
 from app.services.reviews.ownership import record_response_mapping, record_review_app_mappings
 from tests._async_harness import run_async
 
@@ -791,10 +792,26 @@ def test_a_review_answered_elsewhere_is_not_answered_again(monkeypatch: pytest.M
             assert refused.value.status_code == 409
             await rest(world, rest_reviews.update_reply, response_id=ELSEWHERE)
         else:
-            assert ELSEWHERE in str(refused.value)
+            assert f"response_id '{ELSEWHERE}'" in str(refused.value)
             assert f"Existing reply for {ELSEWHERE}" in str(refused.value)
             await mcp_reviews.update_reply(app_id=world["app_a_id"], response_id=ELSEWHERE, body="Mine")
         assert client.created == [("rev-A1", "Mine")]
+
+    run_async(go())
+
+
+def test_nothing_is_posted_when_the_review_cannot_be_read(monkeypatch: pytest.MonkeyPatch):
+    async def go():
+        world = await _mcp_world(monkeypatch)
+        client = world["client"]
+
+        async def unavailable(path: str, params: dict | None = None) -> dict:
+            raise ASCAPIError(503, {})
+
+        monkeypatch.setattr(client, "_get", unavailable)
+        with pytest.raises(ToolError):
+            await mcp_reviews.create_reply(app_id=world["app_a_id"], review_id="rev-A1", body="Mine")
+        assert client.created == []
 
     run_async(go())
 
