@@ -251,7 +251,8 @@ class RevenueCatProductSwap:
                     store_identifier=new_store_id,
                     app_id=old_app_id,
                     product_type=product_type,
-                    display_name=display_name or old_product.get("display_name"),
+                    # RevenueCat wants names to be unique within an app.
+                    display_name=display_name or new_store_id,
                 )
             except RevenueCatAPIError as exc:
                 return self._stopped_at("create_new_product", exc, steps, errors)

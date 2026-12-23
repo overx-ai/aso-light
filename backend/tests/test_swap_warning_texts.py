@@ -52,7 +52,7 @@ async def _transition_note(monkeypatch, archive_status: str) -> str:
     response = await swap_tools._finalize_swap(
         op=type("Op", (), {"target_asc_id": "sub_new"})(), app=None, user_id=1,
         session=None, swap_revenuecat=False, old_product_id="old.id",
-        new_product_id="new.id", product_type="subscription", display_name="Pro",
+        new_product_id="new.id", product_type="subscription",
         asc_errs=[], source_kind="subscription", archive_status=archive_status,
     )
     return response.transition_window_note

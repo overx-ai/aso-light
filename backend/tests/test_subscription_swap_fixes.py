@@ -508,7 +508,6 @@ def test_finalize_swap_archive_error_marks_rc_swap_not_ok(monkeypatch):
                 old_product_id="com.example.a",
                 new_product_id="com.example.a.v2",
                 product_type="subscription",
-                display_name="A",
                 asc_errs=["archive_source: 500 boom"],
                 source_kind="subscription",
                 archive_status="failed",

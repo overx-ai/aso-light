@@ -280,7 +280,6 @@ async def finalize_swap(
     old_product_id: str,
     new_product_id: str,
     product_type: str,
-    display_name: str,
     asc_errs: list[str],
     source_kind: str,
     archive_status: str | None,
@@ -327,7 +326,7 @@ async def finalize_swap(
                     old_store_id=old_product_id,
                     new_store_id=new_product_id,
                     product_type=product_type,
-                    display_name=display_name,
+                    display_name=op.new_name,
                     new_product_approved=approved,
                 )
                 op.revenuecat_steps_json = _normalize_steps(
@@ -639,7 +638,6 @@ async def clone_subscription(
         old_product_id=sub.product_id,
         new_product_id=body.new_product_id,
         product_type="subscription",
-        display_name=body.new_name or sub.name,
         asc_errs=asc_errs,
         source_kind="subscription",
         archive_status=result.get("archive_status"),
@@ -708,7 +706,6 @@ async def clone_iap(
         old_product_id=iap.product_id,
         new_product_id=body.new_product_id,
         product_type=_IAP_TYPE_TO_RC.get(iap.iap_type, "non_consumable"),
-        display_name=body.new_name or iap.name,
         asc_errs=asc_errs,
         source_kind="iap",
         archive_status=result.get("archive_status"),
@@ -858,7 +855,6 @@ async def _retry_revenuecat_part(
         old_product_id=op.source_product_id,
         new_product_id=op.target_product_id,
         product_type=product_type,
-        display_name=op.new_name or source.name,
         asc_errs=[],
         source_kind=op.source_kind,
         archive_status=next(

@@ -152,8 +152,12 @@ class _RevenueCat:
         )
         if body["type"] not in PRODUCT_TYPES or "subscription" in body:
             raise _Refused(400, "type unknown, or a duration outside the test store")
-        self.products.append(_product("prod_new", body["store_identifier"], body["app_id"]))
-        return self.products[-1]
+        name = body.get("display_name")
+        if name and any((p["app_id"], p["display_name"]) == (body["app_id"], name) for p in self.products):
+            raise _Refused(409, "display_name must be unique within an app")
+        created = _product("prod_new", body["store_identifier"], body["app_id"]) | {"display_name": name}
+        self.products.append(created)
+        return created
 
     def _entitlement(self, ent_id: str, expand: bool) -> dict:
         if ent_id not in self.entitlements:
