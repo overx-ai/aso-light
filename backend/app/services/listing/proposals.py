@@ -8,7 +8,7 @@ from collections.abc import Mapping
 
 from app.schemas.listing import ListingProposal
 from app.services.keyword_intel.packer import KEYWORD_SEPARATOR
-from app.services.keyword_intel.tokenize import words
+from app.services.keyword_intel.tokenize import holds, terms, words
 from app.services.metadata.translate import LISTING_PROPOSALS
 from app.services.metadata.validation import validate_field
 
@@ -56,9 +56,11 @@ def parse_proposals(text: str) -> list[ListingProposal]:
 
 def covered_popularity(proposal: ListingProposal, popularity_by_term: Mapping[str, int]) -> int:
     """A term counts when all its words appear somewhere in the set: Apple combines field words."""
-    present = set(proposal_words(proposal))
+    present = tuple(
+        term for field in PROPOSAL_FIELDS for term in terms(getattr(proposal, field))
+    )
     return sum(
         popularity
         for term, popularity in popularity_by_term.items()
-        if (term_words := set(words(term))) and term_words <= present
+        if (needed := terms(term)) and holds(present, needed)
     )

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
-from app.services.keyword_intel.tokenize import words
+from app.services.keyword_intel.tokenize import holds, terms, words
 from app.services.metadata.validation import FIELD_CHAR_LIMITS
 
 KEYWORDS_FIELD = "keywords"
@@ -26,14 +26,14 @@ class PackCandidate:
 def pack_keywords(
     candidates: Iterable[PackCandidate],
     *,
-    exclude: set[str],
+    exclude: Collection[str],
     limit: int = FIELD_CHAR_LIMITS[KEYWORDS_FIELD],
 ) -> list[str]:
     """Greedy by value per character. Words, not phrases: Apple combines field words itself."""
     word_value: dict[str, float] = {}
     for candidate in candidates:
         for word in words(candidate.term):
-            if word not in exclude:
+            if not holds(exclude, terms(word)):
                 word_value[word] = max(word_value.get(word, 0.0), candidate.value)
 
     ranked = sorted(word_value.items(), key=lambda kv: (-kv[1] / len(kv[0]), kv[0]))
@@ -62,12 +62,12 @@ def pack_storefront(
     so a word in any name/subtitle, ``spent_texts`` or an earlier locale's field is never repeated."""
     used: set[str] = set()
     for text in (*names_by_locale.values(), *subtitles_by_locale.values(), *spent_texts):
-        used.update(words(text))
+        used.update(terms(text))
 
     fields: dict[str, str] = {}
     for locale, candidates in candidates_by_locale.items():
         packed = pack_keywords(candidates, exclude=used, limit=limit)
-        used.update(packed)
+        used.update(term for word in packed for term in terms(word))
         fields[locale] = KEYWORD_SEPARATOR.join(packed)
     return fields
 

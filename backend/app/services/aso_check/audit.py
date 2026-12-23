@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Iterable, Literal
 
 from app.models.metadata import AppMetadataLocalization
-from app.services.keyword_intel.tokenize import words
+from app.services.keyword_intel.tokenize import holds, terms, words
 from app.services.metadata.validation import FIELD_CHAR_LIMITS, is_valid_url
 
 Severity = Literal["error", "warning", "info"]
@@ -249,9 +249,9 @@ def _check_keyword_quality(
         ai = by_locale_ai.get(ver.locale)
         if ai is None:
             continue
-        already_indexed = {*words(ai.name), *words(ai.subtitle)}
+        already_indexed = terms(ai.name) + terms(ai.subtitle)
         for kw in counts:
-            if kw in already_indexed:
+            if holds(already_indexed, terms(kw)):
                 out.append(
                     Issue(
                         severity="info",

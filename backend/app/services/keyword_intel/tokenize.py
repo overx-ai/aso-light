@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
+from functools import lru_cache
 
 # N-grams never span these: "Calm: Sleep & Meditation" must not yield "calm sleep".
 _SEGMENT_BREAK = re.compile(r"[:|,&.()/+!?;·•–—]+|\s-\s")
@@ -71,3 +72,25 @@ def mentions_core(title: str | None, core: Collection[str]) -> bool:
 
 def covers_core(title: str | None, core: Collection[str]) -> bool:
     return bool(core) and set(core) <= set(words(title))
+
+
+# Hebrew, Arabic, Thai, Lao, Burmese, Khmer, kana, Han and Hangul: written without spaces, or with
+# articles and particles attached to the word, so a term sits inside a longer run of letters.
+_RUN_TOGETHER = re.compile(
+    "[\u0590-\u06ff\u0750-\u077f\u0e00-\u0eff\u1000-\u109f\u1100-\u11ff\u1780-\u17ff\u3005-\u3007\u3040-\u30ff"
+    "\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]+"
+)
+
+
+@lru_cache(maxsize=4096)
+def terms(text: str | None) -> tuple[str, ...]:
+    """Words, with "Yogaヨガ" cut into "yoga" and "ヨガ"."""
+    return tuple(words(_RUN_TOGETHER.sub(r" \g<0> ", text or "")))
+
+
+def holds(present: Collection[str], needed: Iterable[str]) -> bool:
+    """Whether a text with the terms ``present`` contains all of ``needed``."""
+    return all(
+        any(term in candidate for candidate in present) if _RUN_TOGETHER.match(term) else term in present
+        for term in needed
+    )

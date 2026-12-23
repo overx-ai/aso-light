@@ -1,23 +1,14 @@
 """Keyword-coverage classification for App Store metadata fields."""
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
-from functools import lru_cache
 from typing import Literal
 
 from app.models.metadata import AppMetadataLocalization
 from app.schemas.metadata import KeywordCoverageItem
-from app.services.keyword_intel.tokenize import words
+from app.services.keyword_intel.tokenize import holds, terms
 
 KeywordPlacement = Literal["title", "subtitle", "keywords", "none", "missing_localized"]
-
-# Hebrew, Arabic, Thai, Lao, Burmese, Khmer, kana, Han and Hangul: written without spaces, or with
-# articles and particles attached to the word, so a term sits inside a longer run of letters.
-_UNSPACED = re.compile(
-    "[\u0590-\u06ff\u0750-\u077f\u0e00-\u0eff\u1000-\u109f\u1100-\u11ff\u1780-\u17ff\u3005-\u3007\u3040-\u30ff"
-    "\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]+"
-)
 
 # Beyond this rank (or unranked) a source term is not carrying the market on its own.
 POOR_RANK_THRESHOLD = 50
@@ -59,30 +50,17 @@ def _placement(
     subtitle: str | None,
     keywords_field: str | None,
 ) -> KeywordPlacement:
-    needed = _terms(keyword)
+    needed = terms(keyword)
     if not needed:
         return "none"
-    in_name, in_subtitle = _terms(name), _terms(subtitle)
-    if _holds(in_name, needed):
+    in_name, in_subtitle = terms(name), terms(subtitle)
+    if holds(in_name, needed):
         return "title"
-    if _holds(in_subtitle, needed):
+    if holds(in_subtitle, needed):
         return "subtitle"
-    if _holds(in_name + in_subtitle + _terms(keywords_field), needed):
+    if holds(in_name + in_subtitle + terms(keywords_field), needed):
         return "keywords"
     return "none"
-
-
-@lru_cache(maxsize=4096)
-def _terms(text: str | None) -> tuple[str, ...]:
-    """Words, with "Yogaヨガ" cut into "yoga" and "ヨガ"."""
-    return tuple(words(_UNSPACED.sub(r" \g<0> ", text or "")))
-
-
-def _holds(present: tuple[str, ...], needed: tuple[str, ...]) -> bool:
-    return all(
-        any(term in candidate for candidate in present) if _UNSPACED.match(term) else term in present
-        for term in needed
-    )
 
 
 def fields_by_locale(

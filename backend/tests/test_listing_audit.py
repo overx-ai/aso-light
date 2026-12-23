@@ -5,9 +5,11 @@ from __future__ import annotations
 import pytest
 
 from app.models.metadata import AppMetadataLocalization
+from app.schemas.listing import ListingProposal
 from app.services.aso_check.audit import audit
 from app.services.keyword_intel.packer import PackCandidate, pack_storefront
 from app.services.keyword_intel.tokenize import words
+from app.services.listing.proposals import covered_popularity
 
 
 def _codes(*, name: str = "N" * 20, subtitle: str = "S" * 20, keywords: str) -> list[tuple[str, str]]:
@@ -61,3 +63,25 @@ def test_hindi_words_are_compared_and_packed_whole():
         {"hi": [PackCandidate("ध्यान टाइमर", 80, 10)]}, names_by_locale={}, subtitles_by_locale={},
     )
     assert set(fields["hi"].split(",")) == {"ध्यान", "टाइमर"}
+
+
+JAPANESE_NAME = "やさしい瞑想アプリ"
+
+
+@pytest.mark.parametrize(("name", "term"), [
+    (JAPANESE_NAME, "瞑想"), ("Yogaヨガ", "yoga"), ("명상앱", "명상"),
+])
+def test_a_term_inside_a_name_without_spaces_is_already_there(name, term):
+    """Bug 116: the audit, the proposal score and the packer agree with the coverage view."""
+    assert _flagged("kw-redundant", name=name, keywords=f"{term},x9") == {term}
+    listing = ListingProposal(name=name, subtitle="", keywords="")
+    assert covered_popularity(listing, {term: 60, "x9": 5}) == 60
+    fields = pack_storefront(
+        {"ja": [PackCandidate(term, 80, 10), PackCandidate("x9", 20, 10)]},
+        names_by_locale={"ja": name}, subtitles_by_locale={},
+    )
+    assert fields == {"ja": "x9"}
+
+
+def test_a_word_inside_another_keyword_is_not_a_repeat():
+    assert _flagged("kw-duplicate", keywords="睡眠音,睡眠") == set()
