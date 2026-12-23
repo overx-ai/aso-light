@@ -121,6 +121,8 @@ export interface ASCCredentialCreate {
 export interface AppSyncResponse {
   synced: number;
   apps: App[];
+  /** "key name: reason" for every key that did not work. */
+  failures: string[];
 }
 
 export interface CredentialTestResult {
@@ -295,6 +297,8 @@ export interface PriceApplyResponse {
 export interface PricePointSyncResponse {
   territories_synced: number;
   price_points_total: number;
+  territories_failed: number;
+  failure: string | null;
 }
 
 export interface PricePointCacheStatus {

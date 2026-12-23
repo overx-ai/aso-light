@@ -544,21 +544,17 @@ async def sync_price_points(
     cache = PricePointCache()
 
     async with await _get_asc_client_for_app(app, session) as client:
-        pricing_service = ASCPricingService(client)
-        total_points = await cache.fetch_and_cache_all(
-            territory_codes,
-            subscription.asc_subscription_id,
-            pricing_service,
-        )
+        try:
+            result = await cache.fetch_and_cache_all(
+                territory_codes, subscription.asc_subscription_id, ASCPricingService(client),
+            )
+        except ASCAPIError as exc:
+            raise asc_http_exception(exc) from exc
 
     logger.info(
-        "Price tiers sync: %d territories, %d tiers for app %s (via sub %s)",
-        len(territory_codes), total_points, app.asc_app_id, subscription_id,
+        "Price tiers sync for app %s (via sub %s): %s", app.asc_app_id, subscription_id, result,
     )
-    return PricePointSyncResponse(
-        territories_synced=len(territory_codes),
-        price_points_total=total_points,
-    )
+    return result
 
 
 @router.get(
@@ -1308,22 +1304,17 @@ async def sync_iap_price_points(
     cache = PricePointCache(product_type="iap")
 
     async with await _get_asc_client_for_app(app, session) as client:
-        pricing_service = ASCPricingService(client)
         # Apple rate-limits the IAP price-points endpoint more
         # aggressively than the subscription one — keep this serial.
-        total_points = await cache.fetch_and_cache_all(
-            territory_codes, iap.asc_iap_id, pricing_service,
-            concurrency=1,
-        )
+        try:
+            result = await cache.fetch_and_cache_all(
+                territory_codes, iap.asc_iap_id, ASCPricingService(client), concurrency=1,
+            )
+        except ASCAPIError as exc:
+            raise asc_http_exception(exc) from exc
 
-    logger.info(
-        "IAP tier sync: %d territories, %d tiers for app %s (via iap %s)",
-        len(territory_codes), total_points, app.asc_app_id, iap_id,
-    )
-    return PricePointSyncResponse(
-        territories_synced=len(territory_codes),
-        price_points_total=total_points,
-    )
+    logger.info("IAP tier sync for app %s (via iap %s): %s", app.asc_app_id, iap_id, result)
+    return result
 
 
 @router.get(

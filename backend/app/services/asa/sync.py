@@ -41,6 +41,7 @@ from app.models.asa import (
 from app.services.asa import campaigns as asa_campaigns
 from app.services.asa import reports as asa_reports
 from app.services.asa.client import ASAClient
+from app.services.asa.errors import ASAAPIError, asa_error_detail
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,9 @@ async def _upsert_one(
         index_elements=index_elements,
         set_=update_cols,
     )
-    await session.execute(stmt)
+    # Savepoints: without them one refused row makes the session unusable for the rest of the sync.
+    async with session.begin_nested():
+        await session.execute(stmt)
 
 
 def _start_date(cred: ASACredential, full_backfill: bool) -> date:
@@ -183,7 +186,8 @@ async def _upsert_metrics(
             index_elements=ASA_METRIC_GRAIN,
             set_=update_cols,
         )
-        await session.execute(stmt)
+        async with session.begin_nested():
+            await session.execute(stmt)
         written += len(chunk)
     return written
 
@@ -220,8 +224,16 @@ async def run_sync(
     steps: list[dict] = []
     errors: list[str] = []
 
-    client = await ASAClient.from_credential(cred)
+    def note(what: str, exc: Exception) -> None:
+        logger.warning(
+            "ASA sync cred=%s %s: %s", credential_id, what, exc,
+            exc_info=not isinstance(exc, ASAAPIError),
+        )
+        errors.append(f"{what}: {asa_error_detail(exc)}")
+
+    client: ASAClient | None = None
     try:
+        client = await ASAClient.from_credential(cred)
         # ---- step: orgs ----
         steps.append({"name": "orgs", "status": "running"})
         try:
@@ -248,10 +260,10 @@ async def run_sync(
                 )
             await session.flush()
             steps[-1]["status"] = "done"
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             steps[-1]["status"] = "failed"
-            steps[-1]["detail"] = str(exc)
-            errors.append(f"orgs: {exc}")
+            steps[-1]["detail"] = asa_error_detail(exc)
+            raise
 
         orgs = (
             await session.execute(
@@ -432,8 +444,8 @@ async def run_sync(
                 steps[-1]["status"] = "done"
             except Exception as exc:  # noqa: BLE001
                 steps[-1]["status"] = "failed"
-                steps[-1]["detail"] = str(exc)
-                errors.append(f"org {org.asa_org_id} entities: {exc}")
+                steps[-1]["detail"] = asa_error_detail(exc)
+                note(f"org {org.asa_org_id} entities", exc)
 
         # ---- step: metrics ----
         steps.append({"name": "metrics", "status": "running"})
@@ -475,7 +487,7 @@ async def run_sync(
                         ))
                 metrics_total += await _upsert_metrics(session, payload)
             except Exception as exc:  # noqa: BLE001
-                errors.append(f"campaign report org={org.asa_org_id}: {exc}")
+                note(f"campaign report org={org.asa_org_id}", exc)
 
             for camp in local_camps:
                 local_ags = (
@@ -513,9 +525,7 @@ async def run_sync(
                             ))
                     metrics_total += await _upsert_metrics(session, payload)
                 except Exception as exc:  # noqa: BLE001
-                    errors.append(
-                        f"ad_group report camp={camp.asa_campaign_id}: {exc}",
-                    )
+                    note(f"ad_group report camp={camp.asa_campaign_id}", exc)
 
                 # keyword + search-term reports per ad group
                 for ag in [a for a in local_ags if a.archived_at is None]:
@@ -554,9 +564,7 @@ async def run_sync(
                                 ))
                         metrics_total += await _upsert_metrics(session, payload)
                     except Exception as exc:  # noqa: BLE001
-                        errors.append(
-                            f"keyword report ag={ag.asa_ad_group_id}: {exc}",
-                        )
+                        note(f"keyword report ag={ag.asa_ad_group_id}", exc)
 
                     try:
                         srs = await asa_reports.search_term_report(
@@ -589,8 +597,8 @@ async def run_sync(
                                     match_type=match,
                                     source="SEARCHTERM",
                                 )
-                                session.add(existing)
-                                await session.flush()
+                                async with session.begin_nested():
+                                    session.add(existing)
                             payload.extend(
                                 _record_metric(
                                     dim_kind="SEARCH_TERM",
@@ -605,22 +613,23 @@ async def run_sync(
                             session, _merge_same_grain(payload)
                         )
                     except Exception as exc:  # noqa: BLE001
-                        errors.append(
-                            f"search term report ag={ag.asa_ad_group_id}: {exc}",
-                        )
+                        note(f"search term report ag={ag.asa_ad_group_id}", exc)
 
         steps[-1]["status"] = "done"
         steps[-1]["detail"] = f"{metrics_total} metric rows upserted"
 
-        cred.last_synced_at = datetime.now(timezone.utc)
-        op.completed_at = datetime.now(timezone.utc)
         op.status = "partial" if errors else "done"
+        # The next sync asks for the days since then, so a gap would never be filled.
+        if not errors:
+            cred.last_synced_at = datetime.now(timezone.utc)
 
     except Exception as exc:  # noqa: BLE001 — top-level fatal
         op.status = "failed"
-        errors.append(f"fatal: {exc}")
+        note("sync", exc)
     finally:
-        await client.aclose()
+        if client:
+            await client.aclose()
+        op.completed_at = datetime.now(timezone.utc)
         op.steps = steps
         op.error_log = errors
         await session.flush()

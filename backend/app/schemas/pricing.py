@@ -309,6 +309,8 @@ class PricePointSyncResponse(BaseModel):
 
     territories_synced: int
     price_points_total: int
+    territories_failed: int = 0
+    failure: str | None = None
 
 
 class PricePointCacheStatus(BaseModel):

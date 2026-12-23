@@ -13,7 +13,7 @@ from typing import Final
 import httpx
 import jwt as pyjwt
 
-from app.services.asa.errors import ASAAPIError
+from app.services.asa.errors import TOKEN_REQUEST_FAILED, ASAAPIError
 
 ASA_AUDIENCE: Final[str] = "https://appleid.apple.com"
 ASA_TOKEN_URL: Final[str] = "https://appleid.apple.com/auth/oauth2/token"
@@ -79,7 +79,7 @@ async def fetch_access_token(
         )
         if resp.status_code >= 400:
             raise ASAAPIError(
-                "token request failed",
+                TOKEN_REQUEST_FAILED,
                 status=resp.status_code,
                 body=resp.text,
             )

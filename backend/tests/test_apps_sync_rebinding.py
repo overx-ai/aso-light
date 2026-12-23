@@ -113,8 +113,8 @@ def test_a_full_sync_settles_on_the_newest_key(monkeypatch):
             await conn.run_sync(Base.metadata.create_all)
         async with async_session_factory() as session:
             old, new = await _seed_two_credentials(session)
-            apps = await sync_apps_for_credentials(session, [new, old])
-            return apps[-1].credential_id, new.id
+            (app,), _ = await sync_apps_for_credentials(session, [new, old])
+            return app.credential_id, new.id
 
     credential_id, newest_id = run_async(go())
     assert credential_id == newest_id

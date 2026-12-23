@@ -17,6 +17,10 @@ class CredentialDecryptError(Exception):
     """
 
 
+class AppsSyncError(Exception):
+    """Every key failed. The message names them with their reasons and is for users."""
+
+
 class ASCRequestInvalidError(Exception):
     """The request is malformed before it ever reaches Apple.
 

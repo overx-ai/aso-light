@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  appSyncToast,
+  asaSyncToast,
   availabilityUpdateToast,
   freeTrialToast,
   localizationSaveToast,
   priceApplyToast,
+  priceTierSyncToast,
   rankingsRefreshToast,
 } from "@/lib/resultToasts";
 import type { BulkLocalizationResponse, PriceApplyResponse } from "@/types";
@@ -140,5 +143,26 @@ describe("availabilityUpdateToast", () => {
     });
     expect(toast.color).toBe("yellow");
     expect(toast.message).toContain("1 failed: Germany: Locked");
+  });
+});
+
+describe("sync toasts", () => {
+  it("are green only when nothing failed", () => {
+    const tiers = { price_points_total: 9, territories_synced: 175 };
+
+    expect(appSyncToast({ synced: 8, apps: [], failures: [] }).color).toBe("green");
+    expect(priceTierSyncToast({ ...tiers, territories_failed: 0, failure: null }).color).toBe("green");
+    expect(asaSyncToast({ status: "done", error_log: [] }).color).toBe("green");
+
+    const apps = appSyncToast({ synced: 0, apps: [], failures: ["Old key: Apple rejected it."] });
+    expect([apps.color, apps.message]).toEqual(["yellow", expect.stringContaining("Old key: Apple rejected it.")]);
+    const some = priceTierSyncToast({ ...tiers, territories_failed: 3, failure: "Rate limit" });
+    expect([some.color, some.message]).toEqual(["yellow", expect.stringMatching(/3 failed.*Rate limit/)]);
+    expect(asaSyncToast({ status: "partial", error_log: ["a: x", "b: y"] })).toMatchObject({
+      color: "yellow", message: expect.stringMatching(/^2 part.*a: x$/),
+    });
+    expect(asaSyncToast({ status: "failed", error_log: ["sync: rejected"] })).toMatchObject({
+      color: "red", message: "sync: rejected",
+    });
   });
 });

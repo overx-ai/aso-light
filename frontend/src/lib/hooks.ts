@@ -8,10 +8,14 @@ import { notifications } from "@mantine/notifications";
 import api, { apiErrorMessage } from "@/lib/api";
 import { failedStepCount, unfinishedSummary } from "@/lib/cloneOperation";
 import {
+  appSyncToast,
+  asaSyncToast,
   availabilityUpdateToast,
   localizationSaveToast,
   priceApplyToast,
+  priceTierSyncToast,
   rankingsRefreshToast,
+  type ResultToast,
 } from "@/lib/resultToasts";
 import { storeSaved } from "@/lib/unsavedEdits";
 import type {
@@ -130,6 +134,13 @@ function downloadBlob(blob: Blob, filename: string): void {
 
 // The reason can be a long sentence with a next step.
 const ERROR_TOAST_MS = 10_000;
+
+/** Keeps a result with problems on screen as long as an error. */
+function showResult(toast: ResultToast): void {
+  notifications.show(
+    toast.color === "green" ? toast : { ...toast, autoClose: ERROR_TOAST_MS },
+  );
+}
 
 export function errorToast(
   title: string,
@@ -381,11 +392,7 @@ export function useSyncApps() {
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.apps });
-      notifications.show({
-        title: "Apps synced",
-        message: `Synced ${data.synced} app(s) from App Store Connect.`,
-        color: "green",
-      });
+      showResult(appSyncToast(data));
     },
     onError: errorToast(
       "Sync failed",
@@ -590,11 +597,7 @@ export function useSyncPricePoints() {
           variables.subId,
         ),
       });
-      notifications.show({
-        title: "Price points synced",
-        message: `Cached ${data.price_points_total} price points across ${data.territories_synced} territories.`,
-        color: "green",
-      });
+      showResult(priceTierSyncToast(data));
     },
     onError: errorToast(
       "Sync failed",
@@ -780,11 +783,7 @@ export function useSyncIAPPricePoints() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.iapPrices(variables.appId, variables.iapId),
       });
-      notifications.show({
-        title: "Price points synced",
-        message: `Cached ${data.price_points_total} price points across ${data.territories_synced} territories.`,
-        color: "green",
-      });
+      showResult(priceTierSyncToast(data));
     },
     onError: errorToast(
       "Sync failed",
@@ -3609,13 +3608,9 @@ export function useASASync() {
           { params: { full: vars.full ?? false } },
         )
       ).data,
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["asa"] });
-      notifications.show({
-        title: "ASA sync complete",
-        message: "Data refreshed.",
-        color: "green",
-      });
+      showResult(asaSyncToast(data));
     },
     onError: errorToast(
       "ASA sync failed",

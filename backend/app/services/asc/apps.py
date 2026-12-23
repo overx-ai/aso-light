@@ -11,7 +11,12 @@ from app.models.app import App
 # Runtime import (not TYPE_CHECKING): the sync upsert queries this table to
 # find the app across every credential the user owns.
 from app.models.credential import ASCCredential
-from app.services.asc.errors import ASCAPIError, CredentialDecryptError
+from app.services.asc.errors import (
+    AppsSyncError,
+    ASCAPIError,
+    CredentialDecryptError,
+    asc_error_detail,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -75,12 +80,12 @@ class ASCAppsService:
 async def sync_apps_for_credentials(
     session: AsyncSession,
     credentials: list[ASCCredential],
-) -> list[App]:
+) -> tuple[list[App], list[str]]:
     """Pull apps from ASC for each credential and upsert them into the DB.
 
     Shared between the REST ``POST /apps/sync`` endpoint and the
-    ``apps.sync`` MCP tool. Continues past credentials that 4xx/5xx
-    (each failure is logged) so partial sync still succeeds.
+    ``apps_sync`` MCP tool. A credential that fails is named in the second
+    list and the others go on; :class:`AppsSyncError` when all of them fail.
 
     The session is flushed but not committed — the caller owns the
     transaction boundary.
@@ -89,6 +94,7 @@ async def sync_apps_for_credentials(
     from app.services.asc.client import ASCClient
 
     synced_apps: list[App] = []
+    failures: list[str] = []
 
     # The newest key last: an app that several keys can see ends up on that one.
     for cred in sorted(credentials, key=lambda c: c.id):
@@ -103,11 +109,13 @@ async def sync_apps_for_credentials(
                 "Skipping credential id=%s — cannot decrypt private key: %s",
                 cred.id, exc,
             )
+            failures.append(f"{cred.name}: {exc}")
             continue
         except ASCAPIError as exc:
             logger.warning(
                 "ASC API error syncing credential id=%s: %s", cred.id, exc.message,
             )
+            failures.append(f"{cred.name}: {asc_error_detail(exc)}")
             continue
 
         for app_data in apps_data:
@@ -159,4 +167,7 @@ async def sync_apps_for_credentials(
             await session.flush()
             synced_apps.append(app_record)
 
-    return synced_apps
+    if failures and len(failures) == len(credentials):
+        raise AppsSyncError(" ".join(failures))
+    # An app that several keys can see was appended once per key.
+    return list(dict.fromkeys(synced_apps)), failures

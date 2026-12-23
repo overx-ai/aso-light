@@ -19,3 +19,4 @@ class AppResponse(BaseModel):
 class AppSyncResponse(BaseModel):
     synced: int
     apps: list[AppResponse]
+    failures: list[str] = []

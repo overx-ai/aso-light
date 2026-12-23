@@ -10,6 +10,7 @@ from app.db.session import DbSession
 from app.models.app import App
 from app.models.credential import ASCCredential
 from app.schemas.app import AppResponse, AppSyncResponse
+from app.services.asc.errors import AppsSyncError
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -82,7 +83,10 @@ async def sync_apps(
     if not credentials:
         return AppSyncResponse(synced=0, apps=[])
 
-    synced_apps = await sync_apps_for_credentials(session, credentials)
+    try:
+        synced_apps, failures = await sync_apps_for_credentials(session, credentials)
+    except AppsSyncError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     if synced_apps:
         await ITunesSearchService().backfill_icons(synced_apps)
         await session.flush()
@@ -92,6 +96,7 @@ async def sync_apps(
     return AppSyncResponse(
         synced=len(synced_apps),
         apps=[AppResponse.model_validate(a) for a in synced_apps],
+        failures=failures,
     )
 
 

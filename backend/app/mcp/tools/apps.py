@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from fastmcp.exceptions import ToolError
 from sqlalchemy import select
 
 from app.mcp.context import (
@@ -17,6 +18,7 @@ from app.models.app import App
 from app.models.credential import ASCCredential
 from app.schemas.app import AppResponse, AppSyncResponse
 from app.services.asc.apps import sync_apps_for_credentials
+from app.services.asc.errors import AppsSyncError
 from app.services.keywords.itunes_search import ITunesSearchService
 from app.services.listing.background import schedule_brainstorm
 
@@ -57,7 +59,8 @@ async def sync_apps_tool(credential_id: int | None = None) -> AppSyncResponse:
     """Pull the live app list from ASC for the user's credentials and upsert.
 
     If ``credential_id`` is provided, only that credential is synced (after
-    verifying ownership). Otherwise every credential the user owns is synced.
+    verifying ownership). Otherwise every credential the user owns is synced;
+    ``failures`` names the ones that did not work.
     """
     async with session_scope() as session:
         user_id = get_user_id()
@@ -74,7 +77,10 @@ async def sync_apps_tool(credential_id: int | None = None) -> AppSyncResponse:
         if not credentials:
             return AppSyncResponse(synced=0, apps=[])
 
-        synced_apps = await sync_apps_for_credentials(session, credentials)
+        try:
+            synced_apps, failures = await sync_apps_for_credentials(session, credentials)
+        except AppsSyncError as exc:
+            raise ToolError(str(exc)) from exc
         if synced_apps:
             await ITunesSearchService().backfill_icons(synced_apps)
             await session.flush()
@@ -82,6 +88,7 @@ async def sync_apps_tool(credential_id: int | None = None) -> AppSyncResponse:
         response = AppSyncResponse(
             synced=len(synced_apps),
             apps=[AppResponse.model_validate(a) for a in synced_apps],
+            failures=failures,
         )
     # After the scope commits, so the background session sees the new apps.
     schedule_brainstorm(a.id for a in response.apps)

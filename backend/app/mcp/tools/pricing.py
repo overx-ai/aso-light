@@ -879,17 +879,12 @@ async def sync_subscription_price_points(
 
         cache = PricePointCache()
         async with await _get_asc_client_for_app(app, session) as client:
-            pricing_service = ASCPricingService(client)
-            total_points = await cache.fetch_and_cache_all(
-                territory_codes,
-                subscription.asc_subscription_id,
-                pricing_service,
-            )
-
-        return PricePointSyncResponse(
-            territories_synced=len(territory_codes),
-            price_points_total=total_points,
-        )
+            try:
+                return await cache.fetch_and_cache_all(
+                    territory_codes, subscription.asc_subscription_id, ASCPricingService(client),
+                )
+            except ASCAPIError as exc:
+                raise _asc_error(exc)
 
 
 async def _preview_items(
@@ -1659,15 +1654,12 @@ async def sync_iap_price_points(
 
         cache = PricePointCache(product_type="iap")
         async with await _get_asc_client_for_app(app, session) as client:
-            pricing_service = ASCPricingService(client)
-            total_points = await cache.fetch_and_cache_all(
-                territory_codes, iap.asc_iap_id, pricing_service,
-                concurrency=1,
-            )
-        return PricePointSyncResponse(
-            territories_synced=len(territory_codes),
-            price_points_total=total_points,
-        )
+            try:
+                return await cache.fetch_and_cache_all(
+                    territory_codes, iap.asc_iap_id, ASCPricingService(client), concurrency=1,
+                )
+            except ASCAPIError as exc:
+                raise _asc_error(exc)
 
 
 @mcp.tool(name="pricing_preview_iap_prices")

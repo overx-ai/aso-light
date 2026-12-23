@@ -1,7 +1,9 @@
 import type {
   AppAvailabilityResponse,
+  AppSyncResponse,
   BulkLocalizationResponse,
   PriceApplyResponse,
+  PricePointSyncResponse,
   RankingRefresh,
 } from "@/types";
 
@@ -10,7 +12,7 @@ const MAX_LISTED_ERRORS = 3;
 export type ResultToast = {
   title: string;
   message: string;
-  color: "green" | "yellow";
+  color: "green" | "yellow" | "red";
 };
 
 function listErrors(errors: string[]): string {
@@ -128,4 +130,46 @@ export function availabilityUpdateToast(
     ],
     failed.length > 0,
   );
+}
+
+export function appSyncToast({ synced, failures }: AppSyncResponse): ResultToast {
+  return toast(
+    "Apps synced",
+    [
+      `Synced ${synced} app(s) from App Store Connect.`,
+      failures.length > 0 && `Not synced with ${listErrors(failures)}`,
+    ],
+    failures.length > 0,
+  );
+}
+
+export function priceTierSyncToast(result: PricePointSyncResponse): ResultToast {
+  return toast(
+    "Price tiers synced",
+    [
+      `Prices for ${result.territories_synced} territories are stored.`,
+      result.territories_failed > 0 &&
+        `${result.territories_failed} failed. Sync again to load the rest.`,
+      result.failure ?? false,
+    ],
+    result.territories_failed > 0,
+  );
+}
+
+export function asaSyncToast(result: {
+  status: string;
+  error_log: string[];
+}): ResultToast {
+  const [first = ""] = result.error_log;
+  if (result.status === "done") {
+    return { title: "ASA sync complete", message: "Data refreshed.", color: "green" };
+  }
+  if (result.status === "partial") {
+    return {
+      title: "ASA sync incomplete",
+      message: `${result.error_log.length} part(s) failed; the next sync loads the missing days. First: ${first}`,
+      color: "yellow",
+    };
+  }
+  return { title: "ASA sync failed", message: first, color: "red" };
 }

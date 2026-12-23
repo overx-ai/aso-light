@@ -12,6 +12,10 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a sync says what failed (2026-12-23)
+- Syncing apps, price tiers or Apple Ads reported success although Apple had refused some or all of it. The message now names the key or the number of countries, and the reason ([bug 146](bugs/146-failed-syncs-report-success.md)). `apps_sync` returns `failures`, the price point syncs `territories_failed` and `failure`.
+- A failed Apple Ads sync no longer counts as done, so the next one loads the missing days.
+
 ### Fixed — error messages say why (2026-12-23)
 - 34 actions that failed with a general "try again", or silently, now show the reason the backend gives, for ten seconds ([bug 052](bugs/052-mutation-errors-drop-the-backend-detail.md)).
 

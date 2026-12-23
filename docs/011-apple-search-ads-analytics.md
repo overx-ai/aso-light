@@ -58,7 +58,7 @@ ASAMetricDaily   (polymorphic fact table)
   Index: (app_adam_id, dim_kind, date) for time-series queries
 ```
 
-`ASASyncOperation` tracks the last sync per credential: `started_at`, `finished_at`, `status`, `error`.
+`ASASyncOperation` is one sync: `started_at`, `completed_at`, `steps`, `error_log` and `status`: `done`, `partial` (some organisations or reports failed) or `failed` (no sign-in or organisation list).
 
 ## Sync Orchestrator
 
@@ -66,12 +66,12 @@ ASAMetricDaily   (polymorphic fact table)
 
 1. Fetch orgs via `GET /v5/users/me/orgs` and upsert into `ASAOrg`.
 2. For each enabled org, fetch campaigns (`GET /v5/campaigns`) and their ad groups / keywords / search-terms.
-3. Pull daily campaign-level reports (`GET /v5/reports/campaigns`) from `max(last_synced_at, today-90d)`.
+3. Pull daily campaign-level reports (`GET /v5/reports/campaigns`) from `max(last_synced_at, today-90d)`. Only a sync without any error moves `last_synced_at`.
 4. Pull ad-group, keyword, and search-term granularity reports similarly.
 5. Upsert all rows via SQLAlchemy `on_conflict_do_update` (Postgres) / `replace` (SQLite).
-6. Mark `ASASyncOperation.status = "success"`.
+6. Set `ASASyncOperation.status` as above.
 
-`full_backfill=True` sets start date to `2020-01-01`.
+`full_backfill=True` always starts at `today-90d`.
 
 ## REST API
 

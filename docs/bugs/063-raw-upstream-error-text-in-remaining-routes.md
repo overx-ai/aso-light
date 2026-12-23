@@ -34,7 +34,7 @@ A revoked `.p8` shows Apple's auth text instead of the key hint, and upstream wo
 
 ## Fix
 
-ASC sites: `raise asc_http_exception(exc) from exc` (REST) / `asc_error_detail(exc)` (MCP). Apple Ads and RevenueCat have no shared helper — add one per upstream only if more than the status-to-text mapping is needed; otherwise a fixed detail per status class. Widen the guard to any `exc.message` inside an `HTTPException`/`ToolError` in `api/` and `mcp/`.
+ASC sites: `raise asc_http_exception(exc) from exc` (REST) / `asc_error_detail(exc)` (MCP). Apple Ads: `asa_error_detail` (`services/asa/errors.py`, added by bug 146, so far used only by the sync). RevenueCat has no shared helper — add one only if more than the status-to-text mapping is needed; otherwise a fixed detail per status class. Widen the guard to any `exc.message` inside an `HTTPException`/`ToolError` in `api/` and `mcp/`.
 
 Decision for the owner, not part of this bug: the shared helper answers every Apple 403 with "re-upload your .p8", which is the wrong hint for a role-permission 403.
 

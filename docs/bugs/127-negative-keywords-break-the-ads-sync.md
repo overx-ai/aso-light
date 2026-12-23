@@ -2,7 +2,7 @@
 id: 127
 title: "Negative keywords break the Apple Ads sync"
 status: open
-priority: p2
+priority: p1
 created: 2026-12-23
 updated: 2026-12-23
 source: bug 108 review
@@ -13,11 +13,11 @@ release:
 
 # BUG 127 - Negative keywords break the Apple Ads sync
 
-> **TL;DR** — An Apple Ads sync stops at the first negative keyword, and what comes after it in that organization is not updated. The sync history then shows a raw database error.
+> **TL;DR** — An Apple Ads sync stops at the first negative keyword, and what comes after it in that organization is not updated. Since bug 146 the sync is then `partial`, and every further one loads 90 days or everything since the last complete one again.
 
 ## Symptom
 
-Reproduced on SQLite. Sync an organization with one negative keyword. Expected: it is stored. Actual: "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint", in the `error_log` of the operation too. PostgreSQL needs the same constraint and probably aborts the whole sync (from reading).
+Reproduced on SQLite. Sync an organization with one negative keyword. Expected: it is stored. Actual: "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint" in the server log. PostgreSQL needs the same constraint (from reading).
 
 ## Root cause
 
@@ -26,7 +26,6 @@ Reproduced on SQLite. Sync an organization with one negative keyword. Expected: 
 ## Fix
 
 - Unique indexes on (`campaign_id`, `asa_negative_keyword_id`) and (`ad_group_id`, `asa_negative_keyword_id`), with a migration, and the upsert on the matching pair. Not on Apple's id alone: two users can sync the same organization, and one would take over the other's row.
-- Write a fixed text to `error_log` and the exception to the log.
 
 ## Regression test
 

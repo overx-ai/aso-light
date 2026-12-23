@@ -48,6 +48,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from app.data.territories import ALPHA2_TO_ALPHA3
+from app.schemas.pricing import PricePointSyncResponse
+from app.services.asc.errors import ASCAPIError, asc_error_detail
 
 if TYPE_CHECKING:
     from app.services.asc.pricing import ASCPricingService
@@ -203,14 +205,17 @@ class PricePointCache:
         pricing_service: ASCPricingService,
         concurrency: int = 2,
         skip_cached: bool = True,
-    ) -> int:
+    ) -> PricePointSyncResponse:
         """Fetch and cache every territory; skip those already cached.
 
         Apple's price-points endpoint is rate-limited aggressively for
         IAPs. Retrying a sync should only re-fetch the territories that
         previously failed — not re-do the ones that already succeeded.
         Pass ``skip_cached=False`` to force a full refresh.
+
+        Raises Apple's error when every territory it asked for failed.
         """
+        requested = len(territory_codes)
         if skip_cached:
             cached_codes = {
                 f.stem for f in self._dir.glob("*.json")
@@ -220,7 +225,6 @@ class PricePointCache:
             ]
 
         sem = asyncio.Semaphore(concurrency)
-        total = 0
 
         async def _fetch_one(code: str) -> int:
             async with sem:
@@ -233,15 +237,19 @@ class PricePointCache:
             *[_fetch_one(code) for code in territory_codes],
             return_exceptions=True,
         )
-        for i, result in enumerate(results):
+        errors = [result for result in results if isinstance(result, Exception)]
+        for code, result in zip(territory_codes, results):
             if isinstance(result, Exception):
-                logger.warning(
-                    "Failed to cache tiers for %s: %s",
-                    territory_codes[i], result,
-                )
-            else:
-                total += result
-        return total
+                logger.warning("Failed to cache tiers for %s: %r", code, result)
+        refusal = next((e for e in errors if isinstance(e, ASCAPIError)), None)
+        if errors and len(errors) == len(territory_codes):
+            raise refusal or errors[0]
+        return PricePointSyncResponse(
+            territories_synced=requested - len(errors),
+            price_points_total=sum(r for r in results if isinstance(r, int)),
+            territories_failed=len(errors),
+            failure=asc_error_detail(refusal) if refusal else None,
+        )
 
     def _status_sync(self) -> dict:
         if not self._dir.exists():
