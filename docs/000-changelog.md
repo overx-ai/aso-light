@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Changed — more App Store writes need consent (2026-12-23)
+- The six `*screenshots_sync` / `*previews_sync` MCP tools need a consent token with `apply=true`; the dry run does not. `asa_unassign_cpp` and the store text updates of subscriptions, subscription groups and in-app purchases need one on every call. "Apply to all territories" for free trials asks before it replaces offers ([spec 022](specs/022-consent-gate-covers-destructive-writes.md)).
+
 ### Added — header and search art on App Store pages (2026-12-23)
 - Four MCP tools place creative assets from Apple's asset library on a Custom Product Page, a test variant or the next version: `creative_assets_refdata`, `creative_assets_list`, `creative_assets_sync` (dry run by default, never deletes) and `creative_assets_delete` ([spec 018](specs/018-asset-library-creative-placements.md)). Not tried against the real API yet.
 
