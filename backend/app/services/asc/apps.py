@@ -90,14 +90,15 @@ async def sync_apps_for_credentials(
 
     synced_apps: list[App] = []
 
-    for cred in credentials:
+    # The newest key last: an app that several keys can see ends up on that one.
+    for cred in sorted(credentials, key=lambda c: c.id):
         try:
             async with ASCClient.from_credential(cred) as client:
                 apps_data = await ASCAppsService(client).list_apps()
         except CredentialDecryptError as exc:
             # Corrupt/legacy .p8 (wrong FERNET_KEY or non-PEM bytes). Skip this
             # credential so other healthy ones still sync; the user can fix it
-            # by re-uploading via the credentials UI.
+            # by adding a new key via the credentials UI.
             logger.warning(
                 "Skipping credential id=%s — cannot decrypt private key: %s",
                 cred.id, exc,

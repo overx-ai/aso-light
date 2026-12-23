@@ -1,7 +1,7 @@
 """Guard (bug 060): no REST route or MCP tool puts Apple's raw message after ``ASC API error:``.
 
 An Apple failure reaches the user as ``asc_http_exception(exc)`` (REST) or
-``asc_error_detail(exc)`` (MCP): a rejected key becomes the "re-upload your
+``asc_error_detail(exc)`` (MCP): a rejected key becomes the "add a new
 .p8" hint and a network failure fixed text with a 504.
 """
 from __future__ import annotations

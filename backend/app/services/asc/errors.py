@@ -1,6 +1,9 @@
 """Custom exceptions for App Store Connect API interactions."""
 
-ASC_KEY_REJECTED_DETAIL = "App Store Connect rejected the API key. Re-upload your .p8 key."
+REPLACE_ASC_KEY_HINT = (
+    "Add a new key under Credentials and sync apps before you delete the old one."
+)
+ASC_KEY_REJECTED_DETAIL = f"App Store Connect rejected the API key. {REPLACE_ASC_KEY_HINT}"
 ASC_UNREACHABLE_DETAIL = "App Store Connect could not be reached. Try again shortly."
 _ASC_AUTH_STATUSES = frozenset({401, 403})
 
@@ -10,7 +13,7 @@ class CredentialDecryptError(Exception):
 
     Distinct from a transport / API error: indicates the data at rest is
     corrupt or was encrypted with a different key. Callers should map this
-    to a 400-class response telling the user to re-upload their .p8.
+    to a 400-class response telling the user to replace the key.
     """
 
 

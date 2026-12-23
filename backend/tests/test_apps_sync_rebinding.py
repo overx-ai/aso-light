@@ -105,6 +105,21 @@ def test_second_credential_rebinds_instead_of_duplicating(monkeypatch):
     assert rows[0].credential_id != broad_id
 
 
+def test_a_full_sync_settles_on_the_newest_key(monkeypatch):
+    _patch(monkeypatch)
+
+    async def go():
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with async_session_factory() as session:
+            old, new = await _seed_two_credentials(session)
+            apps = await sync_apps_for_credentials(session, [new, old])
+            return apps[-1].credential_id, new.id
+
+    credential_id, newest_id = run_async(go())
+    assert credential_id == newest_id
+
+
 def test_resync_with_the_same_credential_is_idempotent(monkeypatch):
     _patch(monkeypatch)
 

@@ -1,9 +1,10 @@
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -11,8 +12,10 @@ from sqlalchemy.orm import selectinload
 from app.core.security import encrypt_value, get_current_user
 from app.db.delete import delete_with_dependents
 from app.db.session import get_session
+from app.models.analytics import AppAnalyticsDaily
 from app.models.app import App
 from app.models.credential import ASCCredential
+from app.models.revenuecat_credential import RevenueCatCredential
 from app.schemas.credential import CredentialResponse, CredentialTestResponse
 
 logger = logging.getLogger(__name__)
@@ -99,6 +102,38 @@ async def list_credentials(
     return [_credential_to_response(c) for c in credentials]
 
 
+async def _move_analytics_of_rebound_apps(session: AsyncSession, credential_id: int) -> None:
+    """Analytics rows keep the key that fetched them, also after the app moved to another key."""
+    current_key = (
+        select(App.credential_id).where(App.id == AppAnalyticsDaily.app_id).scalar_subquery()
+    )
+    rebound_apps = select(App.id).where(App.credential_id != credential_id)
+    await session.execute(
+        update(AppAnalyticsDaily)
+        .where(
+            AppAnalyticsDaily.credential_id == credential_id,
+            AppAnalyticsDaily.app_id.in_(rebound_apps),
+        )
+        .values(credential_id=current_key)
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def _delete_unlinked_revenuecat_keys(
+    session: AsyncSession, key_ids: Sequence[int | None], user_id: int,
+) -> None:
+    still_linked = select(App.id).where(App.revenuecat_credential_id == RevenueCatCredential.id)
+    await session.execute(
+        delete(RevenueCatCredential)
+        .where(
+            RevenueCatCredential.id.in_(key_ids),
+            RevenueCatCredential.user_id == user_id,
+            ~still_linked.exists(),
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
 @router.delete("/{credential_id}", status_code=status.HTTP_200_OK)
 async def delete_credential(
     credential_id: int,
@@ -109,8 +144,8 @@ async def delete_credential(
     """Delete a credential, every app bound to it, and everything hanging off those apps.
 
     That includes keyword trackings and their whole ranking history, competitors,
-    subscription groups, IAPs. Retiring a superseded key would silently take that
-    history with it.
+    subscription groups, IAPs and the apps' RevenueCat keys. Retiring a superseded key
+    would silently take that history with it.
 
     ``confirm_app_count`` must therefore match the number of bound apps. Passing
     it is how the caller demonstrates it knows what it is about to destroy; a
@@ -149,9 +184,16 @@ async def delete_credential(
             ),
         )
 
+    revenuecat_key_ids = (await session.scalars(
+        select(App.revenuecat_credential_id).where(
+            App.credential_id == credential_id, App.revenuecat_credential_id.is_not(None),
+        )
+    )).all()
+    await _move_analytics_of_rebound_apps(session, credential_id)
     await delete_with_dependents(
         session, ASCCredential.__table__, ASCCredential.id == credential_id,
     )
+    await _delete_unlinked_revenuecat_keys(session, revenuecat_key_ids, user_id)
     logger.info(
         "Credential deleted: id=%s user_id=%s cascaded_apps=%s",
         credential_id, user_id, app_count,
@@ -201,7 +243,7 @@ async def test_credential(
                 apps_count=len(apps_data),
             )
     except CredentialDecryptError as exc:
-        # Corrupt or legacy row — surface the actionable "re-upload" message
+        # Corrupt or legacy row — surface the actionable "replace the key" message
         # instead of the generic "check your credentials".
         logger.warning("Credential decrypt failed for id=%s: %s", credential_id, exc)
         return CredentialTestResponse(

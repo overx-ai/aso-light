@@ -12,6 +12,11 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — an App Store Connect key can be deleted (2026-12-23)
+- Deleting a key always failed in the app. It works now, and the dialog names the apps and data that go with it ([bug 083](bugs/083-asc-credential-cannot-be-deleted.md)).
+- Deleting an Apple or Google Play key removes everything stored for its apps. Before, rows could stay behind and show up under a new app.
+- Error texts, the dialog and [docs/007](007-mcp-integration.md) explain how to replace a key without losing history: add the new key, sync apps, then delete the old one.
+
 ### Fixed — a refresh no longer removes unsaved edits (2026-12-23)
 - Product texts, availability, RevenueCat settings, bulk edit and the Google Play listing keep what you typed when their data is refreshed, a translation finishes late, or Apple refuses a save ([bug 081](bugs/081-other-editors-lose-unsaved-edits-on-refetch.md)).
 - A save sends the current server values for everything you did not touch, so it no longer undoes a change made elsewhere.

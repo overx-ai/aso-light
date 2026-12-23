@@ -18,6 +18,7 @@ from _async_harness import run_async  # noqa: E402
 from app.api.v1 import pricing  # noqa: E402
 from app.api.v1._deps import asc_http_exception  # noqa: E402
 from app.services.asc.errors import (  # noqa: E402
+    ASC_KEY_REJECTED_DETAIL,
     ASC_UNREACHABLE_DETAIL,
     ASCAPIError,
     ASCNetworkError,
@@ -65,7 +66,7 @@ def test_an_apple_401_from_a_pricing_route_is_a_502(monkeypatch):
         ))
 
     assert exc_info.value.status_code == 502
-    assert ".p8" in exc_info.value.detail
+    assert exc_info.value.detail == ASC_KEY_REJECTED_DETAIL
 
 
 @pytest.mark.parametrize(

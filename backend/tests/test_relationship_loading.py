@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import InvalidRequestError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import _get_verified_app
 from app.api.v1.credentials import delete_credential
@@ -21,6 +22,7 @@ from app.core.security import encrypt_value, generate_pat, hash_password, load_a
 from app.db.base import Base
 from app.db.session import async_session_factory, engine
 from app.mcp.auth import PATTokenVerifier
+from app.models.analytics import KIND_DOWNLOADS, AppAnalyticsDaily
 from app.models.app import App
 from app.models.asa import ASACampaign, ASACredential, ASAOrg
 from app.models.credential import ASCCredential
@@ -29,6 +31,7 @@ from app.models.keyword import Keyword, KeywordRanking, KeywordTracking
 from app.models.metadata import AppMetadataLocalization
 from app.models.personal_access_token import PersonalAccessToken
 from app.models.price_version import PriceVersion
+from app.models.revenuecat_credential import RevenueCatCredential
 from app.models.subscription import Subscription, SubscriptionGroup, SubscriptionPrice
 from app.models.territory import Territory
 from app.models.user import User
@@ -299,14 +302,22 @@ def test_deleting_a_credential_leaves_nothing_that_points_at_its_apps(
     campaign_id, watch_id = run_async(_seed_rows_without_an_orm_cascade(graph))
 
     async def go() -> tuple[list[str], int | None, int]:
-        async with async_session_factory() as session:
-            await session.execute(text(f"PRAGMA foreign_keys={'ON' if enforced else 'OFF'}"))
+        # One connection throughout: the pool could hand the last PRAGMA to another one,
+        # and SQLite ignores the PRAGMA inside a transaction.
+        async with engine.connect() as conn:
+            await conn.execute(text(f"PRAGMA foreign_keys={'ON' if enforced else 'OFF'}"))
+            assert await conn.scalar(text("PRAGMA foreign_keys")) == enforced
+            await conn.commit()
             try:
-                await delete_credential(graph.credential_id, 1, {"user_id": str(graph.user_id)}, session)
-                await session.commit()
+                async with AsyncSession(conn) as session:
+                    await delete_credential(
+                        graph.credential_id, 1, {"user_id": str(graph.user_id)}, session,
+                    )
+                    await session.commit()
             finally:
-                await session.rollback()
-                await session.execute(text("PRAGMA foreign_keys=OFF"))
+                await conn.rollback()
+                await conn.execute(text("PRAGMA foreign_keys=OFF"))
+        async with async_session_factory() as session:
             leftovers = [
                 str(fk.parent)
                 for table in Base.metadata.tables.values()
@@ -323,3 +334,50 @@ def test_deleting_a_credential_leaves_nothing_that_points_at_its_apps(
             return leftovers, campaign.app_id, snapshots
 
     assert run_async(go()) == ([], None, 0)
+
+
+def test_deleting_a_credential_deletes_the_revenuecat_keys_of_its_apps(graph: SeededGraph):
+    async def go() -> int:
+        async with async_session_factory() as session:
+            key = RevenueCatCredential(
+                user_id=graph.user_id, name="rc", project_id="p", secret_key_encrypted="x",
+            )
+            session.add(key)
+            await session.flush()
+            (await session.get_one(App, graph.app_id)).revenuecat_credential_id = key.id
+            await session.commit()
+        await _delete_credential(graph, confirm_app_count=1)
+        async with async_session_factory() as session:
+            return await _count(
+                session, RevenueCatCredential, RevenueCatCredential.user_id == graph.user_id,
+            )
+
+    assert run_async(go()) == 0
+
+
+def test_deleting_a_replaced_credential_keeps_the_analytics_of_its_former_apps(graph: SeededGraph):
+    async def go() -> tuple[int, int | None]:
+        async with async_session_factory() as session:
+            new_key = ASCCredential(
+                user_id=graph.user_id, name="new", issuer_id="i", key_id="k2",
+                private_key_encrypted=encrypt_value("k"),
+            )
+            session.add_all([
+                new_key,
+                AppAnalyticsDaily(
+                    app_id=graph.app_id, credential_id=graph.credential_id,
+                    report_kind=KIND_DOWNLOADS, date=date(2026, 1, 1), dim_hash="h",
+                ),
+            ])
+            await session.flush()
+            (await session.get_one(App, graph.app_id)).credential_id = new_key.id
+            await session.commit()
+        await _delete_credential(graph, confirm_app_count=0)
+        async with async_session_factory() as session:
+            return new_key.id, await session.scalar(
+                select(AppAnalyticsDaily.credential_id)
+                .where(AppAnalyticsDaily.app_id == graph.app_id)
+            )
+
+    new_key_id, analytics_key_id = run_async(go())
+    assert analytics_key_id == new_key_id

@@ -86,7 +86,10 @@ export default function CredentialsPage() {
   const handleDelete = (credential: ASCCredential) =>
     confirmAction({
       title: "Delete credential",
-      message: `Delete "${credential.name}"? This also removes ${credential.apps_count} app(s) from ASO Light, with their keyword history, competitors, synced prices and saved price versions. This cannot be undone. Nothing changes in App Store Connect.`,
+      message:
+        credential.apps_count === 0
+          ? `Delete "${credential.name}"? No app uses it. Nothing changes in App Store Connect.`
+          : `Delete "${credential.name}"? This also removes ${credential.apps_count} app(s) from ASO Light, with their keyword history, competitors, synced prices, saved price versions and RevenueCat keys. This cannot be undone. To keep the apps, cancel, add a new key and sync apps first. Nothing changes in App Store Connect.`,
       destructive: true,
       onConfirm: () => deleteMutation.mutate(credential),
     });

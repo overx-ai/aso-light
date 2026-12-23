@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-05-09
-updated: 2026-12-11
+updated: 2026-12-23
 ---
 
 # 007 — MCP Integration
@@ -459,7 +459,7 @@ and review responses.
   (`INDEX_REFRESH_BUCKET`, 2 per user per minute) via `allow()` in
   `app/core/ratelimit.py`.
 - **ASC errors**: format Apple failures with `asc_error_detail(exc)` (network →
-  fixed "could not be reached", 401/403 → "re-upload your .p8"). An
+  fixed "could not be reached", 401/403 → "add a new key"). An
   `ASCAPIError` a tool doesn't catch is mapped by `AscErrorMiddleware`; a tool's
   own `ToolError(...) from exc` is left as written.
 
@@ -504,8 +504,10 @@ register; 200 with no body usually means a stale Vite/CORS proxy in front.
 
 **A tool returns "Stored credential is not a valid PEM private key."** The
 encrypted .p8 stored on the credential is corrupt or was uploaded as a fixture.
-Delete the credential in **Settings → ASC Credentials** and re-upload your real
-.p8 file. The validator now rejects non-parseable PEMs at upload time.
+Add your real .p8 file as a new key on the **Credentials** page and sync apps: the
+apps move to the new key and keep their history. Delete the old key only after that,
+because deleting a key also deletes the apps that still use it. The validator now
+rejects non-parseable PEMs at upload time.
 
 **A tool returns "not found" for an app you own.** The user_id resolution
 goes through the PAT → owner chain. If you issued the PAT under a different
@@ -555,5 +557,5 @@ fails the build if a tool named `*delete*`/`*remove*`/`*archive*`/`*detach*`/`*_
 `*bulk_sync*` is neither gated nor listed in `REVIEWED_SAFE`.
 
 **`DELETE /api/v1/credentials/{id}`** has no MCP tool and so is not covered by the
-gate. It cascades away every bound app and its keyword history, and requires
+gate. It deletes every bound app and everything stored for it, and requires
 `?confirm_app_count=N` matching the real count.

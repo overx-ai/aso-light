@@ -14,6 +14,7 @@ from cryptography.fernet import InvalidToken
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from app.services.asc.errors import (
+    REPLACE_ASC_KEY_HINT,
     ASCAPIError,
     ASCNetworkError,
     ASCRateLimitError,
@@ -424,7 +425,7 @@ class ASCClient:
         except InvalidToken as exc:
             raise CredentialDecryptError(
                 "Stored credential cannot be decrypted (FERNET_KEY mismatch or "
-                "corrupt data). Re-upload your .p8 key."
+                f"corrupt data). {REPLACE_ASC_KEY_HINT}"
             ) from exc
 
         try:
@@ -432,7 +433,7 @@ class ASCClient:
         except (ValueError, TypeError) as exc:
             raise CredentialDecryptError(
                 "Stored credential is not a valid PEM private key. "
-                "Re-upload your .p8 key."
+                f"{REPLACE_ASC_KEY_HINT}"
             ) from exc
 
         return cls(

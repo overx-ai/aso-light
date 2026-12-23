@@ -137,7 +137,7 @@ async def resolve_asc_client(app: App, session: AsyncSession):
     """Build an ASCClient for an app already verified by :func:`resolve_app`.
 
     Surfaces credential-decrypt failures as clean :class:`ToolError`s so MCP
-    clients see a single-line "re-upload your .p8" message instead of a deep
+    clients see a single-line "add a new key" message instead of a deep
     PyJWT/PEM traceback.
     """
     try:
