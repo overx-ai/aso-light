@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActionIcon,
   Alert,
@@ -15,6 +15,7 @@ import {
   Textarea,
   Tooltip,
 } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
 import {
   IconAlertCircle,
   IconLanguage,
@@ -29,6 +30,7 @@ import {
   useCreateReply,
   useDeleteReply,
   useDraftReply,
+  useReplyPending,
   useReview,
   useTranslateReview,
   useUpdateReply,
@@ -135,6 +137,7 @@ function ReviewContent({
   const createReply = useCreateReply(appId);
   const updateReply = useUpdateReply(appId);
   const deleteReply = useDeleteReply(appId);
+  const replyPending = useReplyPending(appId, review.id);
 
   const existingResponse = review.response;
   const savedReply = existingResponse?.body ?? "";
@@ -142,6 +145,10 @@ function ReviewContent({
   const [chosenTheme, setChosenTheme] = useState<ReviewTheme | null>(null);
   const [chosenTone, setChosenTone] = useState<ReplyTone | null>(null);
   const [typed, setTyped] = useState<string | null>(null);
+  const latestTyped = useRef(typed);
+  useEffect(() => {
+    latestTyped.current = typed;
+  }, [typed]);
   const [translation, setTranslation] = useState<string | null>(null);
   const [translationCached, setTranslationCached] = useState(false);
 
@@ -174,8 +181,17 @@ function ReviewContent({
     draftMutation.mutate(
       { reviewId: review.id, tone, theme },
       {
-        onSuccess: (out) =>
-          setTyped((current) => (current === typed ? out.suggestion : current)),
+        onSuccess: (out) => {
+          if (latestTyped.current === typed) {
+            setTyped(out.suggestion);
+            return;
+          }
+          notifications.show({
+            title: "Draft not used",
+            message: "The reply changed while the draft was being written.",
+            color: "yellow",
+          });
+        },
       },
     );
   };
@@ -372,6 +388,7 @@ function ReviewContent({
                   variant="subtle"
                   onClick={onDelete}
                   loading={deleteReply.isPending}
+                  disabled={replyPending}
                   aria-label="Delete reply"
                 >
                   <IconTrash size={16} />
@@ -381,8 +398,10 @@ function ReviewContent({
             <Button
               size="xs"
               onClick={onSave}
-              loading={createReply.isPending || updateReply.isPending}
-              disabled={!dirty || overLimit || reply.length === 0}
+              loading={replyPending && !deleteReply.isPending}
+              disabled={
+                replyPending || !dirty || overLimit || reply.length === 0
+              }
               leftSection={<IconRefresh size={12} />}
             >
               {existingResponse ? "Update reply" : "Post reply"}

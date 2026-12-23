@@ -1,4 +1,5 @@
 import {
+  useIsMutating,
   useQuery,
   useMutation,
   useQueryClient,
@@ -2926,6 +2927,20 @@ export function useReview(appId: number, reviewId: string | null) {
   });
 }
 
+const replyMutationKey = (appId: number) => ["review-reply", appId] as const;
+
+/** Also true for a request started before the drawer was closed and opened again. */
+export function useReplyPending(appId: number, reviewId: string): boolean {
+  return (
+    useIsMutating({
+      mutationKey: replyMutationKey(appId),
+      predicate: ({ state }) =>
+        (state.variables as { reviewId: string } | undefined)?.reviewId ===
+        reviewId,
+    }) > 0
+  );
+}
+
 async function storeReply(
   queryClient: ReturnType<typeof useQueryClient>,
   appId: number,
@@ -2986,6 +3001,7 @@ export function useTranslateReview(appId: number) {
 export function useCreateReply(appId: number) {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: replyMutationKey(appId),
     mutationFn: async ({
       reviewId,
       body,
@@ -3015,6 +3031,7 @@ export function useCreateReply(appId: number) {
 export function useUpdateReply(appId: number) {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: replyMutationKey(appId),
     mutationFn: async ({
       reviewId,
       responseId,
@@ -3046,6 +3063,7 @@ export function useUpdateReply(appId: number) {
 export function useDeleteReply(appId: number) {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: replyMutationKey(appId),
     mutationFn: async ({
       reviewId,
       responseId,

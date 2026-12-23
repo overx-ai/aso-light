@@ -12,6 +12,10 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a late AI draft no longer lands on another review (2026-12-23)
+- A reply draft or translation that arrives after you opened another review is dropped, and a draft no longer replaces text you typed ([bug 085](bugs/085-late-ai-draft-lands-on-another-review.md)).
+- Typed replies survive a refresh.
+
 ### Fixed — six more actions ask first (2026-12-23)
 - Turning countries off, removing a keyword, a competitor, a negative keyword or a price preset, and "Block" on a search term no longer run on one click ([bug 084](bugs/084-more-one-click-actions-without-a-confirm.md)).
 - With every country switched off, Availability explains why it cannot be saved.
