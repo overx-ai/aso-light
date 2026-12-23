@@ -205,22 +205,6 @@ async def test_create_intro_offer_pay_as_you_go_includes_price_point():
 
 
 @pytest.mark.asyncio
-async def test_create_intro_offer_worldwide_omits_territory():
-    client = _RecordingClient()
-    svc = ASCPricingService(client)  # type: ignore[arg-type]
-
-    await svc.create_subscription_introductory_offer(
-        subscription_id="SUB_1",
-        offer_mode="FREE_TRIAL",
-        duration="ONE_WEEK",
-        number_of_periods=1,
-    )
-
-    _, _, body = client.calls[0]
-    assert "territory" not in body["data"]["relationships"]
-
-
-@pytest.mark.asyncio
 async def test_create_subscription_availability_body_shape():
     """Apple ships new subs with zero territories — POST availability after create."""
     client = _RecordingClient()

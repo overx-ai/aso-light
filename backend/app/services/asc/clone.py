@@ -94,6 +94,11 @@ PRICE_STARTS_LATER_DETAIL = (
 )
 PRICE_TERRITORY_MISSING_DETAIL = "Apple returned a price without its country."
 SCREENSHOT_NOT_COPIED_DETAIL = "source screenshot could not be downloaded"
+OFFER_WITHOUT_COUNTRY_DETAIL = (
+    "Apple did not name the country of an offer ({mode}, {duration}), so it was not copied. "
+    "If a retry says the same, add the offers the new product lacks in App Store Connect, then "
+    "clone to the same product ID again without introductory offers."
+)
 OFFERS_ENDED_NOTE = "{count} ended offer(s) not copied."
 OFFERS_OTHER_PLAN_NOTE = (
     "Offers for the monthly plan are not copied; create them in App Store Connect: "
@@ -244,9 +249,24 @@ def _decode_offer_id(offer_id: str) -> dict[str, Any]:
     """
     try:
         padded = offer_id + "=" * (-len(offer_id) % 4)
-        return json.loads(base64.b64decode(padded).decode("utf-8"))
+        decoded = json.loads(base64.b64decode(padded).decode("utf-8"))
     except (ValueError, TypeError, json.JSONDecodeError):
         return {}
+    return decoded if isinstance(decoded, dict) else {}
+
+
+def related_offer_territory(offer: dict[str, Any]) -> str | None:
+    """The alpha-3 territory Apple names for the offer."""
+    relation = (offer.get("relationships") or {}).get("territory") or {}
+    return (relation.get("data") or {}).get("id")
+
+
+def offer_territory(offer: dict[str, Any]) -> str | None:
+    """Alpha-3. The one in the id is good enough to know a territory is taken or to copy the
+    offer, not to delete it."""
+    return related_offer_territory(offer) or ALPHA2_TO_ALPHA3.get(
+        _decode_offer_id(offer.get("id", "")).get("i"),
+    )
 
 
 def _offer_attribute(offer: dict[str, Any], name: str) -> Any:
@@ -275,7 +295,7 @@ def offers_to_copy(listed: list[dict]) -> tuple[list[dict], str | None]:
     if ended := len(listed) - len(current):
         notes.append(OFFERS_ENDED_NOTE.format(count=ended))
     other_plan = sorted({
-        _decode_offer_id(entry["resource"].get("id", "")).get("i") or "?"
+        offer_territory(entry["resource"]) or "?"
         for entry in current if not is_on_standard_plan(entry["resource"])
     })
     if other_plan:
@@ -664,12 +684,11 @@ class SubscriptionCloner:
                         .list_subscription_introductory_offers(new_asc_id)
                     )
                     for to in offers_to_copy(target_offers)[0]:
-                        td = _decode_offer_id(to["resource"].get("id", ""))
-                        ta2 = td.get("i")
+                        taken = offer_territory(to["resource"])
                         tmode = _offer_attribute(to["resource"], "offerMode")
-                        if ta2 and tmode:
+                        if taken and tmode:
                             target_offer_keys.add(
-                                (ta2, tmode, _offer_attribute(to["resource"], "endDate")),
+                                (taken, tmode, _offer_attribute(to["resource"], "endDate")),
                             )
                 except ASCAPIError as exc:
                     # Probe failure is non-fatal — duplicates that already
@@ -691,34 +710,29 @@ class SubscriptionCloner:
                     start = a.get("startDate")
                     end = a.get("endDate")
 
-                    # Apple omits relationships on most intro-offer list
-                    # responses; the id itself encodes the territory
-                    # (alpha-2) and the source customer price.
+                    territory_alpha3 = offer_territory(res)
+                    if territory_alpha3 is None:
+                        errors.append("intro_offers: " + OFFER_WITHOUT_COUNTRY_DETAIL.format(
+                            mode=offer_mode, duration=a.get("duration"),
+                        ))
+                        continue
+                    # The id also encodes the source customer price.
                     decoded = _decode_offer_id(res.get("id", ""))
-                    territory_alpha2 = decoded.get("i")
-                    territory_alpha3 = (
-                        ALPHA2_TO_ALPHA3.get(territory_alpha2)
-                        if territory_alpha2 else None
-                    )
                     try:
                         source_price = float(decoded.get("p") or 0)
                     except (TypeError, ValueError):
                         source_price = 0.0
 
-                    if (
-                        territory_alpha2
-                        and (territory_alpha2, offer_mode, end) in target_offer_keys
-                    ):
+                    if (territory_alpha3, offer_mode, end) in target_offer_keys:
                         steps[-1]["completed"] += 1
                         continue
 
                     target_pp_id: str | None = None
                     if offer_mode != "FREE_TRIAL":
                         # Paid offers need a price point on the new sub.
-                        if not territory_alpha3 or source_price <= 0:
+                        if source_price <= 0:
                             errors.append(
-                                "intro_offers: missing territory or price "
-                                "on source"
+                                f"intro_offers[{territory_alpha3}]: missing price on source"
                             )
                             continue
                         try:
@@ -759,7 +773,7 @@ class SubscriptionCloner:
                         steps[-1]["completed"] += 1
                     except ASCAPIError as exc:
                         errors.append(
-                            f"intro_offers[{territory_alpha3 or '?'}]: {asc_error_detail(exc)}"
+                            f"intro_offers[{territory_alpha3}]: {asc_error_detail(exc)}"
                         )
                 steps[-1]["status"] = (
                     "done"

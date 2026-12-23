@@ -24,9 +24,10 @@ from app.schemas.pricing import (
 )
 from app.services.asc.availability import ALPHA3_TO_ALPHA2
 from app.services.asc.clone import (
-    _decode_offer_id,
     is_on_standard_plan,
     offer_has_ended,
+    offer_territory,
+    related_offer_territory,
 )
 from app.services.asc.errors import ASCAPIError, ASCNetworkError, asc_error_detail, is_outage
 from app.services.asc.pricing import APPLE_PRICING_TZ, NO_UPFRONT_PRICE, ASCPricingService
@@ -120,7 +121,7 @@ async def apply_free_trial(
         offer = entry["resource"]
         if offer_has_ended(offer, today):
             continue
-        territory = _territory(offer) or _territory_in_id(offer)
+        territory = offer_territory(offer)
         if territory is None:
             return FreeTrialResult(intro_offer_error=OFFER_TERRITORY_MISSING_DETAIL)
         offers[territory].append(offer)
@@ -298,17 +299,6 @@ def _day(offer: dict[str, Any], attribute: str) -> str:
     return (offer.get("attributes") or {}).get(attribute) or ""
 
 
-def _territory(offer: dict[str, Any]) -> str | None:
-    relation = (offer.get("relationships") or {}).get("territory") or {}
-    return (relation.get("data") or {}).get("id")
-
-
-def _territory_in_id(offer: dict[str, Any]) -> str | None:
-    """Good enough to know a territory is taken, not to delete the offer."""
-    decoded = _decode_offer_id(offer["id"])
-    return ALPHA2_TO_ALPHA3.get(decoded.get("i")) if isinstance(decoded, dict) else None
-
-
 def _is_live_on_standard_plan(offer: dict[str, Any], today: str) -> bool:
     return _day(offer, "startDate") <= today and is_on_standard_plan(offer)
 
@@ -327,7 +317,7 @@ def _is_wanted(
 def _is_understood(offer: dict[str, Any], today: str) -> bool:
     attributes = offer.get("attributes") or {}
     return (
-        _territory(offer) is not None
+        related_offer_territory(offer) is not None
         and _is_live_on_standard_plan(offer, today)
         and attributes.get("offerMode") in get_args(IntroOfferMode)
         and attributes.get("duration") in get_args(IntroOfferDuration)

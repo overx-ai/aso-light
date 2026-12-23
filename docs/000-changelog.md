@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a cloned free trial keeps its country (2026-12-23)
+- A clone takes an offer's country from Apple's own field and reports an offer without a readable one instead of creating it without a country ([bug 103](bugs/103-clone-sends-free-trial-without-its-country.md)).
+
 ### Fixed — suggested keyword fields keep the spelling of words (2026-12-23)
 - "Fußball" and "ύπνος" are no longer rewritten, and "l'eau" no longer leaves a lone "l" in the field or drops a good proposal ([bug 099](bugs/099-packed-keywords-have-altered-spelling.md)).
 

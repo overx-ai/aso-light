@@ -63,7 +63,7 @@ Intro-offer constraints (enforced both server-side via `IntroOfferCreate` valida
 | `create_subscription(group_id, product_id, name, period, family_sharable, available_in_all_territories, group_level, review_note=None)` | `POST /v1/subscriptions` |
 | `update_subscription(subscription_id, name=…, group_level=…, family_sharable=…, review_note=…)` | `PATCH /v1/subscriptions/{id}` |
 | `list_subscription_introductory_offers(subscription_id)` | `GET /v1/subscriptions/{id}/introductoryOffers?include=territory,subscriptionPricePoint`, every page |
-| `create_subscription_introductory_offer(subscription_id, offer_mode, duration, number_of_periods, territory_id=None, price_point_id=None, start_date=None, end_date=None)` | `POST /v1/subscriptionIntroductoryOffers` |
+| `create_subscription_introductory_offer(subscription_id, offer_mode, duration, number_of_periods, territory_id, price_point_id=None, start_date=None, end_date=None)` | `POST /v1/subscriptionIntroductoryOffers` |
 | `delete_subscription_introductory_offer(offer_id)` | `DELETE /v1/subscriptionIntroductoryOffers/{id}` |
 
 `update_subscription(...)` raises `ValueError` if no editable fields are provided. `productId` and `subscriptionPeriod` are intentionally absent from the signature.
@@ -130,7 +130,7 @@ only what Apple reports, never the local price rows, so no sync is needed.
 | `SubscriptionCreate` | `product_id`, `name`, `period`, `family_sharable`, `available_in_all_territories`, `group_level` (1–10), `review_note` |
 | `SubscriptionUpdate` | All fields optional, model validator rejects empty bodies |
 | `IntroOfferCreate` | Alpha-2 `territory_code` normalised; mode/price/period validators (see table above) |
-| `IntroOfferResponse` | Alpha-2 `territory_code` (or `None` for worldwide / unknown) |
+| `IntroOfferResponse` | Alpha-2 `territory_code` (or `None` if unknown) |
 
 ### Territory Codes
 
@@ -198,7 +198,6 @@ All mutations show success / error toasts via the shared `notifications` helper.
 - `update_subscription` rejects empty payload
 - Intro-offer validators reject FREE_TRIAL with price, PAY_AS_YOU_GO without price, PAY_UP_FRONT with `number_of_periods != 1`
 - Alpha-2 normalisation (`"us"` → `"US"`)
-- Worldwide intro offers omit the territory relationship
 
 ## Known Eventual-Consistency Window
 

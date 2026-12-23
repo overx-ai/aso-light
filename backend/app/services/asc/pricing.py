@@ -1664,7 +1664,7 @@ class ASCPricingService:
         offer_mode: str,
         duration: str,
         number_of_periods: int,
-        territory_id: str | None = None,
+        territory_id: str,
         price_point_id: str | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
@@ -1673,7 +1673,8 @@ class ASCPricingService:
 
         ``territory_id`` is Apple's alpha-3 territory code (e.g. ``USA``).
         Caller is responsible for converting from our alpha-2 storage
-        codes via ``ALPHA2_TO_ALPHA3``. Pass ``None`` for worldwide.
+        codes via ``ALPHA2_TO_ALPHA3``. Apple's schema lets it be left out but
+        does not say what that means, so an offer always names its territory.
         """
         attributes: dict[str, object] = {
             "offerMode": offer_mode,
@@ -1689,11 +1690,10 @@ class ASCPricingService:
             "subscription": {
                 "data": {"type": "subscriptions", "id": subscription_id},
             },
-        }
-        if territory_id is not None:
-            relationships["territory"] = {
+            "territory": {
                 "data": {"type": "territories", "id": territory_id},
-            }
+            },
+        }
         if price_point_id is not None:
             relationships["subscriptionPricePoint"] = {
                 "data": {

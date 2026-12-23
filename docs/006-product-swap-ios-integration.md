@@ -90,6 +90,13 @@ country whose first price starts later is named and not copied: add that price t
 the new product in App Store Connect, then retry. An IAP is copied with its planned
 changes and base territory ([bug 087](bugs/087-iap-clone-without-prices-reports-success.md)).
 
+An introductory offer whose country Apple does not name is reported and not copied. If a
+retry says the same, add the offers the new product lacks in App Store Connect. Then clone
+to the same `productId` again with introductory offers off (`intro_offers=false`); once Apple
+has approved the new product, turn off everything else to copy too. Keep the archive and
+RevenueCat options as they were. The MCP swap tools cannot leave offers out, so use the web
+window or REST ([bug 103](bugs/103-clone-sends-free-trial-without-its-country.md)).
+
 A subscription that also sells the monthly plan with a 12-month commitment is not
 archived either, because a clone does not copy that plan. The result has a skipped
 `monthly_plan` step and a warning, and the operation is `partial`. Create the plan and

@@ -38,9 +38,14 @@ def _day(offset: int) -> str:
     return (APPLE_TODAY + timedelta(days=offset)).isoformat()
 
 
-def _offer(territory: str, start: str | None = None, end: str | None = None, plan: str | None = None) -> dict:
-    offer_id = base64.b64encode(json.dumps({"i": territory}).encode()).decode()
-    return {"included": [], "resource": {"id": offer_id, "attributes": {
+def _offer(
+    territory: str | None, start: str | None = None, end: str | None = None, plan: str | None = None,
+    related: str | None = None,
+) -> dict:
+    """``territory`` is the alpha-2 code inside the id, ``related`` the alpha-3 one of the relationship."""
+    offer_id = base64.b64encode(json.dumps({"i": territory}).encode()).decode() if territory else "opaque"
+    relationships = {"territory": {"data": {"type": "territories", "id": related} if related else None}}
+    return {"included": [], "resource": {"id": offer_id, "relationships": relationships, "attributes": {
         "offerMode": "FREE_TRIAL", "duration": "ONE_WEEK", "numberOfPeriods": 1,
         "startDate": start, "endDate": end, "targetSubscriptionPlanType": plan,
     }}}
@@ -129,3 +134,50 @@ def test_the_preview_counts_only_what_is_copied():
     copied, _ = offers_to_copy([_offer("US"), _offer("DE", end=_day(-1)), _offer("FR", plan="MONTHLY")])
 
     assert [entry["resource"]["id"] for entry in copied] == [_offer("US")["resource"]["id"]]
+
+
+@pytest.mark.parametrize("in_id", ["DE", None, "ZZ"], ids=["another-in-the-id", "opaque-id", "unknown-in-the-id"])
+async def test_the_country_apple_names_wins_over_the_one_in_the_id(in_id):
+    pricing, result, step = await _clone(_offer(in_id, related="FRA"))
+
+    assert pricing.created == [("FRA", None, None)]
+    assert (step["status"], result["errors"]) == ("done", [])
+
+
+@pytest.mark.parametrize("in_id", [None, "ZZ"], ids=["opaque-id", "unknown-in-the-id"])
+async def test_a_trial_without_a_readable_country_is_an_error_and_not_created(in_id):
+    pricing, result, step = await _clone(_offer(in_id), _offer("US"))
+
+    assert pricing.created == [("USA", None, None)]
+    assert (step["status"], step["completed"], step["total"]) == ("partial", 1, 2)
+    [error] = result["errors"]
+    assert "country" in error and "FREE_TRIAL" in error
+    assert result["archive_status"] == "skipped"
+
+
+async def test_a_paid_offer_gets_the_price_point_of_the_country_apple_names(monkeypatch):
+    looked_up, sent = [], []
+
+    async def get_price_points(self, asc_id, territory_code):
+        looked_up.append(territory_code)
+        return [{"customer_price": "4.99", "price_point_id": "pp"}]
+
+    async def create(self, **offer):
+        sent.append((offer["territory_id"], offer["price_point_id"]))
+
+    monkeypatch.setattr(_OfferPricing, "get_price_points", get_price_points, raising=False)
+    monkeypatch.setattr(_OfferPricing, "create_subscription_introductory_offer", create)
+    paid = _offer(None, related="FRA")
+    paid["resource"]["id"] = base64.b64encode(json.dumps({"p": "4.99"}).encode()).decode()
+    paid["resource"]["attributes"]["offerMode"] = "PAY_UP_FRONT"
+
+    _, result, _ = await _clone(paid)
+
+    assert (looked_up, sent, result["errors"]) == (["FRA"], [("FRA", "pp")], [])
+
+
+async def test_a_retry_knows_the_offers_of_the_target_by_the_country_apple_names():
+    pricing, _, step = await _clone(_offer("US"), on_target=(_offer(None, related="USA"),))
+
+    assert pricing.created == []
+    assert (step["status"], step["completed"]) == ("done", 1)
