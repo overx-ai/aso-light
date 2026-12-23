@@ -34,7 +34,7 @@ from app.models.subscription import (
 from app.models.territory import Territory
 from app.services.asc.errors import ASCAPIError, ASCNetworkError, asc_error_detail
 from app.services.asc.price_point_cache import compute_price_point_id, decode_tier_num
-from app.services.asc.pricing import APPLE_PRICING_TZ, ASCPricingService
+from app.services.asc.pricing import APPLE_PRICING_TZ, STANDARD_PLAN_TYPES, ASCPricingService
 
 logger = logging.getLogger(__name__)
 
@@ -169,10 +169,6 @@ def _decode_offer_id(offer_id: str) -> dict[str, Any]:
         return json.loads(base64.b64decode(padded).decode("utf-8"))
     except (ValueError, TypeError, json.JSONDecodeError):
         return {}
-
-
-# An offer for the monthly-with-commitment plan is separate from a standard one.
-STANDARD_PLAN_TYPES = frozenset({None, "UPFRONT"})
 
 
 def _offer_attribute(offer: dict[str, Any], name: str) -> Any:

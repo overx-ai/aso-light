@@ -123,3 +123,30 @@ def test_a_later_page_that_fails_raises_instead_of_truncating():
                 "sub-1", today=TODAY,
             )
         )
+
+
+def _plan_row(rid, territory, pp, start, plan):
+    row = _row(rid, territory, pp, start)
+    row["attributes"]["planType"] = plan
+    return row
+
+
+@pytest.mark.parametrize("upfront_plan", ["UPFRONT", None])
+@pytest.mark.parametrize("monthly_start", [None, "2026-10-01"])
+@pytest.mark.parametrize("monthly_first", [True, False])
+def test_the_upfront_price_wins_over_the_monthly_plan(upfront_plan, monthly_start, monthly_first):
+    from app.services.asc.pricing import ASCPricingService
+
+    rows = [
+        _plan_row("m", "USA", "pp-monthly", monthly_start, "MONTHLY"),
+        _plan_row("u", "USA", "pp-upfront", None, upfront_plan),
+    ]
+    page = {
+        "data": [*(rows if monthly_first else rows[::-1]), _plan_row("d", "DEU", "pp-monthly", None, "MONTHLY")],
+        "included": [_pp("pp-monthly", 4.99), _pp("pp-upfront", 49.99)],
+        "links": {},
+    }
+    found = run_async(
+        ASCPricingService(_OnePage(page)).get_subscription_prices("sub-1", today=TODAY)
+    )
+    assert {r["territory_code"]: r["customer_price"] for r in found} == {"USA": 49.99}

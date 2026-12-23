@@ -29,7 +29,7 @@ from app.services.asc.clone import (
     offer_has_ended,
 )
 from app.services.asc.errors import ASCAPIError, asc_error_detail
-from app.services.asc.pricing import APPLE_PRICING_TZ, ASCPricingService
+from app.services.asc.pricing import APPLE_PRICING_TZ, NO_UPFRONT_PRICE, ASCPricingService
 from app.services.pricing.sync import (
     SUBSCRIPTION_PRICE_TERRITORY_MISSING_DETAIL,
     named_territories,
@@ -135,7 +135,8 @@ async def apply_free_trial(
     # A price whose answer was lost may exist, and an answer without the prices
     # just accepted is out of date: neither can prove a territory has none.
     can_prove_unpriced = bool(price_starts) and all(
-        ALPHA2_TO_ALPHA3[code] in price_starts for code in requested
+        price_starts.get(ALPHA2_TO_ALPHA3[code], NO_UPFRONT_PRICE) != NO_UPFRONT_PRICE
+        for code in requested
     )
     plan = _plan(
         offers, targets, set(price_starts), can_prove_unpriced, wanted, today,

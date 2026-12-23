@@ -46,6 +46,17 @@ def subscription_price_start_date(current_price: float | None) -> date | None:
 def _unreadable_iap_schedule() -> ASCAPIError:
     return ASCAPIError(502, {"errors": [{"detail": IAP_SCHEDULE_UNREADABLE_DETAIL}]})
 
+# A yearly subscription can also be sold as a monthly plan with a 12-month commitment, with
+# prices and offers of its own. Everything stored and priced here is the upfront plan.
+MONTHLY_PLAN = "MONTHLY"
+STANDARD_PLAN_TYPES = frozenset({None, "UPFRONT"})
+# Sorts after every real date: a price exists, but no upfront one is in effect.
+NO_UPFRONT_PRICE = "9999-12-31"
+
+
+def _is_upfront(price: dict) -> bool:
+    return price.get("attributes", {}).get("planType") in STANDARD_PLAN_TYPES
+
 
 class ASCPricingService:
     """Service for managing subscription and IAP prices via ASC API.
@@ -182,12 +193,13 @@ class ASCPricingService:
     async def get_subscription_prices(
         self, subscription_id: str, today: date | None = None,
     ) -> list[dict]:
-        """The price in effect today in every territory of a subscription.
+        """The upfront price in effect today in every territory of a subscription.
 
         ``GET /v1/subscriptions/{subscription_id}/prices`` lists the whole
         schedule: the undated initial price, past changes and changes not
         started yet. Per territory, the row with the latest ``startDate``
         on or before today (Apple's Pacific day) wins; undated sorts first.
+        Prices of the monthly plan with a commitment are left out.
         """
         today = today or datetime.now(APPLE_PRICING_TZ).date()
         rows, included = await self._subscription_price_schedule(subscription_id)
@@ -196,7 +208,7 @@ class ASCPricingService:
         in_effect: dict[str | None, tuple[str, dict]] = {}
         for price in rows:
             start = price.get("attributes", {}).get("startDate") or ""
-            if start > today_key:
+            if start > today_key or not _is_upfront(price):
                 continue
             territory = self._price_territory(price)
             if territory not in in_effect or start >= in_effect[territory][0]:
@@ -244,7 +256,7 @@ class ASCPricingService:
         """Whether Apple holds a price for the monthly plan with a 12-month commitment."""
         response = await self.client._get(
             f"/subscriptions/{subscription_id}/prices",
-            params={"filter[planType]": "MONTHLY", "limit": 1},
+            params={"filter[planType]": MONTHLY_PLAN, "limit": 1},
         )
         prices = response.get("data") if isinstance(response, dict) else None
         if not isinstance(prices, list):
@@ -255,15 +267,19 @@ class ASCPricingService:
     async def get_subscription_price_territories(
         self, subscription_id: str,
     ) -> dict[str | None, str]:
-        """Apple's territory code → ISO date of its first price, "" if undated.
+        """Apple's territory code → ISO date of its first upfront price, "" if undated.
 
         Unlike :meth:`get_subscription_prices` this includes territories whose
-        only price starts later. ``None`` stands for a price without a territory.
+        only price starts later, and gives :data:`NO_UPFRONT_PRICE` for one with
+        only the monthly plan: callers delete offers where a territory is missing.
+        ``None`` stands for a price without a territory.
         """
         rows, _ = await self._subscription_price_schedule(subscription_id)
         first: dict[str | None, str] = {}
         for price in rows:
             start = price.get("attributes", {}).get("startDate") or ""
+            if not _is_upfront(price):
+                start = NO_UPFRONT_PRICE
             territory = self._price_territory(price)
             first[territory] = min(start, first.get(territory, start))
         return first

@@ -99,6 +99,7 @@ only what Apple reports, never the local price rows, so no sync is needed.
 | price in effect; the wanted trial, also beside a monthly-plan offer | kept |
 | price in effect; one different offer | deleted, then created at once |
 | no price, now or scheduled; one offer | deleted |
+| a price for the monthly plan only | no trial created or deleted; an offer there is named |
 | several offers, an offer that has not started, one for the monthly plan, unreadable attributes, a territory we do not know, or a territory named only in the offer id | left alone and named |
 
 - A failed, unreadable or incomplete read of prices or offers, or one without a territory, changes nothing.

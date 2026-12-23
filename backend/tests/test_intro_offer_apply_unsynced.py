@@ -49,6 +49,7 @@ def _offer(offer_id: str, territory: str | None, **attributes) -> dict:
 class _FakeApple:
     def __init__(self) -> None:
         self.priced: dict[str | None, str | None] = {}
+        self.only_monthly: set[str] = set()
         self.offers: list[dict] = []
         self.second_page: list[dict] = []
         self.failing_reads: set[str] = set()
@@ -74,8 +75,10 @@ class _FakeApple:
             raise self.read_error
         if path == PRICES_URL:
             page = _price_page(list(self.priced))
-            for row, start in zip(page["data"], self.priced.values(), strict=True):
+            for row, (territory, start) in zip(page["data"], self.priced.items(), strict=True):
                 row["attributes"]["startDate"] = start
+                if territory in self.only_monthly:
+                    row["attributes"]["planType"] = "MONTHLY"
             return page
         if path == NEXT_OFFERS_URL:
             return {"data": list(self.second_page)}
@@ -327,6 +330,23 @@ def test_an_offer_where_the_price_starts_later_is_left_alone(apple, apply):
     result = apply()
     assert apple.calls == []
     assert result.intro_offer_error is None
+
+
+def test_a_country_with_only_the_monthly_price_gets_and_loses_no_trial(apple, apply):
+    apple.price("USA", "FRA", "DEU")
+    apple.only_monthly = {"FRA", "DEU"}
+    apple.offers = [_offer("fr", "FRA")]
+    apply()
+    assert apple.calls == [("create", "USA")]
+
+
+def test_a_monthly_price_does_not_confirm_an_upfront_write(apple, apply):
+    apple.price("USA", "FRA")
+    apple.only_monthly = {"FRA"}
+    apple.price_error = ASCNetworkError(TimeoutError())
+    apple.offers = [_offer("us", "USA"), _offer("de", "DEU")]
+    apply("FR")
+    assert apple.deleted() == []
 
 
 def test_an_expired_offer_does_not_count_as_the_trial(apple, apply):
