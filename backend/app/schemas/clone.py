@@ -65,7 +65,9 @@ class CloneOperationOut(BaseModel):
     target_product_id: str
     source_asc_id: str
     target_asc_id: str | None
+    new_name: str | None
     scope: CloneScope
+    swap_revenuecat: bool
     asc_steps: list[CloneStepStatus]
     revenuecat_steps: list[CloneStepStatus]
     status: str

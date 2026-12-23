@@ -365,7 +365,7 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
           label="Reference name"
           description="The internal name in App Store Connect. Apple wants a different one for each product. If empty, the new product ID is used."
           placeholder={productId}
-          value={newName}
+          value={operation ? (operation.new_name ?? "") : newName}
           onChange={(e) => setNewName(e.currentTarget.value)}
           maxLength={REFERENCE_NAME_MAX_LENGTH}
           error={
@@ -422,7 +422,7 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
           {preview?.revenuecat_connected ? (
             <Checkbox
               label="Update RevenueCat (swap attached products)"
-              checked={swapRevenuecat}
+              checked={operation?.swap_revenuecat ?? swapRevenuecat}
               onChange={(e) => setSwapRevenuecat(e.currentTarget.checked)}
               disabled={locked}
             />

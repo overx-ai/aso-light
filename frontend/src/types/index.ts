@@ -1237,7 +1237,9 @@ export interface CloneOperationOut {
   target_product_id: string;
   source_asc_id: string;
   target_asc_id: string | null;
+  new_name: string | null;
   scope: CloneScope;
+  swap_revenuecat: boolean;
   asc_steps: CloneStepStatus[];
   revenuecat_steps: CloneStepStatus[];
   status: "pending" | "running" | "partial" | "done" | "failed";

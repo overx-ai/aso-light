@@ -42,7 +42,8 @@ async def _transition_note(monkeypatch, archive_status: str) -> str:
     op_out = CloneOperationOut(
         id=1, app_id=1, source_kind="subscription", source_local_id=1,
         source_product_id="old.id", target_product_id="new.id",
-        source_asc_id="sub_old", target_asc_id="sub_new", scope=CloneScope(),
+        source_asc_id="sub_old", target_asc_id="sub_new", new_name=None,
+        scope=CloneScope(), swap_revenuecat=False,
         asc_steps=[], revenuecat_steps=[], status="done", error_log=[],
         created_at=datetime.now(timezone.utc), completed_at=None,
     )

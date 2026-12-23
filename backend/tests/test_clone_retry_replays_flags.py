@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 import sys
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 TESTS_DIR = Path(__file__).resolve().parent
@@ -20,6 +21,7 @@ from fastapi import HTTPException  # noqa: E402
 from _async_harness import run_async  # noqa: E402
 
 from app.api.v1 import clone as clone_api  # noqa: E402
+from app.models.clone_operation import CloneOperation  # noqa: E402
 from app.schemas.clone import CloneRequest  # noqa: E402
 
 
@@ -142,7 +144,6 @@ async def _clone_then_retry(
     from sqlalchemy import update
 
     from app.db.session import async_session_factory
-    from app.models.clone_operation import CloneOperation
 
     claims, app_id, op_id = await _clone(
         CloneRequest(
@@ -203,7 +204,6 @@ def test_a_retry_is_refused_when_the_id_now_belongs_to_another_product(monkeypat
     from sqlalchemy import update
 
     from app.db.session import async_session_factory
-    from app.models.clone_operation import CloneOperation
 
     _wire_fakes(monkeypatch)
 
@@ -229,3 +229,23 @@ def test_a_retry_is_refused_when_the_id_now_belongs_to_another_product(monkeypat
     assert refused.status_code == 409
     assert re.search(r"com\.example\.retry\.\w+\.a was deleted", refused.detail)
     assert (_FakeCloner.calls, _FakeRCSwap.calls) == ([], [])
+
+
+@pytest.mark.parametrize(("stored", "shown"), [
+    (("Pro 2027", False), ("Pro 2027", False)),
+    (("Pro 2027", True), ("Pro 2027", True)),
+    ((None, None), (None, False)),
+], ids=["without-revenuecat", "with-revenuecat", "stored-before-these-choices"])
+def test_an_operation_tells_the_name_and_revenuecat_choice_a_retry_uses(stored, shown):
+    """Bug 124: the dialog showed its own defaults for an opened operation."""
+    name, swap = stored
+    op = CloneOperation.pending(
+        app_id=1, user_id=1, source_kind="subscription", source_local_id=1, source_asc_id="s",
+        source_product_id="old.id", target_product_id="new.id", scope_json={},
+        swap_revenuecat=swap, new_name=name,
+    )
+    op.id, op.created_at = 1, datetime.now(timezone.utc)
+
+    out = clone_api._row_to_out(op).model_dump()
+
+    assert (out["new_name"], out["swap_revenuecat"]) == shown

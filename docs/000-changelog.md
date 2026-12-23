@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — an opened clone shows your choices (2026-12-23)
+- The clone dialog shows the reference name and the RevenueCat choice of an unfinished clone, not its defaults ([bug 124](bugs/124-an-opened-clone-shows-the-wrong-name-and-revenuecat-choice.md)).
+
 ### Fixed — the ±50% check covers prices that start later (2026-12-23)
 - Where a subscription's only price at Apple starts later, a new price is compared with it ([bug 121](bugs/121-no-price-band-where-the-price-starts-later.md)).
 

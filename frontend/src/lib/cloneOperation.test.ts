@@ -18,6 +18,7 @@ const DEFAULTS: CloneOperationOut = {
   target_product_id: "app.pro.v2",
   source_asc_id: "asc-old",
   target_asc_id: "asc-new",
+  new_name: null,
   scope: {
     localizations: true,
     price_schedule: true,
@@ -26,6 +27,7 @@ const DEFAULTS: CloneOperationOut = {
     auto_archive: false,
     group_availability: true,
   },
+  swap_revenuecat: true,
   asc_steps: [],
   revenuecat_steps: [],
   status: "partial",

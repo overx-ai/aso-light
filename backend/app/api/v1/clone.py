@@ -136,7 +136,9 @@ def _row_to_out(row: CloneOperation) -> CloneOperationOut:
         target_product_id=row.target_product_id,
         source_asc_id=row.source_asc_id,
         target_asc_id=row.target_asc_id,
+        new_name=row.new_name,
         scope=CloneScope(**(row.scope_json or {})),
+        swap_revenuecat=bool(row.swap_revenuecat),
         asc_steps=[CloneStepStatus(**s) for s in (row.asc_steps_json or [])],
         revenuecat_steps=[
             CloneStepStatus(**s) for s in (row.revenuecat_steps_json or [])
