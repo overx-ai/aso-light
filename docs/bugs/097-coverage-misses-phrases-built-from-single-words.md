@@ -1,7 +1,7 @@
 ---
 id: 097
 title: "A tracked phrase counts as missing although its words are in the listing"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23
@@ -31,12 +31,12 @@ Run with the current code:
 ## Fix
 
 - `_placement` compares words: `title` when the name holds all of them, `subtitle` likewise, `keywords` when name, subtitle and field together hold them all. The order does not matter.
-- Chinese, Japanese, Korean, Thai, Lao, Burmese and Khmer terms match inside longer text, also in the keyword field. A name like "Yogaヨガ" is cut into both parts first.
+- Chinese, Japanese, Korean, Thai, Lao, Burmese, Khmer, Arabic and Hebrew terms match inside longer text, also in the keyword field. A name like "Yogaヨガ" is cut into both parts first.
 - The audit route and tool use `build_coverage_items`, which takes each text once. The rows-to-fields step existed four times and is now `fields_by_locale`.
 - Spec 035 builds its rules on this.
 
-**Limits.** Every word of the phrase counts, also "for" or "the". Word forms are not matched: "timers" does not cover "timer". A Japanese phrase split over two entries (`睡眠,タイマー` for 睡眠タイマー) still counts as missing.
+**Limits.** Every word of the phrase counts, also "for" or "the". Word forms are not matched: "timers" does not cover "timer". Symbols are dropped, so "c++" matches a single "c". A Japanese phrase split over two entries (`睡眠,タイマー` for 睡眠タイマー) still counts as missing.
 
 ## Regression test
 
-`backend/tests/test_keyword_placement.py`: the four cases above, terms in Japanese, Chinese, Thai and Korean, and one warning per phrase from the route and the tool.
+`backend/tests/test_keyword_placement.py`: the four cases above, terms in Japanese, Chinese, Thai, Korean, Arabic and Hebrew, and one warning per phrase from the route and the tool.

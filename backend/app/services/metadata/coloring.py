@@ -12,10 +12,10 @@ from app.services.keyword_intel.tokenize import words
 
 KeywordPlacement = Literal["title", "subtitle", "keywords", "none", "missing_localized"]
 
-# Thai, Lao, Burmese, Khmer, kana, Han and Hangul: written without spaces, or with particles
-# attached to the word, so a term sits inside a longer run of letters.
+# Hebrew, Arabic, Thai, Lao, Burmese, Khmer, kana, Han and Hangul: written without spaces, or with
+# articles and particles attached to the word, so a term sits inside a longer run of letters.
 _UNSPACED = re.compile(
-    "[\u0e00-\u0eff\u1000-\u109f\u1100-\u11ff\u1780-\u17ff\u3005-\u3007\u3040-\u30ff"
+    "[\u0590-\u06ff\u0750-\u077f\u0e00-\u0eff\u1000-\u109f\u1100-\u11ff\u1780-\u17ff\u3005-\u3007\u3040-\u30ff"
     "\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f\U00020000-\U0003ffff]+"
 )
 

@@ -522,7 +522,8 @@ async def keyword_coverage(app_id: int) -> KeywordCoverageOut:
 
     Combines AppInfo (name/subtitle) and AppStoreVersion (keywords) per
     locale so ``classify_keyword`` can apply the title>subtitle>keywords
-    precedence rule.
+    precedence rule. ``keywords`` = the three fields hold its words together,
+    so some or all of them may be in the name or subtitle.
     """
     async with session_scope() as session:
         await resolve_app(app_id, session)

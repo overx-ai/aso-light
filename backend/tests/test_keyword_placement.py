@@ -37,10 +37,13 @@ def test_a_phrase_is_placed_by_its_words(keyword, name, subtitle, field, placeme
     ("冥想", "每日冥想", None, "title"),
     ("สมาธิ", "แอปสมาธิ", None, "title"),
     ("명상", "명상과 수면", None, "title"),
+    ("تأمل", "التأمل والنوم", None, "title"),
+    ("מדיטציה", "המדיטציה שלי", None, "title"),
     ("睡眠", "ヨガ", "睡眠音,呼吸", "keywords"),
     ("yoga", "Yogaヨガ", None, "title"),
     ("yoga ヨガ", "Yogaヨガ", None, "title"),
     ("art", "Smartヨガ", None, "none"),
+    ("5分", "15分瞑想", None, "none"),
     ("瞑想", "ヨガ", "呼吸", "none"),
 ])
 def test_scripts_without_spaces_match_inside_longer_text(keyword, name, field, placement):

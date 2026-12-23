@@ -12,6 +12,10 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a tracked phrase counts as placed when its words are (2026-12-23)
+- "sleep timer" was reported as missing although the keyword field held `sleep,timer`; a phrase tracked in several languages was reported several times ([bug 097](bugs/097-coverage-misses-phrases-built-from-single-words.md)).
+- Parts of words no longer count: "art" is not found in "Smart".
+
 ### Fixed — every text of an in-app purchase is read (2026-12-23)
 - With many languages, some texts could be missing: saving them failed and a clone copied only part ([bug 096](bugs/096-iap-texts-beyond-the-first-page-are-missed.md)).
 
