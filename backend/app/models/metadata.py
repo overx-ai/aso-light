@@ -64,6 +64,7 @@ class AppMetadataLocalization(Base):
     )
     support_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
 
+    # When the text was saved, or when the sync that wrote it started reading.
     synced_at: Mapped[datetime] = mapped_column(
         UTCDateTime,
         server_default=func.now(),

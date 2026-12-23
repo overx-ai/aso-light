@@ -17,6 +17,7 @@ the underlying httpx client is always closed.
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -507,6 +508,7 @@ async def update_locale(
     for snake, value in set_fields.items():
         if snake in allowed:
             setattr(row, snake, value)
+    row.synced_at = datetime.now(timezone.utc)
 
     await session.commit()
     await session.refresh(row)

@@ -18,6 +18,7 @@ Both phases share a single source of truth: the snapshot rows in
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -502,6 +503,7 @@ class BulkMetadataService:
             # applied locale (PATCH is idempotent + ``unchanged`` skips make a
             # retry safe). Drift on interruption is bounded to in-flight rows.
             setattr(row, field, new_value)
+            row.synced_at = datetime.now(timezone.utc)
             await self.session.commit()
             results.append(BulkApplyResult(locale=locale, status="applied", error=None))
 

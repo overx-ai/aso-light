@@ -8,6 +8,7 @@ place.
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import HTTPException
@@ -277,6 +278,7 @@ async def update_locale(
         for snake, value in set_fields.items():
             if snake in allowed:
                 setattr(row, snake, value)
+        row.synced_at = datetime.now(timezone.utc)
 
         await session.flush()
         await session.refresh(row)

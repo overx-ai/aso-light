@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a metadata sync keeps what you save meanwhile (2026-12-23)
+- A text or language saved while a sync is running no longer goes back to the old state in the editor ([bug 082](bugs/082-metadata-sync-can-restore-old-text.md)).
+
 ### Fixed — free trials stop at an outage (2026-12-23)
 - If Apple stops answering while free trials are applied, the apply stops and says which countries were not tried (five by name, then a count) ([bug 079](bugs/079-free-trial-apply-keeps-trying-in-an-outage.md)).
 
