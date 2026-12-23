@@ -1,10 +1,8 @@
 """Bounded-concurrency fan-out helper for iTunes batch work.
 
-The competitor SERP comparison and the ranking refresh both fan out a list of
-iTunes calls over a SINGLE shared client, capped so the backend never opens an
-unbounded number of parallel sockets to Apple. They share the exact same shape
-(``Semaphore`` + ``asyncio.gather`` over a per-item coroutine), so that shape
-lives here once. Pairs with the process-global min-interval throttle in
+The ranking refresh and the keyword scoring fan out a list of iTunes calls,
+capped so the backend never opens an unbounded number of parallel sockets to
+Apple. Pairs with the process-global min-interval throttle in
 ``throttle.py`` — this bounds in-flight count, the throttle bounds burst rate.
 """
 
@@ -13,6 +11,9 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from typing import TypeVar
+
+# Requests to iTunes in flight at once.
+REFRESH_CONCURRENCY = 5
 
 T = TypeVar("T")
 R = TypeVar("R")

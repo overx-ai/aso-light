@@ -9,6 +9,7 @@ from app.db.base import Base, LAZY_RAISE, TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.app import App
+    from app.models.keyword import CompetitorRanking
 
 
 class CompetitorApp(TimestampMixin, Base):
@@ -21,6 +22,9 @@ class CompetitorApp(TimestampMixin, Base):
     bundle_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     app: Mapped[App] = relationship(back_populates="competitors", lazy=LAZY_RAISE)
+    rankings: Mapped[list[CompetitorRanking]] = relationship(
+        cascade="all, delete-orphan", lazy=LAZY_RAISE,
+    )
 
     def __repr__(self) -> str:
         return f"<CompetitorApp id={self.id} name={self.name!r}>"

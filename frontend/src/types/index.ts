@@ -487,9 +487,25 @@ export interface KeywordTrackingResponse {
   id: number;
   keyword: KeywordResponse;
   app_id: number;
+  /** The country that rank, change, popularity and rival belong to. */
+  territory_code: string;
   latest_rank: number | null;
   rank_change: number | null;
+  /** The app entered or left the top 200 since the check before. */
+  movement: "entered" | "left" | null;
+  /** Null until the first check. */
+  checked_at: string | null;
+  best_rival: { name: string; rank: number } | null;
   added_at: string;
+}
+
+export interface CountryVisibility {
+  territory_code: string;
+  score: number | null;
+  keywords: number;
+  checked: number;
+  ranked: number;
+  checked_at: string | null;
 }
 
 export interface RankDataPoint {
@@ -535,7 +551,7 @@ export interface CompetitorKeywordResult {
   competitor_rank: number | null;
   our_rank: number | null;
   territory_code: string;
-  search_failed: boolean;
+  checked_at: string | null;
 }
 
 // ---- Export/Import Types ----
@@ -804,11 +820,13 @@ export interface GapsOut {
   locales: string[];
   keywords: string[];
   cells: GapCell[];
+  total_keywords: number;
 }
 
 export interface RankingRefresh {
   recorded: number;
   failed: number;
+  remaining: number;
 }
 
 export interface RankingsRefreshOut extends RankingRefresh {

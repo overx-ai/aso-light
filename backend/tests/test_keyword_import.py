@@ -46,7 +46,7 @@ class _World:
 
     async def listed(self) -> dict[str, object]:
         async with async_session_factory() as session:
-            rows = await rest.list_tracked_keywords(self.app_id, self.owner, session)
+            rows = await rest.list_tracked_keywords(self.app_id, None, self.owner, session)
         return {row.keyword.text: row for row in rows}
 
     async def count_ranks(self) -> int:

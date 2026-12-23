@@ -338,6 +338,7 @@ READ_ONLY: frozenset[str] = frozenset({
     "keywords_list_for_app",
     "keywords_search",
     "keywords_suggestions",
+    "keywords_visibility",
     # --- metadata (bulk_preview computes a diff; bulk_apply is the write) ---
     "metadata_bulk_preview",
     "metadata_export",

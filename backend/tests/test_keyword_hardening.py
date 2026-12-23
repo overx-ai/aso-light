@@ -3,8 +3,7 @@
 Covers:
 * I4 — ``_normalize_popularity`` boundary bug (5 must not inflate to 100).
 * I1 — per-user rate-limit dependency returns 429 after the configured budget.
-* I2 — competitor-keyword check caps the iTunes fan-out and bounds concurrency.
-* I3 — ranking refresh caps (keyword x territory) work and bounds concurrency.
+* I3 — ranking refresh caps its searches and bounds concurrency.
 * M5 — ``add_competitor`` rejects a non-numeric ``asc_app_id``.
 * Bug 068 — a failed iTunes request is reported, never read as "no results".
 * Bug 090 — the same for search hints: never read as popularity 0.
@@ -29,14 +28,11 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from sqlalchemy import select
 
-import app.api.v1.keywords as rest_keywords_module
 import app.services.keywords.itunes_search as itunes_module
 import app.services.keywords.suggestions as suggestions_module
 from app.api.v1.clash import app_clash
 from app.api.v1.keywords import (
-    COMPETITOR_KEYWORD_CAP,
     add_competitor as rest_add_competitor,
-    check_competitor_keywords as rest_check_competitor_keywords,
     get_suggestions as rest_get_suggestions,
     refresh_keyword_rankings,
     search_keywords,
@@ -215,8 +211,6 @@ class _RecordingSearchService:
 
     def __init__(self) -> None:
         self.search_calls = 0
-        self.batch_terms_seen = 0
-        self.rank_calls = 0
         self.in_flight = 0
         self.peak_in_flight = 0
 
@@ -230,61 +224,6 @@ class _RecordingSearchService:
         self.search_calls += 1
         await self._track()
         return []
-
-    async def search_apps_batch(self, terms, *, concurrency=5):
-        # Mirror the real batch's bounded-concurrency semantics so the cap and
-        # concurrency assertions are meaningful.
-        self.batch_terms_seen = len(terms)
-        semaphore = asyncio.Semaphore(concurrency)
-
-        async def _one(_term, _country):
-            async with semaphore:
-                self.search_calls += 1
-                await self._track()
-                return []
-
-        return await asyncio.gather(*(_one(t, c) for t, c in terms))
-
-    async def get_app_rank(self, term, app_id, country="us", *, client=None):
-        self.rank_calls += 1
-        await self._track()
-        return None
-
-
-# ---------------------------------------------------------------------------
-# I2 — competitor-keyword fan-out is capped + bounded
-# ---------------------------------------------------------------------------
-
-
-def test_competitor_keyword_check_caps_fanout(monkeypatch):
-    async def go() -> None:
-        await _ensure_schema()
-        # Seed more keywords than the cap to prove truncation.
-        seeded = await _seed_app_with_keywords(COMPETITOR_KEYWORD_CAP + 10)
-
-        recorder = _RecordingSearchService()
-        # The matrix helper builds the service via the name bound in the REST
-        # module, so patch it there.
-        monkeypatch.setattr(
-            rest_keywords_module, "ITunesSearchService", lambda: recorder,
-        )
-
-        async with async_session_factory() as session:
-            results = await rest_check_competitor_keywords(
-                seeded["app_id"],
-                seeded["competitor_id"],
-                {"user_id": seeded["owner_user_id"]},
-                session,
-            )
-
-        # Cap honoured: at most COMPETITOR_KEYWORD_CAP keywords processed.
-        assert len(results) == COMPETITOR_KEYWORD_CAP
-        assert recorder.batch_terms_seen == COMPETITOR_KEYWORD_CAP
-        assert recorder.search_calls == COMPETITOR_KEYWORD_CAP
-        # Concurrency bounded (never more than the batch's default of 5).
-        assert 1 <= recorder.peak_in_flight <= 5
-
-    asyncio.run(go())
 
 
 # ---------------------------------------------------------------------------
@@ -307,7 +246,7 @@ def test_refresh_rankings_caps_checks(monkeypatch):
 
         # Hard cap on external rank checks.
         assert (result.recorded, result.failed) == (MAX_RANKING_CHECKS, 0)
-        assert recorder.rank_calls == MAX_RANKING_CHECKS
+        assert (recorder.search_calls, result.remaining) == (MAX_RANKING_CHECKS, 5)
         # Concurrency bounded (refresh uses a Semaphore of 5).
         assert 1 <= recorder.peak_in_flight <= 5
 
@@ -447,7 +386,7 @@ async def _stored_ranks(app_id: int) -> dict[str, int | None]:
 async def _refresh(seeded: dict[str, int]) -> dict[str, int]:
     async with async_session_factory() as session:
         result = await refresh_keyword_rankings(
-            seeded["app_id"], {"user_id": seeded["owner_user_id"]}, session,
+            seeded["app_id"], None, {"user_id": seeded["owner_user_id"]}, session,
         )
         await session.commit()
         return result
@@ -471,7 +410,7 @@ def test_refresh_skips_a_failed_search_and_keeps_an_empty_one(itunes, failure):
     async def go() -> None:
         await _ensure_schema()
         seeded = await _seed_app_with_keywords(2)
-        assert await _refresh(seeded) == {"recorded": 1, "failed": 1}
+        assert await _refresh(seeded) == {"recorded": 1, "failed": 1, "remaining": 0}
         assert await _stored_ranks(seeded["app_id"]) == {"-0": None}
 
     asyncio.run(go())
@@ -506,22 +445,6 @@ def test_failed_keyword_search_is_an_error_with_fixed_text(itunes, monkeypatch, 
         assert caught.value.detail == itunes_module.ITUNES_UNAVAILABLE_DETAIL
         text = await _call_tool(monkeypatch, 1, "keywords_search", {"term": "sleep"})
         assert text == itunes_module.ITUNES_UNAVAILABLE_DETAIL
-
-    asyncio.run(go())
-
-
-def test_competitor_cells_of_a_failed_search_are_marked_unknown(itunes):
-    itunes(_failing_for("-1", _refused, "2222222222"))
-
-    async def go() -> None:
-        await _ensure_schema()
-        seeded = await _seed_app_with_keywords(2)
-        async with async_session_factory() as session:
-            rows = await rest_check_competitor_keywords(
-                seeded["app_id"], seeded["competitor_id"], {"user_id": seeded["owner_user_id"]}, session,
-            )
-        cells = {r.keyword_text[-2:]: (r.our_rank, r.competitor_rank, r.search_failed) for r in rows}
-        assert cells == {"-0": (None, 1, False), "-1": (None, None, True)}
 
     asyncio.run(go())
 

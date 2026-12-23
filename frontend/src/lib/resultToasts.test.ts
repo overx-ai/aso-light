@@ -43,14 +43,15 @@ describe("localizationSaveToast", () => {
 
 describe("rankingsRefreshToast", () => {
   it("warns with the count when some searches failed", () => {
-    const toast = rankingsRefreshToast({ recorded: 4, failed: 2 }, ["US", "DE"]);
+    const toast = rankingsRefreshToast({ recorded: 4, failed: 2, remaining: 9 }, ["US", "DE"]);
     expect(toast.color).toBe("yellow");
     expect(toast.message).toContain("Recorded 4 ranking(s) across US, DE.");
     expect(toast.message).toContain("2 App Store search(es) failed");
+    expect(toast.message).toContain("9 search(es) are left");
   });
 
   it("is green when every search was answered", () => {
-    expect(rankingsRefreshToast({ recorded: 4, failed: 0 }).color).toBe("green");
+    expect(rankingsRefreshToast({ recorded: 4, failed: 0, remaining: 0 }).color).toBe("green");
   });
 });
 

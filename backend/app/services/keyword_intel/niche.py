@@ -23,9 +23,8 @@ from app.services.keyword_intel.free import (
     results_difficulty,
 )
 from app.services.keyword_intel.tokenize import core_words, covers_core, segments, words
-from app.services.keywords.concurrency import gather_bounded
+from app.services.keywords.concurrency import REFRESH_CONCURRENCY, gather_bounded
 from app.services.keywords.itunes_search import ITunesSearchError
-from app.services.keywords.tracker import REFRESH_CONCURRENCY
 
 MAX_NICHE_TERMS = 60
 NICHE_MIN_POPULARITY = 20

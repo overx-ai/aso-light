@@ -22,19 +22,17 @@ from app.schemas.keyword import (
     CompetitorCreate,
     CompetitorKeywordResult,
     CompetitorResponse,
+    CountryVisibility,
     CrossLocalizationEntry,
     KeywordCreate,
     KeywordImportIn,
     KeywordImportOut,
     KeywordRankingHistory,
-    KeywordResponse,
     KeywordSuggestion,
     KeywordTrackingResponse,
     RankDataPoint,
     SearchResult,
 )
-from app.services.keyword_intel.base import PopularityRow, popularity_label
-from app.services.keyword_intel.free import tracked_popularity
 from app.services.keywords.cross_localization import (
     canonical_locale,
     get_cross_localization_table,
@@ -47,59 +45,18 @@ from app.services.keywords.itunes_search import (
     is_valid_track_id,
 )
 from app.services.keywords.suggestions import ITunesSuggestionsService
+from app.services.keywords.tracked import (
+    competitor_keywords,
+    country_visibility,
+    tracked_keywords,
+    tracking_response,
+)
 from app.services.keywords.tracker import KeywordRankingTracker
-
-# Max tracked keywords scanned in one competitor SERP comparison. Each keyword
-# is a separate iTunes round-trip, so we cap the fan-out (bounded-concurrency
-# batch) and surface truncation in the response/docstring.
-COMPETITOR_KEYWORD_CAP = 50
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-
-# ------------------------------------------------------------------
-# Helpers
-# ------------------------------------------------------------------
-
-
-def _build_tracking_response(
-    tracking: KeywordTracking,
-    popularity: PopularityRow | None = None,
-) -> KeywordTrackingResponse:
-    """Build a KeywordTrackingResponse from a tracking ORM object.
-
-    Computes latest_rank and rank_change from the loaded rankings. ``popularity`` is the app's own
-    row from ``tracked_popularity``; without it the score that all apps share is shown.
-    """
-    rankings = sorted(tracking.rankings, key=lambda r: (r.recorded_at, r.id))
-    keyword = KeywordResponse.model_validate(tracking.keyword)
-    if popularity is not None:
-        keyword.popularity = popularity.volume_score
-        keyword.popularity_updated_at = popularity.fetched_at
-        keyword.popularity_source = popularity_label(popularity)
-
-    latest_rank: int | None = None
-    rank_change: int | None = None
-
-    if rankings:
-        latest = rankings[-1]
-        latest_rank = latest.rank
-        same_country = [r for r in rankings if r.territory_id == latest.territory_id]
-        if len(same_country) >= 2:
-            prev_rank = same_country[-2].rank
-            if latest_rank is not None and prev_rank is not None:
-                # Positive = improved (rank went down numerically)
-                rank_change = prev_rank - latest_rank
-
-    return KeywordTrackingResponse(
-        id=tracking.id,
-        keyword=keyword,
-        app_id=tracking.app_id,
-        latest_rank=latest_rank,
-        rank_change=rank_change,
-        added_at=tracking.created_at,
-    )
+CountryQuery = Query(default=None, min_length=2, max_length=2)
 
 
 # ------------------------------------------------------------------
@@ -177,26 +134,33 @@ async def get_cross_localization() -> list[CrossLocalizationEntry]:
 )
 async def list_tracked_keywords(
     app_id: int,
+    country: str | None = CountryQuery,
     current_user: dict[str, Any] = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> list[KeywordTrackingResponse]:
-    """List all tracked keywords for an app."""
+    """List all tracked keywords for an app, each with the values of one country.
+
+    Without ``country`` that is the home store of the keyword's language, or the store measured last
+    if nothing is known there. With it, only the keywords of that country are listed.
+    """
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
 
-    result = await session.execute(
-        select(KeywordTracking)
-        .options(
-            selectinload(KeywordTracking.keyword),
-            selectinload(KeywordTracking.rankings),
-        )
-        .where(KeywordTracking.app_id == app_id)
-        .order_by(KeywordTracking.created_at.desc(), KeywordTracking.id.desc())
-    )
-    trackings = result.scalars().all()
-    popularity = await tracked_popularity(session, app_id, trackings)
+    return await tracked_keywords(session, app_id, country)
 
-    return [_build_tracking_response(t, popularity.get(t.id)) for t in trackings]
+
+@router.get(
+    "/apps/{app_id}/keywords/visibility",
+    response_model=list[CountryVisibility],
+)
+async def keyword_visibility(
+    app_id: int,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[CountryVisibility]:
+    """A visibility score for each country that has tracked keywords, from the stored ranks."""
+    await _get_verified_app(app_id, int(current_user["user_id"]), session)
+    return await country_visibility(session, app_id)
 
 
 @router.post(
@@ -248,18 +212,12 @@ async def add_tracked_keyword(
     session.add(tracking)
     await session.flush()
 
-    # Reload with relationships
-    reload_result = await session.execute(
+    tracking = (await session.execute(
         select(KeywordTracking)
-        .options(
-            selectinload(KeywordTracking.keyword),
-            selectinload(KeywordTracking.rankings),
-        )
+        .options(selectinload(KeywordTracking.keyword))
         .where(KeywordTracking.id == tracking.id)
-    )
-    tracking = reload_result.scalar_one()
-
-    return _build_tracking_response(tracking)
+    )).scalar_one()
+    return tracking_response(tracking)
 
 
 @router.post("/apps/{app_id}/keywords/import", response_model=KeywordImportOut)
@@ -376,20 +334,24 @@ async def get_keyword_rankings(
 )
 async def refresh_keyword_rankings(
     app_id: int,
+    territories: list[str] | None = Query(default=None),
     current_user: dict[str, Any] = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, int]:
-    """Refresh rankings for all tracked keywords of an app.
+    """Check the ranks of the app and its competitors, each keyword in its own country.
 
-    ``failed`` counts the iTunes searches that gave no answer; they write no
-    ranking. 502 when every search failed.
+    ``territories`` checks every keyword in these countries instead. ``failed`` counts the iTunes
+    searches that gave no answer; they write no ranking. ``remaining`` counts those left for the
+    next call, which starts with them. 502 when every search failed.
     """
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
 
     tracker = KeywordRankingTracker(session)
     try:
-        return asdict(await tracker.refresh_rankings(app_id))
+        return asdict(await tracker.refresh_rankings(
+            app_id, [code.upper() for code in territories or ()],
+        ))
     except ITunesSearchError as exc:
         raise itunes_http_exception(exc) from exc
 
@@ -501,78 +463,13 @@ async def check_competitor_keywords(
     current_user: dict[str, Any] = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> list[CompetitorKeywordResult]:
-    """Check where a competitor ranks for our tracked keywords.
-
-    Each tracked keyword is a separate iTunes search, so the fan-out is capped
-    at ``COMPETITOR_KEYWORD_CAP`` (50) keywords and run with bounded concurrency
-    over a single shared HTTP client. Apps with more tracked keywords are
-    truncated (the most recently added ``COMPETITOR_KEYWORD_CAP`` are checked).
-    """
-    user_id = int(current_user["user_id"])
-    app = await _get_verified_app(app_id, user_id, session)
-
-    # Verify competitor belongs to this app
-    comp_result = await session.execute(
-        select(CompetitorApp).where(
-            CompetitorApp.id == competitor_id,
-            CompetitorApp.app_id == app_id,
-        )
-    )
-    competitor = comp_result.scalar_one_or_none()
-    if competitor is None:
+    """Where a competitor and we rank for our tracked keywords, from the last rank refresh."""
+    await _get_verified_app(app_id, int(current_user["user_id"]), session)
+    if await session.scalar(select(CompetitorApp.id).where(
+        CompetitorApp.id == competitor_id, CompetitorApp.app_id == app_id,
+    )) is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Competitor not found",
         )
-
-    # Get tracked keywords for this app, capped to bound the external fan-out.
-    trackings_result = await session.execute(
-        select(KeywordTracking)
-        .options(selectinload(KeywordTracking.keyword))
-        .where(KeywordTracking.app_id == app_id)
-        .order_by(KeywordTracking.created_at.desc())
-        .limit(COMPETITOR_KEYWORD_CAP)
-    )
-    trackings = trackings_result.scalars().all()
-
-    if not trackings:
-        return []
-
-    return await _compute_competitor_keyword_matrix(
-        trackings, app.asc_app_id, competitor.asc_app_id,
-    )
-
-
-async def _compute_competitor_keyword_matrix(
-    trackings: list[KeywordTracking],
-    our_app_id: str,
-    competitor_app_id: str,
-) -> list[CompetitorKeywordResult]:
-    """Run the SERP comparison for each tracked keyword with bounded concurrency
-    over a single shared iTunes client. Shared by the REST endpoint and the MCP
-    tool so both honour the same cap + concurrency."""
-    search_service = ITunesSearchService()
-    keyword_texts = [t.keyword.text for t in trackings]
-    batch = await search_service.search_apps_batch(
-        [(text, "us") for text in keyword_texts],
-    )
-
-    results: list[CompetitorKeywordResult] = []
-    for keyword_text, search_results in zip(keyword_texts, batch, strict=True):
-        our_rank: int | None = None
-        comp_rank: int | None = None
-        for sr in search_results or []:
-            if sr["app_id"] == our_app_id:
-                our_rank = sr["position"]
-            if sr["app_id"] == competitor_app_id:
-                comp_rank = sr["position"]
-        results.append(
-            CompetitorKeywordResult(
-                keyword_text=keyword_text,
-                competitor_rank=comp_rank,
-                our_rank=our_rank,
-                territory_code="US",
-                search_failed=search_results is None,
-            )
-        )
-    return results
+    return await competitor_keywords(session, app_id, competitor_id)

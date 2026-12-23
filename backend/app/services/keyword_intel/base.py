@@ -21,6 +21,8 @@ from app.models.keyword_intel import KeywordIntelCache
 ASA_RECOMMENDATIONS_SOURCE = "asa_recommendations"
 IMPORT_SOURCE = "import"
 AUDIENCE_SOURCE = "audience"
+# The same estimate, stored by the rank refresh for every keyword it checks.
+SERP_SOURCE = "serp"
 
 POPULARITY_SOURCE_ASA = "asa"
 # Apple pins "no estimate" to 5, so a value at or below it says nothing.
@@ -62,11 +64,18 @@ def pick_popularity_row(rows: Iterable[PopularityRow], now: datetime) -> Popular
     for source in (ASA_RECOMMENDATIONS_SOURCE, IMPORT_SOURCE):
         if source in by_source and by_source[source].volume_score > ASA_POPULARITY_FLOOR:
             return by_source[source]
-    return by_source.get(AUDIENCE_SOURCE)
+    # A live score has no date yet: it is the newest.
+    return max(
+        (by_source[source] for source in (AUDIENCE_SOURCE, SERP_SOURCE) if source in by_source),
+        key=lambda row: row.fetched_at or now,
+        default=None,
+    )
 
 
 def popularity_label(row: PopularityRow) -> str:
-    return POPULARITY_SOURCE_ASA if row.source == ASA_RECOMMENDATIONS_SOURCE else row.source
+    return {
+        ASA_RECOMMENDATIONS_SOURCE: POPULARITY_SOURCE_ASA, SERP_SOURCE: AUDIENCE_SOURCE,
+    }.get(row.source, row.source)
 
 
 def pick_popularity(rows: Iterable[PopularityRow], now: datetime) -> tuple[int | None, str | None]:

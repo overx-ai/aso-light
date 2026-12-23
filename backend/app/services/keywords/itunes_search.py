@@ -7,15 +7,9 @@ from typing import Any, Protocol
 
 import httpx
 
-from app.services.keywords.concurrency import gather_bounded
 from app.services.keywords.throttle import itunes_throttle
 
 logger = logging.getLogger(__name__)
-
-# Bounded concurrency for batch fan-out over a single shared client. Keeps the
-# backend from opening N parallel sockets to iTunes while still beating a fully
-# serial loop. Pairs with the process-global min-interval throttle.
-_BATCH_CONCURRENCY = 5
 
 ITUNES_UNAVAILABLE_DETAIL = (
     "The App Store did not answer or refused the request. Try again in a few minutes."
@@ -238,62 +232,3 @@ class ITunesSearchService:
                 "updated_at": result.get("currentVersionReleaseDate"),
             })
         return results
-
-    async def search_apps_batch(
-        self,
-        terms: list[tuple[str, str]],
-        *,
-        concurrency: int = _BATCH_CONCURRENCY,
-    ) -> list[list[dict] | None]:
-        """Run several ``search_apps`` calls over a SINGLE shared client with
-        bounded concurrency.
-
-        Args:
-            terms: List of ``(term, country)`` pairs. Order is preserved in the
-                returned list (result ``i`` corresponds to ``terms[i]``).
-            concurrency: Max in-flight iTunes requests at once.
-
-        Returns:
-            One result list per input pair, in the same order; ``None`` for a
-            search that failed, so one refusal does not lose the others.
-        """
-        if not terms:
-            return []
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            async def _search(pair: tuple[str, str]) -> list[dict] | None:
-                term, country = pair
-                try:
-                    return await self.search_apps(term, country, client=client)
-                except ITunesSearchError:
-                    return None
-
-            return await gather_bounded(terms, _search, concurrency=concurrency)
-
-    async def get_app_rank(
-        self,
-        term: str,
-        app_id: str,
-        country: str = "us",
-        *,
-        client: httpx.AsyncClient | None = None,
-    ) -> int | None:
-        """Get the rank of a specific app for a search term.
-
-        Args:
-            term: Search term.
-            app_id: iTunes track ID as string.
-            country: Two-letter country code.
-            client: Optional shared :class:`httpx.AsyncClient` to reuse across a
-                batch of rank checks.
-
-        Returns:
-            Position (1-indexed) or None if not found in top 200.
-
-        Raises:
-            ITunesSearchError: the search failed, so the rank is unknown.
-        """
-        results = await self.search_apps(term, country, client=client)
-        for result in results:
-            if result["app_id"] == app_id:
-                return result["position"]
-        return None

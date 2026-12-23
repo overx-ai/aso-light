@@ -69,21 +69,37 @@ Returns up to 200 app results in ranked order. The rank of the user's app = its 
 A refusal, a timeout or an unusable body (not JSON, an `errorMessage`, no proper `results` list) raises `ITunesSearchError` for `/search` and
 `/lookup` alike, so a failure is never read as "no results" ([bug 068](bugs/068-failed-itunes-search-saved-as-unranked.md)).
 REST answers 502, MCP a `ToolError`, both with the same fixed text. Exceptions: app icons are optional, so a failed icon
-lookup is skipped; in the competitor comparison only the failed keyword is marked `search_failed`.
+lookup is skipped.
 
 ## Keyword Ranking Tracker
 
 **File**: `backend/app/services/keywords/tracker.py` — `KeywordRankingTracker`
 
-Given an app and its tracked keywords:
-1. For each `KeywordTracking` record, call `ITunesSearchService.search_apps()`
-2. Find the app's position by matching `asc_app_id`
-3. Store result as `KeywordRanking` record with `recorded_at` timestamp
+Each keyword is checked in the home store of its language (`storefront_for_locale`: `de-DE` in Germany), or in every
+territory passed to the refresh (at most 10). One search per term and country gives everything ([spec 034](specs/034-country-rank-tracking-with-rivals.md)):
 
-A failed search writes no row: the last known rank stays. The refresh returns `recorded` and `failed`, and is an
-error when every search failed.
+| From the 200 results | Stored as |
+|---|---|
+| Our rank | `keyword_ranking`, one row per tracking of the term |
+| The rank of every registered competitor | `competitor_ranking` |
+| Popularity estimate and difficulty | `keyword_intel_cache`, source `serp`, the country as `locale` ([010](010-keyword-intelligence.md)) |
 
-Rank change = `previous_rank - latest_rank` (positive = improved, negative = dropped).
+- One refresh makes at most 250 searches, the longest unchecked first. `remaining` says how many are left; refresh again.
+- A failed search writes no row, so the last known rank stays. After five failures in a row the rest is left for later: Apple
+  blocks by IP address. The refresh is an error when every search failed.
+- The search API orders a few places differently from the App Store on a device. Compare trends, not single places.
+
+**One country per line.** `services/keywords/tracked.py` builds the list, the visibility scores and the competitor comparison from
+stored rows, for REST and MCP. All values of a line belong to one country: the home store if a rank or a popularity is known
+there, else the store measured last. With `?country=AT` only the keywords of that country are listed, with its values.
+
+- Rank change = `previous_rank - latest_rank` in that country (positive = improved). `movement` is `entered` or `left` when only
+  one of the two checks found the app.
+- An empty rank with a `checked_at` means "not in the top 200", without one "never checked".
+
+**Visibility score** (`visibility_score.py`), 0-100 per country: the share of the searches for the tracked keywords that lead to the
+app's places. A rank weighs `1 - ln(rank) / ln(201)`: first place 1, tenth 0.57, 200th 0. Each keyword counts by its popularity.
+Keywords without a check or a popularity are left out. This is our own estimate.
 
 ## Cross-Localization
 
@@ -126,6 +142,9 @@ keyword_tracking (app_id FK, keyword_id FK)
 keyword_ranking (tracking_id FK, territory_id FK, rank, recorded_at)
     ↑ historical rank records (one per tracking check, one per imported day); the newest recorded_at is current
 
+competitor_ranking (tracking_id FK, competitor_id FK, territory_id FK, rank, recorded_at)
+    ↑ a competitor's rank from the same search; deleted with the keyword or the competitor
+
 keyword_locale_index (locale, territory_code, is_indexed)
     ↑ the cross-localization map
 
@@ -139,20 +158,21 @@ competitor_app (app_id FK, asc_app_id, name, bundle_id)
 |--------|------|---------|
 | `GET` | `/api/v1/keywords/suggestions?term=...` | Autocomplete suggestions |
 | `GET` | `/api/v1/keywords/cross-localization` | Full cross-locale matrix (public) |
-| `GET` | `/api/v1/apps/{id}/keywords` | List tracked keywords |
+| `GET` | `/api/v1/apps/{id}/keywords?country=DE` | List tracked keywords, each with the values of one country |
+| `GET` | `/api/v1/apps/{id}/keywords/visibility` | Visibility score and keyword counts per country |
 | `POST` | `/api/v1/apps/{id}/keywords` | Add keyword to track |
 | `POST` | `/api/v1/apps/{id}/keywords/import` | Add up to 500 keywords with popularity, difficulty and ranks, see [010](010-keyword-intelligence.md#import-from-astro-and-other-tools-spec-033) |
 | `DELETE` | `/api/v1/apps/{id}/keywords/{tracking_id}` | Stop tracking |
 | `GET` | `/api/v1/apps/{id}/keywords/{tracking_id}/rankings` | Rank history |
-| `POST` | `/api/v1/apps/{id}/keywords/refresh` | Refresh all rankings |
+| `POST` | `/api/v1/apps/{id}/keywords/refresh` | Check ranks; `?territories=AT` for other countries than the home stores |
 | `GET` | `/api/v1/apps/{id}/competitors` | List competitor apps |
 | `POST` | `/api/v1/apps/{id}/competitors` | Add competitor |
 | `DELETE` | `/api/v1/apps/{id}/competitors/{id}` | Remove competitor |
-| `POST` | `/api/v1/apps/{id}/competitors/{id}/keywords` | Competitor keyword analysis |
+| `POST` | `/api/v1/apps/{id}/competitors/{id}/keywords` | Our rank and the competitor's per keyword, from the last refresh (no search) |
 
 ## Frontend Components
 
-**File**: `frontend/src/pages/KeywordsPage.tsx` — 4 tabs (Tracked, Search, Cross-Localization, Competitors)
+**File**: `frontend/src/pages/KeywordsPage.tsx` — 4 tabs (Tracked with score cards, country filter and movers, Search, Cross-Localization, Competitors)
 **File**: `frontend/src/components/keywords/RankHistoryChart.tsx` — Mantine Charts line chart, Y-axis inverted (rank 1 at top)
 **File**: `frontend/src/components/keywords/CrossLocalizationMatrix.tsx` — Territory × locale grid
 

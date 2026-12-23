@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import httpx
@@ -12,22 +12,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, selectinload
 
 from app.models.app import App
-from app.models.keyword import KeywordRanking, KeywordTracking
+from app.models.competitor import CompetitorApp
+from app.models.keyword import CompetitorRanking, KeywordRanking, KeywordTracking
 from app.models.territory import Territory
-from app.services.keywords.concurrency import gather_bounded
+from app.services.keyword_intel.base import (
+    AUDIENCE_SOURCE,
+    SERP_SOURCE,
+    KeywordIntel,
+    upsert_intel,
+)
+from app.services.keyword_intel.free import AUDIENCE_TOP_N, audience_score, results_difficulty
+from app.services.keywords.concurrency import REFRESH_CONCURRENCY, gather_bounded
+from app.services.keywords.cross_localization import storefront_for_locale
 from app.services.keywords.itunes_search import ITunesSearchError, ITunesSearchService
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TERRITORY_CODES = ["US"]
 MAX_TRACKED_TERRITORIES = 10
 
-# Hard cap on (keyword x territory) external calls per refresh, and the max
-# in-flight iTunes requests. Bounds the work done in-request while holding the
+# Hard cap on searches per refresh. Bounds the work done in-request while holding the
 # DB session. NOTE: a future background-task model (enqueue + poll) would be a
 # better home for this fan-out than an in-request loop.
 MAX_RANKING_CHECKS = 250
-REFRESH_CONCURRENCY = 5
+# Apple answers a blocked IP with refusals only; asking on prolongs the block.
+MAX_FAILURES_IN_A_ROW = 5
+NEVER = datetime.min.replace(tzinfo=timezone.utc)
 
 
 def latest_rankings(app_id: int, *per: InstrumentedAttribute) -> Subquery:
@@ -47,12 +56,31 @@ def latest_rankings(app_id: int, *per: InstrumentedAttribute) -> Subquery:
 
 @dataclass(frozen=True, slots=True)
 class RankingRefresh:
+    """``recorded`` counts keyword ranks, ``failed`` searches without an answer, ``remaining``
+    searches that were left for the next refresh."""
+
     recorded: int = 0
     failed: int = 0
+    remaining: int = 0
+
+
+@dataclass(slots=True)
+class _Search:
+    """One question to Apple, for every tracking of the same term."""
+
+    term: str
+    country: str
+    territory_id: int
+    tracking_ids: list[int] = field(default_factory=list)
+    last_checked: datetime | None = None
+
+    def add(self, tracking_id: int, last_checked: datetime) -> None:
+        self.tracking_ids.append(tracking_id)
+        self.last_checked = min(last_checked, self.last_checked or last_checked)
 
 
 class KeywordRankingTracker:
-    """Tracks keyword rankings for apps over time."""
+    """Checks where an app and its rivals rank for the tracked keywords."""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -63,115 +91,130 @@ class KeywordRankingTracker:
         app_id: int,
         territory_codes: list[str] | None = None,
     ) -> RankingRefresh:
-        """Refresh rankings for all tracked keywords of an app.
+        """Check each keyword in the home store of its language, or in every given territory.
 
-        Args:
-            app_id: Database app ID.
-            territory_codes: Territory codes to check (defaults to US only).
-
-        Returns:
-            How many rankings were recorded and how many searches failed. A
-            failed search writes no row, because ``rank=None`` means "not ranked".
+        One search gives our rank, the rivals' ranks, popularity and difficulty. The keywords
+        that were not checked for the longest time come first, so repeated calls get through any
+        number of them. A failed search writes nothing, because ``rank=None`` means "not ranked".
 
         Raises:
             ITunesSearchError: every search failed.
         """
-        codes = list(dict.fromkeys(territory_codes or DEFAULT_TERRITORY_CODES))
-        codes = codes[:MAX_TRACKED_TERRITORIES]
-
-        # Load the app to get its ASC app ID
-        app_result = await self.session.execute(
-            select(App).where(App.id == app_id)
-        )
-        app = app_result.scalar_one_or_none()
+        app = (await self.session.execute(select(App).where(App.id == app_id))).scalar_one_or_none()
         if app is None:
             logger.warning("App id=%d not found for ranking refresh", app_id)
             return RankingRefresh()
+        searches = await self._searches(app_id, territory_codes)
+        due = searches[:MAX_RANKING_CHECKS]
+        if not due:
+            return RankingRefresh()
+        answers, failed = await self._ask(due)
+        if not answers:
+            raise ITunesSearchError
 
-        # Load all keyword trackings with their keywords
-        tracking_result = await self.session.execute(
+        result = RankingRefresh(
+            recorded=await self._store(app, answers),
+            failed=failed,
+            remaining=len(searches) - len(answers) - failed,
+        )
+        logger.info(
+            "Recorded %d rankings for app_id=%d, %d searches failed, %d left for later",
+            result.recorded, app_id, result.failed, result.remaining,
+        )
+        return result
+
+    async def _searches(self, app_id: int, territory_codes: list[str] | None) -> list[_Search]:
+        chosen = list(dict.fromkeys(territory_codes or ()))[:MAX_TRACKED_TERRITORIES]
+        trackings = (await self.session.execute(
             select(KeywordTracking)
             .options(selectinload(KeywordTracking.keyword))
             .where(KeywordTracking.app_id == app_id)
-        )
-        trackings = tracking_result.scalars().all()
+            .order_by(KeywordTracking.id)
+        )).scalars().all()
+        wanted = [
+            (tracking, code) for tracking in trackings
+            for code in chosen or [storefront_for_locale(tracking.keyword.locale)]
+        ]
+        codes = {code for _, code in wanted}
+        territory_ids = dict((await self.session.execute(
+            select(Territory.code, Territory.id).where(Territory.code.in_(codes))
+        )).tuples().all())
+        if unknown := codes - territory_ids.keys():
+            logger.warning("Territories not found in database, skipped: %s", sorted(unknown))
 
-        if not trackings:
-            return RankingRefresh()
-
-        # Resolve territory codes to IDs
-        territory_result = await self.session.execute(
-            select(Territory).where(Territory.code.in_(codes))
-        )
-        territories = territory_result.scalars().all()
-        territory_id_map = {t.code: t.id for t in territories}
-
-        # Build the bounded work list: (tracking_id, keyword_text, territory_id,
-        # country). Skip unknown territory codes once, up front. Cap the total
-        # number of external checks so one refresh can't fan out unboundedly
-        # while holding the DB session.
-        jobs: list[tuple[int, str, int, str]] = []
-        for tracking in trackings:
-            keyword_text = tracking.keyword.text
-            for code in codes:
-                territory_id = territory_id_map.get(code)
-                if territory_id is None:
-                    logger.warning(
-                        "Territory code=%r not found in database, skipping",
-                        code,
-                    )
-                    continue
-                jobs.append(
-                    (tracking.id, keyword_text, territory_id, code.lower())
+        checked = {
+            (tracking_id, territory_id): at for tracking_id, territory_id, at in (await self.session.execute(
+                select(
+                    KeywordRanking.tracking_id, KeywordRanking.territory_id,
+                    func.max(KeywordRanking.recorded_at),
                 )
+                .join(KeywordTracking, KeywordTracking.id == KeywordRanking.tracking_id)
+                .where(KeywordTracking.app_id == app_id)
+                .group_by(KeywordRanking.tracking_id, KeywordRanking.territory_id)
+            )).tuples()
+        }
+        searches: dict[tuple[str, str], _Search] = {}
+        for tracking, code in wanted:
+            if (territory_id := territory_ids.get(code)) is None:
+                continue
+            term = tracking.keyword.text
+            search = searches.setdefault((term.casefold(), code), _Search(term, code, territory_id))
+            search.add(tracking.id, checked.get((tracking.id, territory_id), NEVER))
+        return sorted(searches.values(), key=lambda s: s.last_checked)
 
-        if len(jobs) > MAX_RANKING_CHECKS:
-            logger.warning(
-                "Ranking refresh for app_id=%d truncated from %d to %d checks",
-                app_id, len(jobs), MAX_RANKING_CHECKS,
-            )
-            jobs = jobs[:MAX_RANKING_CHECKS]
-
-        if not jobs:
-            return RankingRefresh()
-
-        now = datetime.now(timezone.utc)
+    async def _ask(self, searches: list[_Search]) -> tuple[list[tuple[_Search, list[dict]]], int]:
+        """The answers, and how many searches failed; the rest was not asked."""
+        failed = in_a_row = 0
 
         async with httpx.AsyncClient(timeout=15.0) as client:
-            async def _rank(job: tuple[int, str, int, str]) -> KeywordRanking | None:
-                tracking_id, keyword_text, territory_id, country = job
+            async def ask(search: _Search) -> list[dict] | None:
+                nonlocal failed, in_a_row
+                if in_a_row >= MAX_FAILURES_IN_A_ROW:
+                    return None
                 try:
-                    rank = await self.search_service.get_app_rank(
-                        term=keyword_text,
-                        app_id=app.asc_app_id,
-                        country=country,
-                        client=client,
+                    results = await self.search_service.search_apps(
+                        search.term, search.country.lower(), client=client,
                     )
                 except ITunesSearchError:
+                    failed += 1
+                    in_a_row += 1
                     return None
-                return KeywordRanking(
-                    tracking_id=tracking_id,
-                    territory_id=territory_id,
-                    rank=rank,
-                    recorded_at=now,
+                in_a_row = 0
+                return results
+
+            found = await gather_bounded(searches, ask, concurrency=REFRESH_CONCURRENCY)
+        return [(s, results) for s, results in zip(searches, found) if results is not None], failed
+
+    async def _store(self, app: App, answers: list[tuple[_Search, list[dict]]]) -> int:
+        now = datetime.now(timezone.utc)
+        rivals = (await self.session.execute(
+            select(CompetitorApp.id, CompetitorApp.asc_app_id).where(CompetitorApp.app_id == app.id)
+        )).tuples().all()
+        rows: list[KeywordRanking] = []
+        rival_rows: list[CompetitorRanking] = []
+        intel: list[KeywordIntel] = []
+        for search, results in answers:
+            places: dict[str, int] = {}
+            for result in results:
+                places.setdefault(result["app_id"], result["position"])
+            for tracking_id in search.tracking_ids:
+                rows.append(KeywordRanking(
+                    tracking_id=tracking_id, territory_id=search.territory_id,
+                    rank=places.get(app.asc_app_id), recorded_at=now,
+                ))
+                rival_rows.extend(
+                    CompetitorRanking(
+                        tracking_id=tracking_id, competitor_id=rival_id,
+                        territory_id=search.territory_id, rank=places.get(track_id), recorded_at=now,
+                    )
+                    for rival_id, track_id in rivals
                 )
-
-            checked = await gather_bounded(
-                jobs, _rank, concurrency=REFRESH_CONCURRENCY,
-            )
-
-        rows = [row for row in checked if row is not None]
-        result = RankingRefresh(recorded=len(rows), failed=len(jobs) - len(rows))
-        logger.info(
-            "Recorded %d rankings for app_id=%d across %d territories, %d searches failed",
-            result.recorded,
-            app_id,
-            len(codes),
-            result.failed,
-        )
-        if not rows:
-            raise ITunesSearchError
-
-        self.session.add_all(rows)
-        await self.session.flush()
-        return result
+            difficulty, _ = results_difficulty(results, search.term)
+            intel.append(KeywordIntel(
+                keyword=search.term, locale=search.country, source=SERP_SOURCE,
+                volume_score=audience_score(results[:AUDIENCE_TOP_N], search.term, app.asc_app_id),
+                difficulty_score=difficulty, popularity_source=AUDIENCE_SOURCE, fetched_at=now,
+            ))
+        self.session.add_all([*rows, *rival_rows])
+        await upsert_intel(self.session, app.id, intel)
+        return len(rows)

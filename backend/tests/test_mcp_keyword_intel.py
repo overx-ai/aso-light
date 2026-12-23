@@ -384,6 +384,7 @@ def test_keywords_list_for_app_matches_rest_and_enforces_ownership(monkeypatch):
         async with async_session_factory() as session:
             expected = await rest_list_tracked_keywords(
                 seeded["owner_app_id"],
+                None,
                 {"user_id": seeded["owner_user_id"]},
                 session,
             )

@@ -55,6 +55,9 @@ class KeywordTracking(TimestampMixin, Base):
         cascade="all, delete-orphan",
         lazy=LAZY_RAISE,
     )
+    competitor_rankings: Mapped[list[CompetitorRanking]] = relationship(
+        cascade="all, delete-orphan", lazy=LAZY_RAISE,
+    )
 
     def __repr__(self) -> str:
         return f"<KeywordTracking app_id={self.app_id} keyword_id={self.keyword_id}>"
@@ -77,6 +80,25 @@ class KeywordRanking(Base):
 
     def __repr__(self) -> str:
         return f"<KeywordRanking tracking_id={self.tracking_id} rank={self.rank}>"
+
+
+class CompetitorRanking(Base):
+    """A rival's place in the search that gave our own rank; ``rank`` is ``None`` outside the results."""
+
+    __tablename__ = "competitor_rankings"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    tracking_id: Mapped[int] = mapped_column(
+        ForeignKey("keyword_trackings.id", ondelete="CASCADE"), index=True,
+    )
+    competitor_id: Mapped[int] = mapped_column(
+        ForeignKey("competitor_apps.id", ondelete="CASCADE"), index=True,
+    )
+    territory_id: Mapped[int] = mapped_column(ForeignKey("territories.id"))
+    rank: Mapped[int | None] = mapped_column(nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(
+        UTCDateTime, server_default=func.now(),
+    )
 
 
 class KeywordLocaleIndex(Base):

@@ -14,7 +14,11 @@ function makeTracking(
   return {
     id,
     app_id: 42,
+    territory_code: "US",
     latest_rank: null,
+    movement: null,
+    checked_at: null,
+    best_rival: null,
     rank_change: null,
     added_at: "2026-05-22T12:00:00.000Z",
     keyword: {

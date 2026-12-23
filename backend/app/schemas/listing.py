@@ -60,12 +60,14 @@ class GapsOut(BaseModel):
     locales: list[str]
     keywords: list[str]
     cells: list[GapCell]
+    total_keywords: int
 
 
 class RankingsRefreshOut(BaseModel):
     territories: list[str]
     recorded: int
     failed: int = 0
+    remaining: int = 0
 
 
 class ProposeIn(BaseModel):

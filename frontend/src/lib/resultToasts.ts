@@ -105,6 +105,8 @@ export function rankingsRefreshToast(
       `Recorded ${result.recorded} ranking(s)${scope}.`,
       result.failed > 0 &&
         `${result.failed} App Store search(es) failed, so those ranks were not updated.`,
+      result.remaining > 0 &&
+        `${result.remaining} search(es) are left. Refresh again to continue with them.`,
     ],
     result.failed > 0,
   );

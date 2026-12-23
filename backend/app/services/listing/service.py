@@ -53,7 +53,7 @@ from app.services.keyword_intel.free import (
     own_listing_terms,
 )
 from app.services.keyword_intel.packer import PackCandidate
-from app.services.keywords.concurrency import gather_bounded
+from app.services.keywords.concurrency import REFRESH_CONCURRENCY, gather_bounded
 from app.services.keywords.cross_localization import (
     get_indexed_locales_for_territory,
     main_locale,
@@ -62,7 +62,6 @@ from app.services.keywords.cross_localization import (
 )
 from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.keywords.tracker import (
-    REFRESH_CONCURRENCY,
     KeywordRankingTracker,
     latest_rankings,
 )
@@ -358,6 +357,7 @@ class ListingOptimizerService:
             select(KeywordTracking)
             .options(selectinload(KeywordTracking.keyword))
             .where(KeywordTracking.app_id == self.app.id)
+            .order_by(KeywordTracking.id)
         )).scalars().all()
         seen: dict[str, str] = {}
         for tracking in trackings:
@@ -451,6 +451,7 @@ class ListingOptimizerService:
         )
         return RankingsRefreshOut(
             territories=territories, recorded=result.recorded, failed=result.failed,
+            remaining=result.remaining,
         )
 
     async def _latest_ranks(self) -> dict[tuple[str, str], int | None]:
@@ -472,9 +473,10 @@ class ListingOptimizerService:
                 ranks[key] = rank
         return ranks
 
-    async def gaps(self) -> GapsOut:
+    async def gaps(self, *, limit: int | None = None, offset: int = 0) -> GapsOut:
         locales = await self.live_locales()
-        keywords = await self._tracked_texts()
+        tracked = await self._tracked_texts()
+        keywords = tracked[offset:][:limit]
         ranks = await self._latest_ranks()
         variants = {
             (row.keyword.casefold(), row.locale): (row.extra or {}).get("best")
@@ -502,7 +504,9 @@ class ListingOptimizerService:
                         source_rank=rank,
                     ),
                 ))
-        return GapsOut(locales=locales, keywords=keywords, cells=cells)
+        return GapsOut(
+            locales=locales, keywords=keywords, cells=cells, total_keywords=len(tracked),
+        )
 
     # ---- proposals ----------------------------------------------------
 

@@ -14,14 +14,10 @@ from fastmcp.exceptions import ToolError
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.api.v1.keywords import (
-    COMPETITOR_KEYWORD_CAP,
-    _build_tracking_response,
-    _compute_competitor_keyword_matrix,
-)
 from app.core.config import settings
 from app.data.storefronts import known_storefront
 from app.mcp.context import get_user_id, resolve_app, session_scope
+from app.mcp.paging import DEFAULT_PAGE, require_page
 from app.mcp.server import mcp
 from app.models.competitor import CompetitorApp
 from app.models.keyword import Keyword, KeywordRanking, KeywordTracking
@@ -32,6 +28,7 @@ from app.schemas.keyword import (
     CompetitorCreate,
     CompetitorKeywordResult,
     CompetitorResponse,
+    CountryVisibility,
     CrossLocalizationEntry,
     KeywordCreate,
     KeywordImportOut,
@@ -60,7 +57,6 @@ from app.services.keyword_intel.free import (
     brand_token,
     cached_popularity,
     default_pack_locales,
-    tracked_popularity,
 )
 from app.services.keyword_intel.niche import NicheFinder
 from app.services.keyword_intel.service import (
@@ -84,6 +80,12 @@ from app.services.keywords.itunes_search import (
     is_valid_track_id,
 )
 from app.services.keywords.suggestions import ITunesSuggestionsService
+from app.services.keywords.tracked import (
+    competitor_keywords,
+    country_visibility,
+    tracked_keywords,
+    tracking_response,
+)
 from app.services.keywords.tracker import KeywordRankingTracker
 from app.services.metadata.translate import build_translator, keyword_variants
 
@@ -148,9 +150,21 @@ async def keyword_cross_localization() -> list[CrossLocalizationEntry]:
 
 @mcp.tool(name="keywords_list_for_app")
 async def list_tracked_keywords(
-    app_id: int, with_paid: bool = False,
+    app_id: int,
+    with_paid: bool = False,
+    country: str | None = None,
+    limit: int = DEFAULT_PAGE,
+    offset: int = 0,
 ) -> list[KeywordTrackingResponse]:
-    """List every tracked keyword for an app.
+    """The tracked keywords of an app with rank, change, best rival and popularity, newest first.
+
+    All values of a row are those of its ``territory_code``: the home store of the keyword's
+    language, or the store measured last if nothing is known there. ``country`` ("DE") lists only
+    the keywords of that country, with its values. At most ``limit`` rows (up to 500); fewer mean
+    the end, otherwise go on with ``offset``. ``latest_rank`` is empty before the first check and
+    outside the top 200; ``checked_at`` tells them apart. ``movement`` says that the app entered or
+    left the top 200. The search API orders a few places differently from the App Store on a
+    device: compare trends, not single places.
 
     ``keyword.popularity_source`` says where the popularity comes from: ``asa`` or ``import``
     (Apple's own value) or ``audience`` (estimated from the ratings of matching apps).
@@ -160,20 +174,10 @@ async def list_tracked_keywords(
     impressions; otherwise it stays ``None``. The default (``False``) is
     backward-compatible — no shape change for existing callers.
     """
+    require_page(limit, offset)
     async with session_scope() as session:
         await resolve_app(app_id, session)
-        result = await session.execute(
-            select(KeywordTracking)
-            .options(
-                selectinload(KeywordTracking.keyword),
-                selectinload(KeywordTracking.rankings),
-            )
-            .where(KeywordTracking.app_id == app_id)
-            .order_by(KeywordTracking.created_at.desc(), KeywordTracking.id.desc())
-        )
-        trackings = result.scalars().all()
-        popularity = await tracked_popularity(session, app_id, trackings)
-        rows = [_build_tracking_response(t, popularity.get(t.id)) for t in trackings]
+        rows = await tracked_keywords(session, app_id, country, limit=limit, offset=offset)
 
         if with_paid:
             from app.services.asa.joins import paid_organic_join
@@ -234,16 +238,25 @@ async def add_tracked_keyword(
         session.add(tracking)
         await session.flush()
 
-        reload_result = await session.execute(
+        tracking = (await session.execute(
             select(KeywordTracking)
-            .options(
-                selectinload(KeywordTracking.keyword),
-                selectinload(KeywordTracking.rankings),
-            )
+            .options(selectinload(KeywordTracking.keyword))
             .where(KeywordTracking.id == tracking.id)
-        )
-        tracking = reload_result.scalar_one()
-        return _build_tracking_response(tracking)
+        )).scalar_one()
+        return tracking_response(tracking)
+
+
+@mcp.tool(name="keywords_visibility")
+async def keyword_visibility(app_id: int) -> list[CountryVisibility]:
+    """How visible the app is in search, 0-100 per country, from the stored ranks.
+
+    The share of the searches for the tracked keywords that lead to the app's places: ranks count
+    on a log scale down to 200, weighted by popularity. Our own estimate, not Apple's. Also counts
+    the keywords per country, those checked and those in the top 200.
+    """
+    async with session_scope() as session:
+        await resolve_app(app_id, session)
+        return await country_visibility(session, app_id)
 
 
 @mcp.tool(name="keywords_import")
@@ -289,16 +302,23 @@ async def remove_tracked_keyword(app_id: int, tracking_id: int) -> dict[str, str
 
 
 @mcp.tool(name="keywords_refresh_rankings")
-async def refresh_keyword_rankings(app_id: int) -> dict[str, int]:
-    """Refresh rankings for every tracked keyword on the app.
+async def refresh_keyword_rankings(
+    app_id: int, territories: list[str] | None = None,
+) -> dict[str, int]:
+    """Check where the app and its competitors rank, each keyword in the home store of its language.
 
-    Returns ``{"recorded": <count>, "failed": <count>}``. A failed iTunes search
-    writes no ranking, so the last known rank stays. Errors when every search failed.
+    Also stores popularity and difficulty for each checked keyword. ``territories`` (country codes,
+    up to 10) checks every keyword in these countries instead. Returns ``recorded``, ``failed`` and
+    ``remaining``: one call makes at most 250 searches, longest unchecked first, so call it again
+    while ``remaining`` is above 0. A failed search keeps the last known rank; after five failures
+    in a row the rest is left for later, then wait some minutes. Errors when every search failed.
     """
     async with session_scope() as session:
         await resolve_app(app_id, session)
         tracker = KeywordRankingTracker(session)
-        return asdict(await tracker.refresh_rankings(app_id))
+        return asdict(await tracker.refresh_rankings(
+            app_id, [code.upper() for code in territories or ()],
+        ))
 
 
 @mcp.tool(name="keywords_get_rankings")
@@ -367,7 +387,8 @@ async def list_keyword_intel(
 
     Mirrors ``GET /apps/{app_id}/keyword-intel``: a pure cache read, newest
     first, optionally narrowed to specific ``keyword`` terms, a ``locale``, or
-    a single ``source`` (``asa_search_terms``, ``asa_recommendations``, …).
+    a single ``source`` (``asa_search_terms``, ``asa_recommendations``, ``serp`` for the
+    estimates of the rank refresh with the country as ``locale``, …).
     Call ``keyword_intel_refresh_providers`` first if the cache is cold.
     """
     if not 1 <= limit <= MAX_LIMIT:
@@ -664,51 +685,28 @@ async def remove_competitor(app_id: int, competitor_id: int) -> dict[str, str]:
         return {"detail": "Competitor removed"}
 
 
-async def _check_competitor_keywords(
-    app_id: int, competitor_id: int,
-) -> list[CompetitorKeywordResult]:
-    async with session_scope() as session:
-        app = await resolve_app(app_id, session)
-
-        comp_result = await session.execute(
-            select(CompetitorApp).where(
-                CompetitorApp.id == competitor_id,
-                CompetitorApp.app_id == app_id,
-            )
-        )
-        competitor = comp_result.scalar_one_or_none()
-        if competitor is None:
-            raise ToolError("Competitor not found")
-
-        # Cap the external fan-out (one iTunes search per tracked keyword).
-        trackings_result = await session.execute(
-            select(KeywordTracking)
-            .options(selectinload(KeywordTracking.keyword))
-            .where(KeywordTracking.app_id == app_id)
-            .order_by(KeywordTracking.created_at.desc())
-            .limit(COMPETITOR_KEYWORD_CAP)
-        )
-        trackings = trackings_result.scalars().all()
-        if not trackings:
-            return []
-
-        return await _compute_competitor_keyword_matrix(
-            list(trackings), app.asc_app_id, competitor.asc_app_id,
-        )
-
-
 @mcp.tool(name="keywords_list_competitor_keywords")
 async def list_competitor_keywords(
     app_id: int,
     competitor_id: int,
+    country: str | None = None,
+    limit: int = DEFAULT_PAGE,
+    offset: int = 0,
 ) -> list[CompetitorKeywordResult]:
-    """For each tracked keyword of the app, report where the competitor and
-    we currently rank in the iTunes US SERP.
+    """Where the competitor and we rank for each tracked keyword, from the last rank refresh.
 
-    NOTE: this runs one iTunes search per tracked keyword (bounded concurrency),
-    capped at the 50 most recently added keywords. Apps with more tracked
-    keywords are truncated. ``search_failed`` marks a keyword whose search
-    failed: its ranks are unknown, not "unranked".
+    Makes no search. Country, ``limit`` and ``offset`` work as in ``keywords_list_for_app``. Without
+    ``checked_at`` the competitor's rank is unknown: run ``keywords_refresh_rankings``. With it, an
+    empty rank means outside the top 200.
     """
-    return await _check_competitor_keywords(app_id, competitor_id)
+    require_page(limit, offset)
+    async with session_scope() as session:
+        await resolve_app(app_id, session)
+        if await session.scalar(select(CompetitorApp.id).where(
+            CompetitorApp.id == competitor_id, CompetitorApp.app_id == app_id,
+        )) is None:
+            raise ToolError("Competitor not found")
+        return await competitor_keywords(
+            session, app_id, competitor_id, country, limit=limit, offset=offset,
+        )
 

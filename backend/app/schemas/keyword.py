@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -80,16 +81,45 @@ class KeywordPaidMetrics30d(BaseModel):
     spend_currency: str | None = None
 
 
+RankMovement = Literal["entered", "left"]
+
+
+class BestRival(BaseModel):
+    name: str
+    rank: int
+
+
 class KeywordTrackingResponse(BaseModel):
+    """Rank, change, popularity and rival are all those of ``territory_code``. ``latest_rank`` is
+    empty both before the first check and outside the top 200; ``checked_at`` tells them apart.
+    ``rank_change`` is positive for places won; ``movement`` says that the app entered or left the
+    top 200 since the check before."""
+
     id: int
     keyword: KeywordResponse
     app_id: int
+    territory_code: str
     latest_rank: int | None = None
     rank_change: int | None = None
+    movement: RankMovement | None = None
+    checked_at: datetime | None = None
+    best_rival: BestRival | None = None
     added_at: datetime
     paid_metrics_30d: KeywordPaidMetrics30d | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class CountryVisibility(BaseModel):
+    """``score``: 0-100, the ranks weighted by popularity; empty until ranks and popularity are known.
+    ``checked`` and ``ranked`` count the keywords with a rank check and those in the top 200."""
+
+    territory_code: str
+    score: int | None = None
+    keywords: int
+    checked: int
+    ranked: int
+    checked_at: datetime | None = None
 
 
 # ---- Ranking History ----
@@ -156,8 +186,10 @@ class CompetitorResponse(BaseModel):
 
 
 class CompetitorKeywordResult(BaseModel):
+    """``checked_at`` is empty until the first rank refresh after the competitor was added."""
+
     keyword_text: str
     competitor_rank: int | None = None
     our_rank: int | None = None
     territory_code: str
-    search_failed: bool = False
+    checked_at: datetime | None = None

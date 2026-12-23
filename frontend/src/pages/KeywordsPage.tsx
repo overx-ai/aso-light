@@ -15,8 +15,13 @@ import {
   Modal,
   Badge,
   ActionIcon,
+  Alert,
   Image,
+  SegmentedControl,
+  SimpleGrid,
   Switch,
+  Tooltip,
+  UnstyledButton,
 } from "@mantine/core";
 import { useDisclosure, useDebouncedValue } from "@mantine/hooks";
 import {
@@ -35,6 +40,7 @@ import { DataTable } from "mantine-datatable";
 import {
   useApp,
   useTrackedKeywords,
+  useKeywordVisibility,
   useAddKeyword,
   useRemoveKeyword,
   useKeywordRankings,
@@ -50,6 +56,7 @@ import {
   usePaidOrganicJoin,
 } from "@/lib/hooks";
 import { confirmAction } from "@/lib/confirm";
+import { movers, SEARCH_DEPTH, type MoverFilter } from "@/lib/rankMovement";
 import KeywordImportModal from "@/components/keywords/KeywordImportModal";
 import RankHistoryChart from "@/components/keywords/RankHistoryChart";
 import CrossLocalizationMatrix from "@/components/keywords/CrossLocalizationMatrix";
@@ -62,22 +69,129 @@ import type {
   KeywordSearchResult,
   CompetitorApp,
   CompetitorKeywordResult,
+  CountryVisibility,
   KeywordPlacement,
 } from "@/types";
 
 // ---- Tracked Keywords Tab ----
 
 const KEYWORDS_PER_PAGE = 100;
+const MAX_SCORE_CARDS = 6;
+
+const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
+
+function RankText({
+  rank,
+  checkedAt,
+}: {
+  rank: number | null;
+  checkedAt: string | null;
+}) {
+  const checked =
+    checkedAt && `Checked ${new Date(checkedAt).toLocaleString()}`;
+  return (
+    <Tooltip
+      label={
+        rank === null && checked
+          ? `Not in the top ${SEARCH_DEPTH}. ${checked}`
+          : (checked ?? "Not checked yet. Refresh the rankings.")
+      }
+    >
+      <Text
+        size="sm"
+        fw={rank === null ? undefined : 600}
+        c={rank === null ? "dimmed" : undefined}
+      >
+        {rank !== null ? `#${rank}` : checked ? `>${SEARCH_DEPTH}` : "--"}
+      </Text>
+    </Tooltip>
+  );
+}
+
+function RankMovementBadge({ row }: { row: KeywordTrackingResponse }) {
+  if (row.movement) {
+    const entered = row.movement === "entered";
+    return (
+      <Badge color={entered ? "green" : "red"} variant="light" size="sm">
+        {entered ? "Entered" : "Left"}
+      </Badge>
+    );
+  }
+  if (!row.rank_change) {
+    return (
+      <Text size="sm" c="dimmed">
+        --
+      </Text>
+    );
+  }
+  return (
+    <Badge
+      color={row.rank_change > 0 ? "green" : "red"}
+      variant="light"
+      size="sm"
+    >
+      {row.rank_change > 0 ? "+" : ""}
+      {row.rank_change}
+    </Badge>
+  );
+}
+
+function VisibilityCards({
+  countries,
+  onChoose,
+}: {
+  countries: CountryVisibility[];
+  onChoose: (country: string) => void;
+}) {
+  return (
+    <SimpleGrid cols={{ base: 2, sm: 3, lg: MAX_SCORE_CARDS }} spacing="xs">
+      {countries.map((c) => (
+        <UnstyledButton
+          key={c.territory_code}
+          onClick={() => onChoose(c.territory_code)}
+        >
+          <Paper withBorder radius="md" p="xs">
+            <Text size="xs" c="dimmed" truncate>
+              {countryNames.of(c.territory_code)}
+            </Text>
+            <Text fw={700} size="lg">
+              {c.score ?? "--"}
+              <Text span size="xs" c="dimmed" fw={400}>
+                {" "}
+                / 100
+              </Text>
+            </Text>
+            <Text size="xs" c="dimmed">
+              {c.checked === 0
+                ? "Not checked yet"
+                : `${c.ranked} of ${c.checked} in the top ${SEARCH_DEPTH}`}
+            </Text>
+          </Paper>
+        </UnstyledButton>
+      ))}
+    </SimpleGrid>
+  );
+}
 
 function TrackedKeywordsTab({ appId }: { appId: string }) {
-  const { data: trackings, isLoading } = useTrackedKeywords(appId);
+  const [country, setCountry] = useState<string | null>(null);
+  const [moverFilter, setMoverFilter] = useState<MoverFilter>("all");
+  const { data: allTrackings, isLoading } = useTrackedKeywords(appId, country);
+  const { data: visibility = [] } = useKeywordVisibility(appId);
+  const trackings = useMemo(
+    () => movers(allTrackings ?? [], moverFilter),
+    [allTrackings, moverFilter],
+  );
+  const neverRanked =
+    visibility.some((c) => c.checked > 0) &&
+    visibility.every((c) => c.ranked === 0);
   const coverage = useKeywordCoverage(Number(appId));
   const addKeywordMutation = useAddKeyword();
   const removeKeywordMutation = useRemoveKeyword();
   const refreshMutation = useRefreshKeywordRankings();
   const [importOpened, importHandlers] = useDisclosure(false);
   const [chosenPage, setChosenPage] = useState(1);
-  const total = trackings?.length ?? 0;
+  const total = trackings.length;
   const page = Math.min(
     chosenPage,
     Math.max(1, Math.ceil(total / KEYWORDS_PER_PAGE)),
@@ -222,16 +336,72 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
           </Group>
         </Group>
 
+        <VisibilityCards
+          countries={
+            country
+              ? visibility.filter((c) => c.territory_code === country)
+              : visibility.slice(0, MAX_SCORE_CARDS)
+          }
+          onChoose={setCountry}
+        />
+
+        {neverRanked && (
+          <Alert color="blue">
+            The app is not in the top {SEARCH_DEPTH} for any keyword. That is
+            normal while it is not on the App Store yet.
+          </Alert>
+        )}
+
+        <Group justify="space-between" align="flex-end">
+          <Group gap="xs" align="flex-end">
+            <Select
+              size="xs"
+              label="Country"
+              placeholder="Every keyword's own country"
+              w={260}
+              searchable
+              clearable
+              data={visibility.map((c) => ({
+                value: c.territory_code,
+                label: `${countryNames.of(c.territory_code)} (${c.keywords})`,
+              }))}
+              value={country}
+              onChange={setCountry}
+            />
+            <SegmentedControl
+              size="xs"
+              aria-label="Rank change"
+              value={moverFilter}
+              onChange={(value) => setMoverFilter(value as MoverFilter)}
+              data={[
+                { value: "all", label: "All" },
+                { value: "up", label: "Moved up" },
+                { value: "down", label: "Moved down" },
+              ]}
+            />
+          </Group>
+          <Text size="xs" c="dimmed">
+            Places can differ a little from the App Store on a device: compare
+            trends. The score is our estimate.
+          </Text>
+        </Group>
+
         <Paper withBorder radius="md">
           <DataTable
             minHeight={150}
             fetching={isLoading}
-            records={(trackings ?? []).slice(
+            records={trackings.slice(
               (page - 1) * KEYWORDS_PER_PAGE,
               page * KEYWORDS_PER_PAGE,
             )}
             idAccessor="id"
-            noRecordsText="No keywords tracked yet"
+            noRecordsText={
+              moverFilter !== "all"
+                ? "No keyword moved this way since the check before"
+                : country
+                  ? "No keywords in this country"
+                  : "No keywords tracked yet"
+            }
             totalRecords={total}
             recordsPerPage={KEYWORDS_PER_PAGE}
             page={page}
@@ -287,46 +457,52 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
                 ),
               },
               {
+                accessor: "territory_code",
+                title: "Country",
+                width: 90,
+                render: (row: KeywordTrackingResponse) => (
+                  <Tooltip label={countryNames.of(row.territory_code)}>
+                    <Badge variant="outline" size="sm" color="gray">
+                      {row.territory_code}
+                    </Badge>
+                  </Tooltip>
+                ),
+              },
+              {
                 accessor: "latest_rank",
                 title: "Rank",
                 width: 80,
                 textAlign: "center" as const,
+                render: (row: KeywordTrackingResponse) => (
+                  <RankText rank={row.latest_rank} checkedAt={row.checked_at} />
+                ),
+              },
+              {
+                accessor: "rank_change",
+                title: "Change",
+                width: 100,
+                textAlign: "center" as const,
+                render: (row: KeywordTrackingResponse) => (
+                  <RankMovementBadge row={row} />
+                ),
+              },
+              {
+                accessor: "best_rival",
+                title: "Best rival",
+                width: 170,
                 render: (row: KeywordTrackingResponse) =>
-                  row.latest_rank !== null ? (
-                    <Text size="sm" fw={600}>
-                      #{row.latest_rank}
+                  row.best_rival ? (
+                    <Text size="sm" truncate title={row.best_rival.name}>
+                      <Text span fw={600}>
+                        #{row.best_rival.rank}
+                      </Text>{" "}
+                      {row.best_rival.name}
                     </Text>
                   ) : (
                     <Text size="sm" c="dimmed">
                       --
                     </Text>
                   ),
-              },
-              {
-                accessor: "rank_change",
-                title: "Change",
-                width: 90,
-                textAlign: "center" as const,
-                render: (row: KeywordTrackingResponse) => {
-                  if (row.rank_change === null || row.rank_change === 0) {
-                    return (
-                      <Text size="sm" c="dimmed">
-                        --
-                      </Text>
-                    );
-                  }
-                  const isPositive = row.rank_change > 0;
-                  return (
-                    <Badge
-                      color={isPositive ? "green" : "red"}
-                      variant="light"
-                      size="sm"
-                    >
-                      {isPositive ? "+" : ""}
-                      {row.rank_change}
-                    </Badge>
-                  );
-                },
               },
               {
                 accessor: "added_at",
@@ -758,35 +934,11 @@ function CrossLocalizationTab() {
 
 // ---- Competitors Tab ----
 
-function ComparisonRank({
-  rank,
-  failed,
-}: {
-  rank: number | null;
-  failed: boolean;
-}) {
-  if (rank !== null) {
-    return (
-      <Text size="sm" fw={600}>
-        #{rank}
-      </Text>
-    );
-  }
-  return (
-    <Text
-      size="sm"
-      c="dimmed"
-      title={failed ? "The App Store search failed" : undefined}
-    >
-      {failed ? "Unknown" : "--"}
-    </Text>
-  );
-}
-
 function CompetitorsTab({ appId }: { appId: string }) {
   const { data: competitors, isLoading } = useCompetitors(appId);
   const removeMutation = useRemoveCompetitor();
   const checkKeywordsMutation = useCompetitorKeywords();
+  const [resultsPage, setResultsPage] = useState(1);
   const [addModalOpened, addModalHandlers] = useDisclosure(false);
   const [keywordsResults, setKeywordsResults] = useState<{
     competitorId: number;
@@ -798,8 +950,10 @@ function CompetitorsTab({ appId }: { appId: string }) {
       checkKeywordsMutation.mutate(
         { appId, competitorId },
         {
-          onSuccess: (results) =>
-            setKeywordsResults({ competitorId, results }),
+          onSuccess: (results) => {
+            setResultsPage(1);
+            setKeywordsResults({ competitorId, results });
+          },
         },
       );
     },
@@ -923,8 +1077,15 @@ function CompetitorsTab({ appId }: { appId: string }) {
               </Group>
               <DataTable
                 minHeight={100}
-                records={keywordsResults.results}
-                idAccessor="keyword_text"
+                records={keywordsResults.results.slice(
+                  (resultsPage - 1) * KEYWORDS_PER_PAGE,
+                  resultsPage * KEYWORDS_PER_PAGE,
+                )}
+                idAccessor={(row) => `${row.territory_code} ${row.keyword_text}`}
+                totalRecords={keywordsResults.results.length}
+                recordsPerPage={KEYWORDS_PER_PAGE}
+                page={resultsPage}
+                onPageChange={setResultsPage}
                 noRecordsText="No tracked keywords to compare"
                 columns={[
                   {
@@ -942,7 +1103,7 @@ function CompetitorsTab({ appId }: { appId: string }) {
                     width: 100,
                     textAlign: "center" as const,
                     render: (row: CompetitorKeywordResult) => (
-                      <ComparisonRank rank={row.our_rank} failed={row.search_failed} />
+                      <RankText rank={row.our_rank} checkedAt={row.checked_at} />
                     ),
                   },
                   {
@@ -951,7 +1112,10 @@ function CompetitorsTab({ appId }: { appId: string }) {
                     width: 130,
                     textAlign: "center" as const,
                     render: (row: CompetitorKeywordResult) => (
-                      <ComparisonRank rank={row.competitor_rank} failed={row.search_failed} />
+                      <RankText
+                        rank={row.competitor_rank}
+                        checkedAt={row.checked_at}
+                      />
                     ),
                   },
                   {

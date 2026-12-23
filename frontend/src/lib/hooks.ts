@@ -59,6 +59,7 @@ import type {
   KeywordImportOut,
   KeywordImportRow,
   KeywordTrackingResponse,
+  CountryVisibility,
   KeywordSuggestion,
   KeywordSearchResult,
   KeywordRankingHistory,
@@ -164,6 +165,10 @@ export const queryKeys = {
   appAvailability: (appId: string) => ["appAvailability", appId] as const,
   presets: ["presets"] as const,
   keywords: (appId: string) => ["keywords", appId] as const,
+  keywordsIn: (appId: string, country: string | null) =>
+    ["keywords", appId, "list", country] as const,
+  keywordVisibility: (appId: string) =>
+    ["keywords", appId, "visibility"] as const,
   keywordRankings: (appId: string, trackingId: string) =>
     ["keywordRankings", appId, trackingId] as const,
   keywordSuggestions: (term: string, locale: string) =>
@@ -1230,12 +1235,29 @@ export function useDeletePreset() {
 
 // ---- Keyword Hooks ----
 
-export function useTrackedKeywords(appId: string) {
+export function useTrackedKeywords(
+  appId: string,
+  country: string | null = null,
+) {
   return useQuery({
-    queryKey: queryKeys.keywords(appId),
+    queryKey: queryKeys.keywordsIn(appId, country),
     queryFn: async () => {
       const response = await api.get<KeywordTrackingResponse[]>(
         `/apps/${appId}/keywords`,
+        { params: country ? { country } : {} },
+      );
+      return response.data;
+    },
+    enabled: !!appId,
+  });
+}
+
+export function useKeywordVisibility(appId: string) {
+  return useQuery({
+    queryKey: queryKeys.keywordVisibility(appId),
+    queryFn: async () => {
+      const response = await api.get<CountryVisibility[]>(
+        `/apps/${appId}/keywords/visibility`,
       );
       return response.data;
     },

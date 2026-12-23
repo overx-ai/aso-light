@@ -35,6 +35,7 @@ from app.services.keyword_intel.base import (
     ASA_RECOMMENDATIONS_SOURCE,
     AUDIENCE_SOURCE,
     IMPORT_SOURCE,
+    SERP_SOURCE,
     KeywordIntel,
     KeywordIntelProvider,
     PopularityRow,
@@ -47,7 +48,7 @@ from app.services.keyword_intel.packer import (
     pack_storefront,
 )
 from app.services.keyword_intel.tokenize import core_words, covers_core, mentions_core, ngrams, words
-from app.services.keywords.concurrency import gather_bounded
+from app.services.keywords.concurrency import REFRESH_CONCURRENCY, gather_bounded
 from app.services.keywords.cross_localization import (
     get_indexed_locales_for_territory,
     same_language,
@@ -55,7 +56,6 @@ from app.services.keywords.cross_localization import (
 )
 from app.services.keywords.itunes_search import ITunesSearchError, ITunesSearchService
 from app.services.keywords.suggestions import ITunesSuggestionsService
-from app.services.keywords.tracker import REFRESH_CONCURRENCY
 
 logger = logging.getLogger(__name__)
 
@@ -528,14 +528,14 @@ async def cached_popularity(session: AsyncSession, app_id: int, storefront: str)
     return by_term
 
 
-async def tracked_popularity(
-    session: AsyncSession, app_id: int, trackings: Iterable[KeywordTracking],
-) -> dict[int, PopularityRow]:
-    """The cached row to believe for each tracking of the app, by tracking id."""
+async def stored_popularity(
+    session: AsyncSession, app_id: int,
+) -> dict[tuple[str, str], PopularityRow]:
+    """The cached row to believe for each folded term and storefront of the app."""
     by_term: dict[tuple[str, str], list[PopularityRow]] = {}
     for row in (await session.execute(select(KeywordIntelCache).where(
         KeywordIntelCache.app_id == app_id,
-        KeywordIntelCache.source.in_((*STORED_POPULARITY_SOURCES, SOURCE_NAME)),
+        KeywordIntelCache.source.in_((*STORED_POPULARITY_SOURCES, SERP_SOURCE, SOURCE_NAME)),
     ).order_by(KeywordIntelCache.fetched_at))).scalars():
         rows = by_term.setdefault((row.keyword.casefold(), row.locale), [])
         if row.source == SOURCE_NAME:
@@ -547,13 +547,10 @@ async def tracked_popularity(
         else:
             rows.append(row)
     now = datetime.now(timezone.utc)
-    picked: dict[int, PopularityRow] = {}
-    for tracking in trackings:
-        key = (tracking.keyword.text.casefold(), storefront_for_locale(tracking.keyword.locale))
-        row = pick_popularity_row(by_term.get(key, ()), now)
-        if row is not None:
-            picked[tracking.id] = row
-    return picked
+    return {
+        key: row for key, rows in by_term.items()
+        if (row := pick_popularity_row(rows, now)) is not None
+    }
 
 
 async def listing_terms_from_lookup(

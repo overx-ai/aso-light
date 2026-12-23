@@ -9,6 +9,7 @@ from typing import TypeVar
 from fastmcp.exceptions import ToolError
 
 from app.mcp.context import resolve_app, session_scope
+from app.mcp.paging import require_page
 from app.mcp.server import mcp
 from app.schemas.listing import (
     DEFAULT_LISTING_STOREFRONT,
@@ -24,6 +25,9 @@ from app.services.listing.errors import ListingError
 from app.services.listing.service import ListingOptimizerService
 
 T = TypeVar("T")
+
+# Keywords per answer; each one has a cell for every live locale.
+GAPS_PAGE = 20
 
 
 async def _with_service(app_id: int, call: Callable[[ListingOptimizerService], Awaitable[T]]) -> T:
@@ -66,12 +70,15 @@ async def listing_brainstorm(
 
 
 @mcp.tool(name="listing_gaps")
-async def listing_gaps(app_id: int) -> GapsOut:
+async def listing_gaps(app_id: int, limit: int = GAPS_PAGE, offset: int = 0) -> GapsOut:
     """Tracked keyword x live locale grid: latest rank in the locale's storefront,
     the brainstormed native variant, and placement. ``missing_localized`` = neither
     the term nor its variant is in that locale's listing and the term ranks poorly
-    (or is unranked) there. Read-only; ranks come from the stored rankings."""
-    return await _with_service(app_id, lambda s: s.gaps())
+    (or is unranked) there. Read-only; ranks come from the stored rankings.
+    ``limit`` and ``offset`` count keywords, each with one cell per locale; ``total_keywords``
+    is the number of all."""
+    require_page(limit, offset)
+    return await _with_service(app_id, lambda s: s.gaps(limit=limit, offset=offset))
 
 
 @mcp.tool(name="listing_propose")
