@@ -129,6 +129,20 @@ backend/app/
     └── seed.py         # Idempotent seeding
 ```
 
+### Daily sync job
+
+`python -m app.jobs.daily_sync` (`backend/app/jobs/daily_sync.py`) calls the same services as the Sync buttons, app by
+app and one domain at a time: prices, analytics, keyword ranks, visibility watches. It only reads from Apple.
+
+- A failure in one product, domain or app is logged and the rest goes on; the exit code is 1 if anything failed.
+- A key that Apple rejects (401) or that cannot be decrypted is not tried again in the run. Ranks need no key and go on.
+- iTunes searches are 3.5 s apart instead of 80 ms, one app after the other, until no keyword is due. After three
+  refusals in a row, or five inside one refresh, the run makes no more searches: asking on prolongs Apple's block.
+- Apps without analytics enrollment are left out of that part. Google Play apps, app lists, store texts and reviews are not
+  synced. The job applies no migrations; the server does that when it starts.
+- `ops/ai.overx.aso-sync.plist` is a template that `make install-sync` fills in and loads into launchd. That run uses
+  the installed Python packages as they are (`--no-sync`), so run `make install` after an update that changes them.
+
 ## Key Design Decisions
 
 | Decision | Choice | Rationale |

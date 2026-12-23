@@ -19,24 +19,32 @@ import time
 # ~50-100ms between outbound iTunes requests (mirrors ASCClient's 150ms idea,
 # slightly looser since iTunes is more forgiving than ASC's authenticated API).
 _MIN_ITUNES_INTERVAL = 0.08  # 80ms (~12 req/s ceiling)
+_interval = _MIN_ITUNES_INTERVAL
 
 _itunes_lock = asyncio.Lock()
 _last_itunes_request_at = 0.0
 
 
 async def itunes_throttle() -> None:
-    """Block until at least ``_MIN_ITUNES_INTERVAL`` has elapsed since the last
+    """Block until at least the minimum interval has elapsed since the last
     outbound iTunes request (process-global, async-safe).
     """
     global _last_itunes_request_at
     async with _itunes_lock:
         elapsed = time.monotonic() - _last_itunes_request_at
-        if elapsed < _MIN_ITUNES_INTERVAL:
-            await asyncio.sleep(_MIN_ITUNES_INTERVAL - elapsed)
+        if elapsed < _interval:
+            await asyncio.sleep(_interval - elapsed)
         _last_itunes_request_at = time.monotonic()
 
 
+def set_itunes_interval(seconds: float) -> None:
+    """Slow this process down, for unattended work that nobody waits for."""
+    global _interval
+    _interval = max(seconds, _MIN_ITUNES_INTERVAL)
+
+
 def reset_itunes_throttle() -> None:
-    """Reset the throttle clock. Test-only hook."""
-    global _last_itunes_request_at
+    """Reset the throttle clock and pace. Test-only hook."""
+    global _last_itunes_request_at, _interval
     _last_itunes_request_at = 0.0
+    _interval = _MIN_ITUNES_INTERVAL

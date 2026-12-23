@@ -72,6 +72,12 @@ Open <http://localhost:5173>. SQLite auto-creates on first run — no database s
 - **AI translation / review themes** — set `ANTHROPIC_API_KEY` in `backend/.env` (get one from [console.anthropic.com](https://console.anthropic.com)).
 - **Apple Search Ads** — add ASA credentials (clientId, teamId, `.p8` key) in **Settings**; Paid Search features unlock once a credential is saved.
 
+### Daily sync
+
+`make sync-daily` refreshes prices, analytics, keyword ranks and visibility watches of every App Store app once. On a
+Mac, `make install-sync` runs it every day at 4:30 (log: `~/Library/Logs/aso-sync.log`); `make uninstall-sync` stops
+that. Searches are 3.5 seconds apart, so 1,000 keywords take about an hour.
+
 ## Self-Hosting
 
 ASO-Light is a standard FastAPI + React + PostgreSQL app and runs anywhere you can run those.
