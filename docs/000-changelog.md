@@ -12,6 +12,10 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a copy before every migration (2026-12-23)
+- The local SQLite database is copied to `aso_light.db.before-migration-…` before its version changes; the first copy of each of the last three versions and the newest one stay. `alembic downgrade base` is refused while the database holds an account ([bug 118](bugs/118-a-migration-can-empty-the-database-without-a-backup.md)).
+- Copies of a database are ignored by git.
+
 ### Fixed — "Block" works where the money was spent (2026-12-23)
 - "Block" on the Paid Search overview adds the search term to the ad group that paid for it, no longer to the first enabled campaign ([bug 111](bugs/111-block-can-hit-the-wrong-campaign.md)).
 

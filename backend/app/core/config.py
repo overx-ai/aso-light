@@ -17,7 +17,7 @@ _MIN_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
-    DATABASE_URL: str = "sqlite+aiosqlite:///./aso_light.db"
+    DATABASE_URL: str = f"sqlite+aiosqlite:///{Path(__file__).resolve().parents[2] / 'aso_light.db'}"
     SECRET_KEY: str = "change-me-in-production"
     JWT_SECRET_KEY: str = "change-me-jwt-secret"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30

@@ -1,23 +1,32 @@
 from __future__ import annotations
 
 import asyncio
-import tempfile
+import sqlite3
 import uuid
+from argparse import Namespace
+from contextlib import closing
 from pathlib import Path
 
 from alembic import command
+from alembic.config import Config
+from alembic.util.exc import CommandError
 import pytest
-from sqlalchemy import func, inspect, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, inspect, make_url, select, text
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app.core.config import Settings
 from app.data.territories import TERRITORIES
+from app.db.bootstrap import _alembic_config
+from app.db.migration_guard import KEPT_VERSIONS
 from app.models.metadata import AppMetadataLocalization, AppMetadataState
 from app.models.territory import Territory
+from tests import _TEST_DB_DIR
 
 
 def _temp_database_url(prefix: str) -> tuple[Path, str]:
-    db_path = Path(tempfile.gettempdir()) / f"{prefix}-{uuid.uuid4().hex}.db"
+    # A folder that is deleted with the process: a migration leaves copies beside its database.
+    db_path = _TEST_DB_DIR / f"{prefix}-{uuid.uuid4().hex}.db"
     return db_path, f"sqlite+aiosqlite:///{db_path}"
 
 
@@ -274,3 +283,102 @@ def test_bootstrap_database_rejects_session_factory_override_without_database_ur
                 db_path.unlink()
 
     asyncio.run(go())
+
+
+OLD_VERSION = "d8a1f3c5b7e9"
+
+
+def _database_with_a_user(version: str) -> tuple[Path, Config]:
+    db_path, database_url = _temp_database_url("aso-light-backup")
+    config = _alembic_config(database_url)
+    command.upgrade(config, version)
+    with sqlite3.connect(db_path) as db:
+        db.execute("INSERT INTO users (email, password_hash, name) VALUES ('a@b.c', 'x', 'A')")
+    db.close()
+    return db_path, config
+
+
+def _copies(db_path: Path) -> list[Path]:
+    return sorted(db_path.parent.glob(f"{db_path.name}.before-migration-*"))
+
+
+def _users(db_path: Path) -> int:
+    db = sqlite3.connect(db_path)
+    try:
+        return db.execute("SELECT count(*) FROM users").fetchone()[0]
+    finally:
+        db.close()
+
+
+def test_an_older_database_is_copied_before_the_upgrade_and_a_current_one_is_not():
+    db_path, config = _database_with_a_user(OLD_VERSION)
+    assert _copies(db_path) == []
+
+    command.upgrade(config, "head")
+    command.upgrade(config, "head")
+    command.current(config)
+
+    [copy] = _copies(db_path)
+    assert OLD_VERSION in copy.name
+    assert copy.stat().st_mode & 0o077 == 0
+    db = sqlite3.connect(copy)
+    assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (OLD_VERSION,)
+    db.close()
+    assert _users(copy) == 1
+
+
+def test_only_its_own_oldest_copies_are_removed():
+    db_path, config = _database_with_a_user("head")
+    mine = db_path.with_name(f"{db_path.name}.bak-20200101")
+    also_mine = db_path.with_name(f"{db_path.name}.before-migration-my-own-copy")
+    for path in (mine, also_mine):
+        path.write_text("kept")
+
+    for version in (OLD_VERSION, "head", OLD_VERSION, "head"):
+        command.downgrade(config, version) if version == OLD_VERSION else command.upgrade(config, version)
+
+    assert mine.exists() and also_mine.exists()
+    assert len(_copies(db_path)) == KEPT_VERSIONS + 1
+
+
+def test_a_migration_that_keeps_failing_does_not_push_out_the_first_copy():
+    db_path, config = _database_with_a_user(OLD_VERSION)
+    with closing(sqlite3.connect(db_path)) as db:
+        db.execute("CREATE INDEX uq_asa_negative_campaign ON users (name)")
+
+    copies = []
+    for _ in range(KEPT_VERSIONS + 2):
+        with pytest.raises(OperationalError, match="already exists"):
+            command.upgrade(config, "head")
+        copies.append(_copies(db_path)[-1])
+
+    assert _copies(db_path) == [copies[0], copies[-1]]
+
+
+def test_a_database_given_as_a_uri_is_copied():
+    db_path, _ = _database_with_a_user(OLD_VERSION)
+
+    command.upgrade(_alembic_config(f"sqlite+aiosqlite:///file:{db_path}?uri=true"), "head")
+
+    assert len(_copies(db_path)) == 1
+
+
+def test_going_back_to_an_empty_database_is_refused_while_it_holds_an_account():
+    db_path, config = _database_with_a_user("head")
+
+    with pytest.raises(CommandError, match="drop-everything"):
+        command.downgrade(config, "base")
+    assert _users(db_path) == 1
+
+    config.cmd_opts = Namespace(x=["drop-everything=yes"])
+    command.downgrade(config, "base")
+    db = sqlite3.connect(db_path)
+    assert db.execute("SELECT name FROM sqlite_master WHERE name = 'users'").fetchone() is None
+    db.close()
+    [copy] = _copies(db_path)
+    assert _users(copy) == 1
+
+
+def test_the_default_database_does_not_depend_on_the_start_folder():
+    path = make_url(Settings.model_fields["DATABASE_URL"].default).database
+    assert Path(path) == Path(__file__).resolve().parents[1] / "aso_light.db"

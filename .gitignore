@@ -26,6 +26,8 @@ backend/.cache/
 
 # Local dev databases
 *.db
+*.db.*
+*.db-*
 
 # Tooling scratch / cache dirs
 .hero/

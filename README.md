@@ -65,7 +65,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 make dev
 ```
 
-Open <http://localhost:5173>. SQLite auto-creates on first run — no database setup needed for development.
+Open <http://localhost:5173>. SQLite auto-creates on first run — no database setup needed for development. Before a migration it is copied to `backend/aso_light.db.before-migration-…`.
 
 ### Optional features
 

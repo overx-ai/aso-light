@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import settings
 from app.db.base import Base
+from app.db.migration_guard import guard_migration
 
 # Import all models here so Alembic can detect them for autogenerate.
 # As models are added, import them below:
@@ -39,6 +40,12 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection) -> None:
+    try:
+        target = context.get_revision_argument()
+    except KeyError:
+        pass  # "current", "check" and "revision" have no target and change no table.
+    else:
+        guard_migration(connection, target, context.get_x_argument(as_dictionary=True))
     context.configure(connection=connection, target_metadata=target_metadata)
 
     with context.begin_transaction():
