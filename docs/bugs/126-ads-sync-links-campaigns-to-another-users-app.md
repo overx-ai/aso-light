@@ -1,7 +1,7 @@
 ---
 id: 126
 title: "An Apple Ads sync can link campaigns to another user's app"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
@@ -13,11 +13,11 @@ release:
 
 # BUG 126 - An Apple Ads sync can link campaigns to another user's app
 
-> **TL;DR** — If two users have the same app here, an Apple Ads sync fails for its campaigns. If only another user has it, the campaign is linked to their app.
+> **TL;DR** — If two users had the same app here, an Apple Ads sync failed for its campaigns. If only another user had it, the campaign was linked to their app. A campaign is now linked only to an app of the user who owns the Apple Ads key. Old links are corrected the next time you sync.
 
 ## Symptom
 
-The failure is reproduced, the wrong link is from reading the code. Two users have the app; one syncs an Apple Ads key. Expected: the campaign is linked to the syncing user's app. Actual: `MultipleResultsFound`, and the entity step of the organization is marked failed.
+Both are reproduced in the test. Two users have the app; one syncs an Apple Ads key. Expected: the campaign is linked to the syncing user's app. Actual: `MultipleResultsFound`, and the entity step of the organization is marked failed.
 
 ## Root cause
 
@@ -25,8 +25,10 @@ The failure is reproduced, the wrong link is from reading the code. Two users ha
 
 ## Fix
 
-Look only at apps whose App Store key belongs to the owner of the Apple Ads key, and take the first match, because one user can have the app under two keys.
+`run_sync` looks only at apps whose App Store key belongs to the owner of the Apple Ads key. If that user has the app under two keys, the campaign is linked to the one added first. The search-term report and Apple's keyword suggestions go by this link, so they show nothing for the second copy.
+
+A sync corrects the link of every campaign Apple still returns. A campaign that is already archived here keeps its old link; that shows its data to nobody else, but the search-term report of its owner leaves it out.
 
 ## Regression test
 
-Two users with the app: the campaign gets the id of the syncing user's app. Only another user has it: `app_id` stays empty.
+`backend/tests/test_asa_sync_app_link.py`: with two users the campaign gets the syncing user's app, also when that user has it under two keys; if only another user has it, `app_id` stays empty and the sync still finishes. A link to the other user's app from before the fix is corrected by the next sync.

@@ -9,7 +9,7 @@ and resumable.
 
 The local-app ↔ ASA link is by `App.asc_app_id` == Apple's adam_id, which
 is also the value denormalized into `ASAMetricDaily.app_adam_id`. When a
-campaign references an adam_id we do not yet have a local App for, we
+campaign references an adam_id the key's owner has no local App for, we
 ingest with `app_id=NULL` (lazy-bind happens later when the user adds
 that app via the ASC vertical).
 """
@@ -38,6 +38,7 @@ from app.models.asa import (
     ASASearchTerm,
     ASASyncOperation,
 )
+from app.models.credential import ASCCredential
 from app.services.asa import campaigns as asa_campaigns
 from app.services.asa import reports as asa_reports
 from app.services.asa.client import ASAClient
@@ -325,17 +326,19 @@ async def run_sync(
                         or (c.get("app") or {}).get("adamId")
                         or ""
                     )
-                    local_app = (
-                        await session.execute(
-                            select(App).where(App.asc_app_id == adam_id)
-                        )
-                    ).scalar_one_or_none()
+                    local_app_id = await session.scalar(
+                        select(App.id)
+                        .join(ASCCredential, App.credential_id == ASCCredential.id)
+                        .where(App.asc_app_id == adam_id, ASCCredential.user_id == user_id)
+                        .order_by(App.id)
+                        .limit(1)
+                    )
                     await _upsert_one(
                         session, ASACampaign.__table__,
                         {
                             "org_id": org.id,
                             "asa_campaign_id": c["id"],
-                            "app_id": local_app.id if local_app else None,
+                            "app_id": local_app_id,
                             "app_adam_id": adam_id,
                             "name": c.get("name") or "",
                             "status": c.get("status") or "ENABLED",

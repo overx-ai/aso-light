@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — Apple Ads campaigns stay with their owner's app (2026-12-23)
+- A sync no longer links a campaign to another user's copy of the app, and no longer fails when two users have it ([bug 126](bugs/126-ads-sync-links-campaigns-to-another-users-app.md)).
+
 ### Fixed — an opened clone shows your choices (2026-12-23)
 - The clone dialog shows the reference name and the RevenueCat choice of an unfinished clone, not its defaults ([bug 124](bugs/124-an-opened-clone-shows-the-wrong-name-and-revenuecat-choice.md)).
 

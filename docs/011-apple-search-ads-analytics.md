@@ -174,7 +174,7 @@ ASA credential management lives in the Settings page (under the existing credent
 - **X-AP-Context header**: must match the orgId of the campaign being queried; `ASAClient` sets it per-call.
 - **Apple rate limits**: 429 → backoff up to 5 retries (separate from the ASC 150ms throttle); a `Retry-After` above 60 s ends the request at once.
 - **Date range**: search-term granularity data older than 90 days is not available from the ASA API.
-- **adam_id linkage**: `ASACampaign.app_adam_id` (Apple's numeric app ID) is matched against `App.asc_app_id` to scope per-app queries; unlinked campaigns show in credential-level views only.
+- **adam_id linkage**: `ASACampaign.app_adam_id` (Apple's numeric app ID) is matched against `App.asc_app_id` to scope per-app queries; a sync sets `app_id` only to an app of the user who owns the Apple Ads key; unlinked campaigns show in credential-level views only.
 
 ## Follow-ups
 
