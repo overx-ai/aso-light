@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.security import encrypt_value, get_current_user
+from app.db.delete import delete_with_dependents
 from app.db.session import get_session
 from app.models.app import App
 from app.models.credential import ASCCredential
@@ -105,13 +106,11 @@ async def delete_credential(
     current_user: dict[str, Any] = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, str]:
-    """Delete a credential — and, by cascade, every app bound to it.
+    """Delete a credential, every app bound to it, and everything hanging off those apps.
 
-    ``ASCCredential.apps`` is ``cascade="all, delete-orphan"``, so this does not
-    merely unlink: it destroys each ``App`` row and everything hanging off it —
-    keyword trackings and their whole ranking history, competitors, subscription
-    groups, IAPs. Retiring a superseded key would silently take that history
-    with it.
+    That includes keyword trackings and their whole ranking history, competitors,
+    subscription groups, IAPs. Retiring a superseded key would silently take that
+    history with it.
 
     ``confirm_app_count`` must therefore match the number of bound apps. Passing
     it is how the caller demonstrates it knows what it is about to destroy; a
@@ -150,7 +149,9 @@ async def delete_credential(
             ),
         )
 
-    await session.delete(credential)
+    await delete_with_dependents(
+        session, ASCCredential.__table__, ASCCredential.id == credential_id,
+    )
     logger.info(
         "Credential deleted: id=%s user_id=%s cascaded_apps=%s",
         credential_id, user_id, app_count,

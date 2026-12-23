@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import InvalidRequestError
 
 from app.api.v1._deps import _get_verified_app
@@ -22,13 +22,17 @@ from app.db.base import Base
 from app.db.session import async_session_factory, engine
 from app.mcp.auth import PATTokenVerifier
 from app.models.app import App
+from app.models.asa import ASACampaign, ASACredential, ASAOrg
 from app.models.credential import ASCCredential
 from app.models.iap import IAPPrice, InAppPurchase
 from app.models.keyword import Keyword, KeywordRanking, KeywordTracking
+from app.models.metadata import AppMetadataLocalization
 from app.models.personal_access_token import PersonalAccessToken
+from app.models.price_version import PriceVersion
 from app.models.subscription import Subscription, SubscriptionGroup, SubscriptionPrice
 from app.models.territory import Territory
 from app.models.user import User
+from app.models.visibility import KeywordVisibilitySnapshot, KeywordVisibilityWatch
 from tests._async_harness import run_async
 from tests._query_log import capture_sql
 
@@ -252,3 +256,70 @@ def test_confirmed_credential_delete_destroys_the_app_graph(graph: SeededGraph):
             }
 
     assert set(run_async(remaining()).values()) == {0}
+
+
+async def _seed_rows_without_an_orm_cascade(g: SeededGraph) -> tuple[int, int]:
+    async with async_session_factory() as session:
+        asa = ASACredential(
+            user_id=g.user_id, name="asa", key_id="k",
+            client_id_ciphertext="c", team_id_ciphertext="t", private_key_ciphertext="x",
+        )
+        session.add(asa)
+        await session.flush()
+        org = ASAOrg(
+            credential_id=asa.id, asa_org_id=1, name="o", currency="USD", timezone="UTC",
+        )
+        watch = KeywordVisibilityWatch(app_id=g.app_id, text="kw", country="us")
+        session.add_all([org, watch])
+        await session.flush()
+        campaign = ASACampaign(
+            org_id=org.id, asa_campaign_id=1, app_id=g.app_id, app_adam_id="1", name="c",
+            status="ENABLED",
+        )
+        session.add_all([
+            campaign,
+            KeywordVisibilitySnapshot(watch_id=watch.id, polled_at=datetime.now(timezone.utc)),
+            PriceVersion(
+                user_id=g.user_id, app_id=g.app_id, product_kind="iap", product_ref_id=g.iap_id,
+                product_id="p.i", version=1, source="apply", items=[],
+            ),
+            AppMetadataLocalization(
+                app_id=g.app_id, kind="app_info", asc_localization_id="l", asc_parent_id="p",
+                locale="en-US",
+            ),
+        ])
+        await session.commit()
+        return campaign.id, watch.id
+
+
+@pytest.mark.parametrize("enforced", [False, True], ids=["sqlite", "like-postgres"])
+def test_deleting_a_credential_leaves_nothing_that_points_at_its_apps(
+    graph: SeededGraph, enforced: bool,
+):
+    campaign_id, watch_id = run_async(_seed_rows_without_an_orm_cascade(graph))
+
+    async def go() -> tuple[list[str], int | None, int]:
+        async with async_session_factory() as session:
+            await session.execute(text(f"PRAGMA foreign_keys={'ON' if enforced else 'OFF'}"))
+            try:
+                await delete_credential(graph.credential_id, 1, {"user_id": str(graph.user_id)}, session)
+                await session.commit()
+            finally:
+                await session.rollback()
+                await session.execute(text("PRAGMA foreign_keys=OFF"))
+            leftovers = [
+                str(fk.parent)
+                for table in Base.metadata.tables.values()
+                for fk in table.foreign_keys
+                if fk.column is App.__table__.c.id
+                and await session.scalar(
+                    select(func.count()).select_from(table).where(fk.parent == graph.app_id)
+                )
+            ]
+            campaign = await session.get_one(ASACampaign, campaign_id)
+            snapshots = await _count(
+                session, KeywordVisibilitySnapshot, KeywordVisibilitySnapshot.watch_id == watch_id,
+            )
+            return leftovers, campaign.app_id, snapshots
+
+    assert run_async(go()) == ([], None, 0)

@@ -10,6 +10,7 @@ export interface ASCCredential {
   issuer_id: string;
   key_id: string;
   created_at: string;
+  apps_count: number;
 }
 
 export interface App {

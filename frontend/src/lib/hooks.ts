@@ -274,27 +274,33 @@ export function useCreateCredential() {
   });
 }
 
+type CredentialToDelete = Pick<ASCCredential, "id" | "apps_count">;
+
+export const deleteCredential = ({ id, apps_count }: CredentialToDelete) =>
+  api.delete(`/credentials/${id}`, {
+    params: { confirm_app_count: apps_count },
+  });
+
 export function useDeleteCredential() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (id: number) => {
-      await api.delete(`/credentials/${id}`);
+    mutationFn: async (credential: CredentialToDelete) => {
+      await deleteCredential(credential);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.credentials });
+    onSuccess: () =>
       notifications.show({
         title: "Credential deleted",
         message: "ASC credential has been removed.",
         color: "green",
-      });
-    },
-    onError: () => {
-      notifications.show({
-        title: "Failed to delete credential",
-        message: "Could not remove the credential. Please try again.",
-        color: "red",
-      });
+      }),
+    onError: errorToast(
+      "Failed to delete credential",
+      "Could not remove the credential. Please try again.",
+    ),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.credentials });
+      queryClient.invalidateQueries({ queryKey: queryKeys.apps });
     },
   });
 }

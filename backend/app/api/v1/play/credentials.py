@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import encrypt_value, get_current_user
+from app.db.delete import delete_with_dependents
 from app.db.session import get_session
 from app.models.app import App
 from app.models.play import PlayCredential
@@ -110,7 +111,7 @@ async def delete_play_credential(
     current_user: dict[str, Any] = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, str]:
-    """Delete a key and, by cascade, its apps.
+    """Delete a key and its apps, with everything hanging off them.
 
     ``confirm_app_count`` must equal the number of bound apps. A key without apps
     needs no confirmation.
@@ -129,7 +130,9 @@ async def delete_play_credential(
                 f"change history. Re-send with ?confirm_app_count={app_count} to confirm."
             ),
         )
-    await session.delete(credential)
+    await delete_with_dependents(
+        session, PlayCredential.__table__, PlayCredential.id == credential_id,
+    )
     logger.info("Play credential deleted: id=%s cascaded_apps=%s", credential_id, app_count)
     return {"detail": f"Credential deleted, along with {app_count} app(s)"}
 

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   Container,
   Title,
@@ -24,7 +23,6 @@ import {
   IconPlugConnected,
   IconKey,
   IconUpload,
-  IconAlertCircle,
 } from "@tabler/icons-react";
 import {
   useCredentials,
@@ -32,6 +30,8 @@ import {
   useDeleteCredential,
   useTestCredential,
 } from "@/lib/hooks";
+import { confirmAction } from "@/lib/confirm";
+import type { ASCCredential } from "@/types";
 import PlayCredentialsSection from "@/components/play/PlayCredentialsSection";
 
 interface CredentialFormValues {
@@ -44,7 +44,6 @@ interface CredentialFormValues {
 export default function CredentialsPage() {
   const [modalOpened, { open: openModal, close: closeModal }] =
     useDisclosure(false);
-  const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const { data: credentials, isLoading } = useCredentials();
   const createMutation = useCreateCredential();
@@ -84,10 +83,13 @@ export default function CredentialsPage() {
     closeModal();
   };
 
-  const handleDelete = async (id: number) => {
-    await deleteMutation.mutateAsync(id);
-    setDeleteId(null);
-  };
+  const handleDelete = (credential: ASCCredential) =>
+    confirmAction({
+      title: "Delete credential",
+      message: `Delete "${credential.name}"? This also removes ${credential.apps_count} app(s) from ASO Light, with their keyword history, competitors, synced prices and saved price versions. This cannot be undone. Nothing changes in App Store Connect.`,
+      destructive: true,
+      onConfirm: () => deleteMutation.mutate(credential),
+    });
 
   const handleTest = (id: number) => {
     testMutation.mutate(id);
@@ -150,6 +152,7 @@ export default function CredentialsPage() {
                 <Table.Th>Name</Table.Th>
                 <Table.Th>Issuer ID</Table.Th>
                 <Table.Th>Key ID</Table.Th>
+                <Table.Th>Apps</Table.Th>
                 <Table.Th>Created</Table.Th>
                 <Table.Th ta="right">Actions</Table.Th>
               </Table.Tr>
@@ -170,6 +173,7 @@ export default function CredentialsPage() {
                       {cred.key_id}
                     </Badge>
                   </Table.Td>
+                  <Table.Td>{cred.apps_count}</Table.Td>
                   <Table.Td>
                     <Text size="sm" c="dimmed">
                       {formatDate(cred.created_at)}
@@ -194,7 +198,12 @@ export default function CredentialsPage() {
                         <ActionIcon
                           variant="light"
                           color="red"
-                          onClick={() => setDeleteId(cred.id)}
+                          aria-label="Delete credential"
+                          onClick={() => handleDelete(cred)}
+                          loading={
+                            deleteMutation.isPending &&
+                            deleteMutation.variables.id === cred.id
+                          }
                         >
                           <IconTrash size={16} />
                         </ActionIcon>
@@ -268,36 +277,6 @@ export default function CredentialsPage() {
             </Group>
           </Stack>
         </form>
-      </Modal>
-
-      {/* Delete Confirmation Modal */}
-      <Modal
-        opened={deleteId !== null}
-        onClose={() => setDeleteId(null)}
-        title="Delete Credential"
-        size="sm"
-      >
-        <Stack>
-          <Group gap="xs">
-            <IconAlertCircle size={20} color="var(--mantine-color-red-6)" />
-            <Text size="sm">
-              Are you sure you want to delete this credential? This action
-              cannot be undone.
-            </Text>
-          </Group>
-          <Group justify="flex-end">
-            <Button variant="subtle" onClick={() => setDeleteId(null)}>
-              Cancel
-            </Button>
-            <Button
-              color="red"
-              loading={deleteMutation.isPending}
-              onClick={() => deleteId && handleDelete(deleteId)}
-            >
-              Delete
-            </Button>
-          </Group>
-        </Stack>
       </Modal>
     </Container>
   );
