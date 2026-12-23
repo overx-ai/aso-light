@@ -10,10 +10,14 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.api.v1 import clone as clone_api
+from app.api.v1 import revenuecat as revenuecat_api
+from app.core.security import encrypt_value
 from app.mcp import context as mcp_context
 from app.mcp.tools import swap as swap_tools
+from app.models.app import App
 from app.models.clone_operation import CloneOperation
 from app.models.iap import InAppPurchase
+from app.models.revenuecat_credential import RevenueCatCredential
 from app.models.subscription import Subscription
 from app.schemas.clone import CloneOperationOut, CloneRequest, CloneScope
 from app.services.asc.clone import (
@@ -24,6 +28,7 @@ from app.services.asc.clone import (
 from app.services.asc.errors import ASCAPIError
 from app.services.revenuecat import client as rc_client_module
 from app.services.revenuecat.client import RevenueCatClient
+from app.services.revenuecat.errors import REVENUECAT_KEY_UNREADABLE_DETAIL, RevenueCatKeyUnreadableError
 from tests._async_harness import run_async
 from tests.test_clone_archive_gating import (
     ARCHIVE_ONLY_SCOPE,
@@ -40,6 +45,7 @@ APPROVED = "APPROVED"
 UNREADABLE = "unreadable"
 NO_IOS_CHANGE = "no iOS code change required"
 PACKAGE_STEPS = ("attach_to_packages", "detach_old_from_packages")
+REAL_FROM_CREDENTIAL = RevenueCatClient.__dict__["from_credential"]
 
 
 class _Apple:
@@ -110,9 +116,9 @@ class _World:
             await session.commit()
             return out
 
-    def clone(self, kind: str = "sub") -> CloneOperationOut:
+    def clone(self, kind: str = "sub", new_product_id: str = NEW_PRODUCT_ID) -> CloneOperationOut:
         route = {"sub": clone_api.clone_subscription, "iap": clone_api.clone_iap}[kind]
-        body = CloneRequest(new_product_id=NEW_PRODUCT_ID, swap_revenuecat=True)
+        body = CloneRequest(new_product_id=new_product_id, swap_revenuecat=True)
         return run_async(self.rest(route, body=body, **{f"{kind}_id": self.ids[kind]}))
 
     def retry(self, op: CloneOperationOut) -> CloneOperationOut:
@@ -380,3 +386,115 @@ async def test_the_old_product_can_still_be_archived_after_the_approval():
 
     assert result["errors"] == []
     assert pricing.availability_posts == [(SOURCE_ASC_ID, [])]
+
+
+def _disconnect(monkeypatch) -> None:
+    async def _none(app, user_id, session):
+        return None
+
+    monkeypatch.setattr(clone_api, "_get_rc_credential", _none)
+
+
+def _break_key(monkeypatch) -> None:
+    async def _cred(app, user_id, session):
+        return RevenueCatCredential(
+            secret_key_encrypted="written-with-another-fernet-key", project_id="proj1", rc_app_id="app_ios",
+        )
+
+    monkeypatch.setattr(clone_api, "_get_rc_credential", _cred)
+    monkeypatch.setattr(RevenueCatClient, "from_credential", REAL_FROM_CREDENTIAL)
+
+
+@pytest.mark.parametrize(
+    ("lose_key", "reason"),
+    [(_disconnect, clone_api.RC_DISCONNECTED_DETAIL), (_break_key, REVENUECAT_KEY_UNREADABLE_DETAIL)],
+    ids=["disconnected", "unreadable"],
+)
+def test_a_retry_without_a_usable_revenuecat_key_stays_unfinished(world, monkeypatch, lose_key, reason):
+    waiting = world.clone()
+    world.apple.state = APPROVED
+    lose_key(monkeypatch)
+
+    for _ in range(2):
+        waiting = world.retry(waiting)
+
+        assert waiting.status == "partial"
+        assert [(s.name, s.status, s.detail) for s in waiting.revenuecat_steps] == [("swap", "failed", reason)]
+        assert waiting.error_log == [f"revenuecat: swap: {reason}"]
+
+
+def test_a_repeated_swap_does_not_say_to_ship_after_revenuecat_was_disconnected(world, monkeypatch):
+    world.clone()
+    _disconnect(monkeypatch)
+
+    result = world.mcp_swap(swap_revenuecat=True)
+
+    assert result.status == "partial"
+    assert "PATH 3" not in "\n".join(result.ios_checklist)
+
+
+async def _link_key(ids: dict[str, int], encrypted: str | None) -> None:
+    from app.db.session import async_session_factory
+
+    async with async_session_factory() as session:
+        app = await session.get(App, ids["app"])
+        app.revenuecat_credential_id = None
+        if encrypted is not None:
+            cred = RevenueCatCredential(
+                user_id=ids["user"], name="rc", project_id="proj1", secret_key_encrypted=encrypted,
+            )
+            session.add(cred)
+            await session.flush()
+            app.revenuecat_credential_id = cred.id
+        await session.commit()
+
+
+def test_a_first_run_that_broke_off_still_remembers_revenuecat(world, monkeypatch):
+    async def _crash(**_):
+        raise RuntimeError
+
+    run_async(_link_key(world.ids, "any"))
+    with monkeypatch.context() as patch:
+        patch.setattr(world.apple, "clone", _crash)
+        with pytest.raises(HTTPException):
+            world.clone()
+    run_async(_link_key(world.ids, None))
+    _disconnect(monkeypatch)
+
+    op = world.clone()
+
+    assert (op.status, [s.detail for s in op.revenuecat_steps]) == ("partial", [clone_api.RC_DISCONNECTED_DETAIL])
+
+
+def test_another_new_product_id_does_not_hide_the_lost_revenuecat(world, monkeypatch):
+    world.clone()
+    _disconnect(monkeypatch)
+
+    assert world.clone(new_product_id=f"{NEW_PRODUCT_ID}.other").status == "partial"
+
+
+@pytest.mark.parametrize("secret", ["sk_test\n", "sk_\u201ctest"])
+def test_a_key_that_cannot_be_sent_is_unreadable(secret):
+    cred = RevenueCatCredential(secret_key_encrypted=encrypt_value(secret), project_id="proj1")
+
+    with pytest.raises(RevenueCatKeyUnreadableError) as caught:
+        RevenueCatClient.from_credential(cred)
+
+    assert str(caught.value) == REVENUECAT_KEY_UNREADABLE_DETAIL
+
+
+def test_the_connection_test_reports_an_unreadable_key(world, monkeypatch):
+    run_async(_link_key(world.ids, "written-with-another-fernet-key"))
+    monkeypatch.setattr(RevenueCatClient, "from_credential", REAL_FROM_CREDENTIAL)
+
+    answer = run_async(world.rest(revenuecat_api.test_credential))
+
+    assert (answer.success, answer.message) == (False, REVENUECAT_KEY_UNREADABLE_DETAIL)
+
+
+def test_an_app_that_never_had_revenuecat_finishes_its_clone(world, monkeypatch):
+    _disconnect(monkeypatch)
+
+    op = world.clone()
+
+    assert (op.status, op.revenuecat_steps, op.error_log) == ("done", [], [])

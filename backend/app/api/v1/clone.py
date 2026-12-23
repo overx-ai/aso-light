@@ -187,6 +187,10 @@ RC_SWAP_GATED_WARNING = (
     "new product by hand before that."
 )
 RC_SWAP_SKIPPED_DETAIL = "ASC clone incomplete — retry the operation"
+RC_DISCONNECTED_DETAIL = (
+    "RevenueCat is not connected any more, so nothing was changed there. Connect it again "
+    "in the app's RevenueCat settings, then retry the operation."
+)
 RC_PACKAGES_WAITING_WARNING = (
     "Not finished — RevenueCat packages still point to the old product until "
     "Apple approves the new one. Submit the new product for review and retry "
@@ -276,6 +280,11 @@ async def _refuse_second_run(op: CloneOperation, session: AsyncSession) -> None:
 async def running_clone(op: CloneOperation, session: AsyncSession) -> AsyncIterator[None]:
     """Record ``op`` as running for the block, and as failed if the block raises."""
     await _refuse_second_run(op, session)
+    if op.swap_revenuecat and await session.scalar(
+        select(App.revenuecat_credential_id).where(App.id == op.app_id)
+    ):
+        # A run that breaks off before RevenueCat must still tell a retry that a key was linked.
+        op.revenuecat_steps_json = [{"name": "swap", "status": "pending"}]
     # Committed, not flushed: the Apple sequence that follows runs for minutes, and a
     # process death inside it must leave a row to retry rather than an orphaned product.
     op.status = "running"
@@ -336,6 +345,22 @@ async def _is_new_product_approved(
         return False
 
 
+async def _had_revenuecat(op: CloneOperation, app: App, session: AsyncSession) -> bool:
+    """Whether a key is linked, or a swap of the same old product was started with one.
+
+    Without either, a requested swap has nothing to do: the clone window always asks for it.
+    """
+    if app.revenuecat_credential_id is not None:
+        return True
+    recorded_steps = await session.scalars(
+        select(CloneOperation.revenuecat_steps_json).where(
+            CloneOperation.app_id == op.app_id,
+            CloneOperation.source_product_id == op.source_product_id,
+        )
+    )
+    return any(recorded_steps)
+
+
 async def finalize_swap(
     *,
     op: CloneOperation,
@@ -371,13 +396,20 @@ async def finalize_swap(
     approved = False
     old_product_linked = True
     rc_cred = await _get_rc_credential(app, user_id, session)
-    rc_connected = rc_cred is not None
-
-    rc_swap_wanted = bool(
-        swap_revenuecat and op.target_asc_id and rc_cred is not None
+    rc_requested = bool(swap_revenuecat and op.target_asc_id)
+    rc_disconnected = (
+        rc_requested and rc_cred is None and await _had_revenuecat(op, app, session)
     )
+    rc_connected = rc_cred is not None or rc_disconnected
+
+    rc_swap_wanted = rc_requested and rc_cred is not None
     rc_swap_gated = rc_swap_wanted and bool(asc_errs)
-    if rc_swap_gated:
+    if rc_disconnected:
+        rc_errs = [f"swap: {RC_DISCONNECTED_DETAIL}"]
+        op.revenuecat_steps_json = [
+            {"name": "swap", "status": "failed", "detail": RC_DISCONNECTED_DETAIL},
+        ]
+    elif rc_swap_gated:
         op.revenuecat_steps_json = [
             {"name": "swap", "status": "skipped", "detail": RC_SWAP_SKIPPED_DETAIL},
         ]
@@ -385,9 +417,9 @@ async def finalize_swap(
         approved = await _is_new_product_approved(
             app, source_kind, op.target_asc_id, session,
         )
-        async with RevenueCatClient.from_credential(rc_cred) as rc_client:
-            swap = RevenueCatProductSwap(rc_client, rc_cred.rc_app_id)
-            try:
+        try:
+            async with RevenueCatClient.from_credential(rc_cred) as rc_client:
+                swap = RevenueCatProductSwap(rc_client, rc_cred.rc_app_id)
                 swap_result = await swap.swap(
                     old_store_id=old_product_id,
                     new_store_id=new_product_id,
@@ -401,11 +433,11 @@ async def finalize_swap(
                 rc_errs = swap_result.get("errors") or []
                 packages_waiting = swap_result.get("packages_waiting", 0)
                 old_product_linked = swap_result.get("old_product_linked", False)
-            except RevenueCatAPIError as exc:
-                rc_errs = [f"swap: {exc}"]
-                op.revenuecat_steps_json = [
-                    {"name": "swap", "status": "failed", "detail": str(exc)},
-                ]
+        except RevenueCatAPIError as exc:
+            rc_errs = [f"swap: {exc}"]
+            op.revenuecat_steps_json = [
+                {"name": "swap", "status": "failed", "detail": str(exc)},
+            ]
 
     archive_waits = any(map(_waits_for_plan, op.asc_steps_json or []))
     warnings = [
@@ -516,8 +548,8 @@ async def preview_clone_subscription(
     rc_ent_count = 0
     rc_pkg_count = 0
     if rc_cred:
-        async with RevenueCatClient.from_credential(rc_cred) as rc_client:
-            try:
+        try:
+            async with RevenueCatClient.from_credential(rc_cred) as rc_client:
                 products = await rc_client.list_products(
                     app_id=rc_cred.rc_app_id,
                     store_identifier=sub.product_id,
@@ -559,8 +591,8 @@ async def preview_clone_subscription(
                                 ):
                                     rc_pkg_count += 1
                                     break
-            except RevenueCatAPIError as exc:
-                logger.warning("RC preview failed: %s", exc)
+        except RevenueCatAPIError as exc:
+            logger.warning("RC preview failed: %s", exc)
 
     return ClonePreviewResponse(
         suggested_product_id=suggested,
@@ -611,8 +643,8 @@ async def preview_clone_iap(
     rc_cred = await _get_rc_credential(app, user_id, session)
     rc_old_found = False
     if rc_cred:
-        async with RevenueCatClient.from_credential(rc_cred) as rc_client:
-            try:
+        try:
+            async with RevenueCatClient.from_credential(rc_cred) as rc_client:
                 products = await rc_client.list_products(
                     app_id=rc_cred.rc_app_id,
                     store_identifier=iap.product_id,
@@ -621,8 +653,8 @@ async def preview_clone_iap(
                     p.get("store_identifier") == iap.product_id
                     for p in products
                 )
-            except RevenueCatAPIError:
-                pass
+        except RevenueCatAPIError as exc:
+            logger.warning("RC preview failed: %s", exc)
 
     return ClonePreviewResponse(
         suggested_product_id=suggested,

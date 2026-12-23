@@ -7,6 +7,9 @@ REVENUECAT_KEY_REJECTED_DETAIL = (
     "RevenueCat rejected the API key, or the key lacks a permission. Check it in the "
     "app's RevenueCat settings."
 )
+REVENUECAT_KEY_UNREADABLE_DETAIL = (
+    "The saved RevenueCat key cannot be read. Add a new key in the app's RevenueCat settings."
+)
 REVENUECAT_UNREACHABLE_DETAIL = "RevenueCat did not answer. Try again in a few minutes."
 _KEY_REJECTED_STATUSES = (401, 403)
 
@@ -59,3 +62,13 @@ class RevenueCatRateLimitError(RevenueCatAPIError):
     def __init__(self, body: dict | str, retry_after: float):
         super().__init__(429, body)
         self.retry_after = retry_after
+
+
+class RevenueCatKeyUnreadableError(RevenueCatAPIError):
+    """Raised when the stored key cannot be decrypted (changed FERNET_KEY) or cannot be sent."""
+
+    def __init__(self) -> None:
+        super().__init__(502, REVENUECAT_KEY_UNREADABLE_DETAIL)
+
+    def _user_text(self) -> str:
+        return self.message

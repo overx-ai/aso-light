@@ -13,13 +13,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from typing import TYPE_CHECKING, Any
 
 import httpx
+from cryptography.fernet import InvalidToken
 
 from app.services.revenuecat.errors import (
     RevenueCatAPIError,
+    RevenueCatKeyUnreadableError,
     RevenueCatRateLimitError,
     RevenueCatResponseError,
 )
@@ -40,6 +43,8 @@ _MIN_REQUEST_INTERVAL = 0.15
 _PAGE_LIMIT = 50
 # The product applies to every SDK version; the other values are for Google only.
 _ELIGIBLE_FOR_ALL = "all"
+# httpx refuses any other key with an error that quotes the whole header, key included.
+_SENDABLE_KEY = re.compile(r"[!-~]+")
 
 
 class RevenueCatClient:
@@ -494,5 +499,10 @@ class RevenueCatClient:
     ) -> RevenueCatClient:
         from app.core.security import decrypt_value
 
-        secret = decrypt_value(credential.secret_key_encrypted)
+        try:
+            secret = decrypt_value(credential.secret_key_encrypted)
+        except InvalidToken as exc:
+            raise RevenueCatKeyUnreadableError from exc
+        if not _SENDABLE_KEY.fullmatch(secret):
+            raise RevenueCatKeyUnreadableError
         return cls(secret_key=secret, project_id=credential.project_id)

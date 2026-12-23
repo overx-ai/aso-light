@@ -100,7 +100,9 @@ the plan.
 
 RevenueCat follows the same rule: after any failed App Store Connect step the
 operation records one RevenueCat step, `swap` / `skipped`, and nothing changes in
-RevenueCat. A retry that completes the clone runs the RevenueCat swap.
+RevenueCat. A retry that completes the clone runs the RevenueCat swap. If RevenueCat
+was disconnected since, or its saved key cannot be read, the retry stays `partial` and
+says so ([bug 089](bugs/089-swap-retry-hides-a-missing-revenuecat-key.md)).
 
 The **subscription group is preserved** by the swap — that's the key invariant
 the iOS-side guidance below depends on. Group identity is what RevenueCat's
