@@ -43,7 +43,7 @@ NO_COUNTRY_LEFT_DETAIL = (
     "be off sale everywhere. Nothing was changed."
 )
 NOTHING_TURNED_OFF_DETAIL = (
-    "Nothing was turned off, because no country that should stay on could be turned on: "
+    "Nothing was turned off, because no country that should stay on is confirmed to be on: "
 )
 _PATCH_CONCURRENCY = 4
 
@@ -146,7 +146,8 @@ class ASCAvailabilityService:
         turns nothing off unless a country that should stay on is on.
         A territory that fails does not stop the others; its reason is in
         ``failures``, unless the read-back shows the change was applied.
-        Raises only when every territory failed, with the most common reason.
+        Raises when every territory failed, or when nothing was turned off because no
+        country that should stay on is on, with the most common reason or the outage.
 
         The ``availableInNewTerritories`` flag lives on the parent
         ``appAvailabilities`` resource which Apple marks read-only after

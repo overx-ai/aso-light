@@ -307,15 +307,19 @@ async def test_a_save_that_leaves_only_an_unlisted_country_on_is_refused(monkeyp
     assert store.sent == []
 
 
-@pytest.mark.parametrize("answer", [_error(409, "Locked"), PARTIAL["JP"]], ids=["refused", "unreadable"])
-async def test_nothing_is_turned_off_when_no_country_can_be_turned_on(monkeypatch, disable, answer):
+@pytest.mark.parametrize("answer, message", [
+    (_error(409, "Locked"), "Nothing was turned off.*Locked"),
+    (PARTIAL["JP"], "Nothing was turned off"),
+    (httpx.ConnectError("down"), ASC_UNREACHABLE_DETAIL),
+], ids=["refused", "unreadable", "outage"])
+async def test_nothing_is_turned_off_when_no_country_can_be_turned_on(monkeypatch, disable, answer, message):
     store = _Store({"JP": answer})
     store.on_sale["JP"] = False
     apple = _Apple(monkeypatch, store)
 
-    with pytest.raises((HTTPException, ToolError), match="Nothing was turned off"):
+    with pytest.raises((HTTPException, ToolError), match=message):
         await disable(apple.client, [code for code in store.on_sale if code != "JP"])
-    assert store.sent == [("JP", True)]
+    assert set(store.sent) == {("JP", True)}
 
 
 async def test_countries_are_turned_on_before_the_others_are_turned_off(monkeypatch, disable):

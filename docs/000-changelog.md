@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a save never takes the app off sale everywhere (2026-12-23)
+- Saving availability turns countries on first, and turns the others off only if a country that should stay on is on. Countries Apple does not list for the app are shown as "Not available" and no longer count ([bug 110](bugs/110-off-sale-check-can-be-bypassed.md)).
+
 ### Fixed — Apple Ads keys leave nothing to the next key (2026-12-23)
 - On SQLite, a new key could show the metrics of a deleted one and use the access token of a deleted or rejected one, even another user's ([bug 108](bugs/108-deleted-apple-ads-key-leaves-metrics-and-token.md)).
 

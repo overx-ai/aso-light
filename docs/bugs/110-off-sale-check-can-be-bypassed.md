@@ -1,7 +1,7 @@
 ---
 id: 110
 title: "A save can still take the app off sale everywhere"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23
@@ -34,7 +34,7 @@ REST and MCP compare the request with the static list of 203 countries. `set_app
 - Countries are turned on first. If none of those that should stay on is on afterwards, nothing is turned off, and the error names Apple's reason. After an unreadable answer the state is read again before giving up.
 - The response has `listed` for each country. The page shows an unlisted one as "Not available", without a button, and does not count it.
 
-**Limit.** The check uses the state read at the start. A change made in App Store Connect during the save is not seen.
+**Limits.** The check uses the state read at the start. A change made at the same moment, in App Store Connect or by a second save here, is not seen. A country on pre-order counts as on sale.
 
 ## Regression test
 
