@@ -305,7 +305,7 @@ Apple on every apply, because Apple replaces the whole schedule each time. Full 
 | `PATCH` | `.../iaps/{iap_id}` | Update name / review note / family sharing |
 | `DELETE` | `.../iaps/{iap_id}` | Delete an IAP (state-dependent at Apple) |
 | `DELETE` | `.../iaps/{iap_id}/localizations/{loc_id}` | Delete an IAP localization |
-| `GET` | `.../iaps/{iap_id}/prices` | Read current IAP prices from DB |
+| `GET` | `.../iaps/{iap_id}/prices` | Read the IAP prices in effect today from ASC and store them like a sync |
 | `POST` | `.../iaps/{iap_id}/sync` | Sync IAP prices from ASC |
 | `POST` | `.../iaps/{iap_id}/price-points/sync` | Cache IAP price tiers |
 | `GET` | `.../iaps/{iap_id}/price-points/status` | Cache status |

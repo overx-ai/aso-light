@@ -152,8 +152,8 @@ Claude Desktop outright; `backend/tests/test_mcp_tool_names.py` enforces this.
 | `visibility`  | 8     | Watches, snapshots, anomalies, share-of-voice                    |
 
 Every tool carries an MCP annotation so a client knows whether to prompt:
-97 are `readOnlyHint` (safe to call unattended, e.g. in plan mode), 52 are
-`destructiveHint` and go through the consent gate below, and the remaining 72
+96 are `readOnlyHint` (safe to call unattended, e.g. in plan mode), 52 are
+`destructiveHint` and go through the consent gate below, and the remaining 73
 are writes that still prompt. The classification lives in
 `backend/app/mcp/consent.py` (`READ_ONLY` / `DESTRUCTIVE`) as an **allowlist**,
 so anything unclassified fails closed — it keeps prompting rather than

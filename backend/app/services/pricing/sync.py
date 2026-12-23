@@ -20,6 +20,7 @@ from app.data.territories import ALPHA2_TO_ALPHA3
 from app.models.iap import IAPPrice, InAppPurchase
 from app.models.subscription import Subscription, SubscriptionPrice
 from app.models.territory import Territory
+from app.schemas.pricing import IAPPricePointResponse, IAPPricesResponse
 from app.services.asc.client import ASCClient
 from app.services.asc.errors import (
     ASCAPIError,
@@ -109,6 +110,38 @@ async def sync_iap_prices(
     session: AsyncSession, client: ASCClient, iap: InAppPurchase,
 ) -> list[IAPPrice]:
     """Make the IAP's rows equal to the prices in effect at Apple; return them."""
+    _, prices = await _live_iap_prices(session, client, iap)
+    return await _mirror_rows(session, IAPPrice, iap.id, prices)
+
+
+async def read_iap_prices(
+    session: AsyncSession, client: ASCClient, iap: InAppPurchase,
+) -> IAPPricesResponse:
+    """:func:`sync_iap_prices` for display, with the currency Apple charges in."""
+    territory_map, prices = await _live_iap_prices(session, client, iap)
+    await _mirror_rows(session, IAPPrice, iap.id, prices)
+    territory_by_id = {territory.id: territory for territory in territory_map.values()}
+    return IAPPricesResponse(
+        iap_id=iap.id,
+        iap_name=iap.name,
+        product_id=iap.product_id,
+        prices=[
+            IAPPricePointResponse(
+                territory_code=territory_by_id[territory_id].code,
+                territory_name=territory_by_id[territory_id].name,
+                currency_code=price["currency_code"] or territory_by_id[territory_id].currency_code,
+                customer_price=price["customer_price"],
+                proceeds=price["proceeds"],
+                price_point_id=price["price_point_id"],
+            )
+            for territory_id, price in prices.items()
+        ],
+    )
+
+
+async def _live_iap_prices(
+    session: AsyncSession, client: ASCClient, iap: InAppPurchase,
+) -> tuple[dict[str, Territory], dict[int, dict[str, Any]]]:
     schedule = await ASCPricingService(client).get_iap_price_schedule(iap.asc_iap_id)
     territory_map = await get_territory_map(session)
     prices, unknown = _current_iap_prices(territory_map, schedule, _apple_today())
@@ -117,7 +150,7 @@ async def sync_iap_prices(
             "IAP %s has Apple prices for unknown territories: %s",
             iap.id, ", ".join(unknown),
         )
-    return await _mirror_rows(session, IAPPrice, iap.id, prices)
+    return territory_map, prices
 
 
 async def sync_subscription_prices(

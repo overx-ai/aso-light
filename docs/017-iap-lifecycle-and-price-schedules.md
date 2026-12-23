@@ -98,7 +98,9 @@ Every apply reads the schedule once (`refresh_iap_prices_for_apply` in
 new and changed prices are stored, rows of territories Apple no longer lists are deleted. The ±50% band, the
 preserved territories and the saved price version all use those rows, so a price changed in App Store Connect
 since the last sync is kept. After Apple accepts, `store_applied_iap_prices` writes the applied points back.
-The sync route and MCP tool use the same mirror (`sync_iap_prices`).
+The sync route and MCP tool use the same mirror (`sync_iap_prices`), and so does reading the prices
+(`GET …/iaps/{iap_id}/prices`, `pricing_get_iap_prices`, through `read_iap_prices`). Opening the prices of an IAP is
+therefore a sync: it also deletes rows, and two prices in effect for one territory are a 502.
 
 - A failed or incomplete read raises `ASCAPIError`: no row changes and nothing is sent to Apple.
 - Only the price in effect today (Apple's Pacific day) is mirrored. A change scheduled for later is not
@@ -123,7 +125,7 @@ When only one side holds prices, the apply stops:
 | empty | has prices | never synced — the user has not seen the prices being replaced | **409 / ToolError**, "Sync IAP prices before applying" |
 | empty | no schedule | nothing exists to preserve | **proceed** |
 | warm  | has prices | cache refreshed from Apple | proceed |
-| warm  | no current price | Apple's answer would drop every stored price | **409 / ToolError**; an explicit sync accepts it and clears the rows |
+| warm  | no current price | Apple's answer would drop every stored price | **409 / ToolError**; an explicit sync or a price read accepts it and clears the rows |
 
 The guard uses the same single read. Consulting the DB alone is what produced
 the false positive: a freshly created IAP was refused, and the sync it recommended 404'd, so a product
@@ -201,6 +203,7 @@ user already consented to.
 | `backend/tests/test_iap_lifecycle.py` | Immutability contract, empty-PATCH refusal, `familySharable` spelling, the 404 probe's three branches, IDOR guard, guard-to-404 mapping |
 | `backend/tests/test_pricing_fixes.py` | Apply refuses when Apple holds unsynced prices; apply proceeds on a never-priced IAP; preserve loop keeps untouched territories |
 | `backend/tests/test_iap_apply_stale_cache.py` | Apply keeps live prices over cached ones, sync deletes dropped territories, write-back, failed and incomplete reads (REST and MCP), apply looks up only unknown amounts |
+| `backend/tests/test_iap_price_read.py` | A price read shows and stores only today's prices, a failed read changes no row (REST and MCP), both syncs run without a request |
 | `backend/tests/test_consent.py` | The two deletes are gated; the three status reads are annotated read-only |
 
 Verified end to end against the live account: create → sync (0 prices) → preview (204 territories) →

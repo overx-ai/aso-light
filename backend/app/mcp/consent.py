@@ -353,7 +353,6 @@ READ_ONLY: frozenset[str] = frozenset({
     "presets_list",
     # --- pricing (preview/resolve compute, they do not apply) ---
     "pricing_export_prices",
-    "pricing_get_iap_prices",
     "pricing_get_iap_review_screenshot",
     "pricing_get_price_version",
     "pricing_get_subscription_availability",

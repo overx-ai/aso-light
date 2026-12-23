@@ -12,7 +12,6 @@ from __future__ import annotations
 import base64
 import logging
 from dataclasses import asdict
-from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import HTTPException
@@ -56,7 +55,6 @@ from app.schemas.pricing import (
     GroupLocalizationResponse,
     GroupLocalizationUpdate,
     IAPCreate,
-    IAPPricePointResponse,
     IAPPricePreviewResponse,
     IAPPricesResponse,
     IAPResponse,
@@ -112,6 +110,7 @@ from app.services.pricing.preview import build_preview_items
 from app.services.pricing.safety import keeps_current_price, safety_skip_item
 from app.services.pricing.sync import (
     assert_subscription_prices_synced,
+    read_iap_prices,
     refresh_iap_prices_for_apply,
     store_applied_iap_prices,
     submit_iap_schedule,
@@ -1598,75 +1597,19 @@ async def bulk_sync_iap_localizations(
 
 @mcp.tool(name="pricing_get_iap_prices")
 async def get_iap_prices(app_id: int, iap_id: int) -> IAPPricesResponse:
-    """Fetch current prices for an IAP from ASC, sync to DB."""
+    """The prices of an IAP in effect today, read from ASC and stored like a sync.
+
+    A price that is scheduled for a later date is not listed.
+    """
     async with session_scope() as session:
         app = await resolve_app(app_id, session)
         iap = await _get_verified_iap(iap_id, app.id, session)
-        territory_map = await _get_territory_map(session)
 
         async with await _get_asc_client_for_app(app, session) as client:
-            pricing_service = ASCPricingService(client)
             try:
-                prices_data = await pricing_service.get_iap_price_schedule(
-                    iap.asc_iap_id
-                )
+                return await read_iap_prices(session, client, iap)
             except ASCAPIError as exc:
                 raise _asc_error(exc)
-
-        price_responses: list[IAPPricePointResponse] = []
-        now = datetime.now(timezone.utc)
-        for price_item in prices_data:
-            territory_code = price_item.get("territory_code", "")
-            territory = territory_map.get(territory_code)
-            if territory is None:
-                continue
-            customer_price = price_item.get("customer_price", 0.0)
-            proceeds = price_item.get("proceeds", 0.0)
-            pp_id = price_item.get("price_point_id")
-            currency_code = price_item.get(
-                "currency_code", territory.currency_code
-            )
-
-            existing_price = await session.execute(
-                select(IAPPrice).where(
-                    IAPPrice.iap_id == iap.id,
-                    IAPPrice.territory_id == territory.id,
-                )
-            )
-            price_record = existing_price.scalar_one_or_none()
-            if price_record:
-                price_record.customer_price = customer_price
-                price_record.proceeds = proceeds
-                price_record.price_point_id = pp_id
-                price_record.synced_at = now
-            else:
-                price_record = IAPPrice(
-                    iap_id=iap.id,
-                    territory_id=territory.id,
-                    customer_price=customer_price,
-                    proceeds=proceeds,
-                    price_point_id=pp_id,
-                    synced_at=now,
-                )
-                session.add(price_record)
-            price_responses.append(
-                IAPPricePointResponse(
-                    territory_code=territory.code,
-                    territory_name=territory.name,
-                    currency_code=currency_code,
-                    customer_price=customer_price,
-                    proceeds=proceeds,
-                    price_point_id=pp_id,
-                )
-            )
-        await session.flush()
-
-        return IAPPricesResponse(
-            iap_id=iap.id,
-            iap_name=iap.name,
-            product_id=iap.product_id,
-            prices=price_responses,
-        )
 
 
 @mcp.tool(name="pricing_sync_iap_prices")
