@@ -175,6 +175,7 @@ async def list_tracked_keywords(
     backward-compatible — no shape change for existing callers.
     """
     require_page(limit, offset)
+    country = country and _clean_storefront(country)
     async with session_scope() as session:
         await resolve_app(app_id, session)
         rows = await tracked_keywords(session, app_id, country, limit=limit, offset=offset)
@@ -310,15 +311,14 @@ async def refresh_keyword_rankings(
     Also stores popularity and difficulty for each checked keyword. ``territories`` (country codes,
     up to 10) checks every keyword in these countries instead. Returns ``recorded``, ``failed`` and
     ``remaining``: one call makes at most 250 searches, longest unchecked first, so call it again
-    while ``remaining`` is above 0. A failed search keeps the last known rank; after five failures
+    while ``remaining`` is above 0 (checks of the last 12 hours are not due again). A failed search keeps the last known rank; after five failures
     in a row the rest is left for later, then wait some minutes. Errors when every search failed.
     """
+    territories = [_clean_storefront(code) for code in territories or ()]
     async with session_scope() as session:
         await resolve_app(app_id, session)
         tracker = KeywordRankingTracker(session)
-        return asdict(await tracker.refresh_rankings(
-            app_id, [code.upper() for code in territories or ()],
-        ))
+        return asdict(await tracker.refresh_rankings(app_id, territories))
 
 
 @mcp.tool(name="keywords_get_rankings")
@@ -700,6 +700,7 @@ async def list_competitor_keywords(
     empty rank means outside the top 200.
     """
     require_page(limit, offset)
+    country = country and _clean_storefront(country)
     async with session_scope() as session:
         await resolve_app(app_id, session)
         if await session.scalar(select(CompetitorApp.id).where(

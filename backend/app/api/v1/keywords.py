@@ -342,16 +342,15 @@ async def refresh_keyword_rankings(
 
     ``territories`` checks every keyword in these countries instead. ``failed`` counts the iTunes
     searches that gave no answer; they write no ranking. ``remaining`` counts those left for the
-    next call, which starts with them. 502 when every search failed.
+    next call, which starts with them; checks of the last 12 hours are not due again. 502 when every
+    search failed.
     """
     user_id = int(current_user["user_id"])
     await _get_verified_app(app_id, user_id, session)
 
     tracker = KeywordRankingTracker(session)
     try:
-        return asdict(await tracker.refresh_rankings(
-            app_id, [code.upper() for code in territories or ()],
-        ))
+        return asdict(await tracker.refresh_rankings(app_id, territories))
     except ITunesSearchError as exc:
         raise itunes_http_exception(exc) from exc
 

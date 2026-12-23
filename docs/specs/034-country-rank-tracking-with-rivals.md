@@ -1,10 +1,10 @@
 ---
 id: 034
 title: "Rank tracking in each keyword's own country, with rivals and movers"
-status: approved
+status: done
 priority: p1
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 repo: aso-light
 release:
 story:
@@ -15,7 +15,7 @@ tasks: []
 
 # 034 - Rank tracking in each keyword's own country, with rivals and movers
 
-> **TL;DR** — Will check each keyword in its own country instead of only the US, and save competitor ranks from the same search. The Keywords page gains a country filter, movers and a visibility score. Schedule it with spec 027.
+> **TL;DR** — Each keyword is checked in its own country instead of only the US, and one search also stores the competitors' ranks, popularity and difficulty. The Keywords page has a country filter, movers and a visibility score. Nothing runs by itself yet: spec 027 adds the daily job.
 
 ## Requirements
 
@@ -50,18 +50,18 @@ tasks: []
 
 | ID | Description | Agent | Depends On | Status | Files |
 |---|---|---|---|---|---|
-| T1 | Model and migration for `competitor_rankings` | dev | - | pending | backend/app/models/keyword.py, backend/app/models/competitor.py, backend/alembic/versions/ |
-| T2 | Move the constant; tracker: home storefront, rotation, rivals and `serp` rows from one search | dev | T1 | pending | backend/app/services/keywords/tracker.py, backend/app/services/keywords/concurrency.py, backend/app/services/keyword_intel/free.py, backend/app/services/keyword_intel/base.py, backend/app/services/keyword_intel/niche.py, backend/app/services/listing/service.py |
-| T3 | Visibility score, per-territory change, REST and MCP | dev | T2 | pending | backend/app/services/keywords/visibility_score.py, backend/app/api/v1/keywords.py, backend/app/mcp/tools/keywords.py, backend/app/schemas/keyword.py |
-| T4 | Country filter, movers, rival column, score card | dev | T3 | pending | frontend/src/pages/KeywordsPage.tsx, frontend/src/lib/hooks.ts, frontend/src/types/index.ts |
-| T5 | Tests and docs/003 | test-writer | T3 | pending | backend/tests/test_rank_tracking.py, docs/003-keyword-analysis.md |
+| T1 | Model and migration for `competitor_rankings` | dev | - | done | backend/app/models/keyword.py, backend/app/models/competitor.py, backend/alembic/versions/ |
+| T2 | Move the constant; tracker: home storefront, rotation, rivals and `serp` rows from one search | dev | T1 | done | backend/app/services/keywords/tracker.py, backend/app/services/keywords/concurrency.py, backend/app/services/keyword_intel/free.py, backend/app/services/keyword_intel/base.py, backend/app/services/keyword_intel/niche.py, backend/app/services/listing/service.py |
+| T3 | Visibility score, per-territory change, REST and MCP | dev | T2 | done | backend/app/services/keywords/visibility_score.py, backend/app/api/v1/keywords.py, backend/app/mcp/tools/keywords.py, backend/app/schemas/keyword.py |
+| T4 | Country filter, movers, rival column, score card | dev | T3 | done | frontend/src/pages/KeywordsPage.tsx, frontend/src/lib/hooks.ts, frontend/src/types/index.ts |
+| T5 | Tests and docs/003 | test-writer | T3 | done | backend/tests/test_rank_tracking.py, docs/003-keyword-analysis.md |
 
 ## Acceptance Criteria
 
-- [ ] A `de-DE` keyword is searched in Germany by default
-- [ ] Three competitors add no extra searches
-- [ ] With 300 keywords and a cap of 250, two runs cover all 300
-- [ ] A failed search writes no rank row and no `serp` row
-- [ ] After a refresh, every checked keyword has popularity and difficulty for its country
-- [ ] All tests passing
-- [ ] Code review clean
+- [x] A `de-DE` keyword is searched in Germany by default
+- [x] Three competitors add no extra searches
+- [x] With 300 keywords and a cap of 250, two runs cover all 300
+- [x] A failed search writes no rank row and no `serp` row
+- [x] After a refresh, every checked keyword has popularity and difficulty for its country
+- [x] All tests passing
+- [x] Code review clean

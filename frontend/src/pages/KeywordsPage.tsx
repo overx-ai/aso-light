@@ -80,6 +80,10 @@ const MAX_SCORE_CARDS = 6;
 
 const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
 
+function pageOf<Row>(rows: Row[], page: number): Row[] {
+  return rows.slice((page - 1) * KEYWORDS_PER_PAGE, page * KEYWORDS_PER_PAGE);
+}
+
 function RankText({
   rank,
   checkedAt,
@@ -174,10 +178,18 @@ function VisibilityCards({
 }
 
 function TrackedKeywordsTab({ appId }: { appId: string }) {
-  const [country, setCountry] = useState<string | null>(null);
-  const [moverFilter, setMoverFilter] = useState<MoverFilter>("all");
-  const { data: allTrackings, isLoading } = useTrackedKeywords(appId, country);
   const { data: visibility = [] } = useKeywordVisibility(appId);
+  const [chosenCountry, setChosenCountry] = useState<string | null>(null);
+  // A country is gone when its last keyword is removed.
+  const country = visibility.some((c) => c.territory_code === chosenCountry)
+    ? chosenCountry
+    : null;
+  const [moverFilter, setMoverFilter] = useState<MoverFilter>("all");
+  const {
+    data: allTrackings,
+    isLoading,
+    isError,
+  } = useTrackedKeywords(appId, country);
   const trackings = useMemo(
     () => movers(allTrackings ?? [], moverFilter),
     [allTrackings, moverFilter],
@@ -196,6 +208,10 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
     chosenPage,
     Math.max(1, Math.ceil(total / KEYWORDS_PER_PAGE)),
   );
+  const chooseCountry = (value: string | null) => {
+    setChosenCountry(value);
+    setChosenPage(1);
+  };
   const [addModalOpened, addModalHandlers] = useDisclosure(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
@@ -342,7 +358,7 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
               ? visibility.filter((c) => c.territory_code === country)
               : visibility.slice(0, MAX_SCORE_CARDS)
           }
-          onChoose={setCountry}
+          onChoose={chooseCountry}
         />
 
         {neverRanked && (
@@ -366,13 +382,16 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
                 label: `${countryNames.of(c.territory_code)} (${c.keywords})`,
               }))}
               value={country}
-              onChange={setCountry}
+              onChange={chooseCountry}
             />
             <SegmentedControl
               size="xs"
               aria-label="Rank change"
               value={moverFilter}
-              onChange={(value) => setMoverFilter(value as MoverFilter)}
+              onChange={(value) => {
+                setMoverFilter(value as MoverFilter);
+                setChosenPage(1);
+              }}
               data={[
                 { value: "all", label: "All" },
                 { value: "up", label: "Moved up" },
@@ -390,16 +409,13 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
           <DataTable
             minHeight={150}
             fetching={isLoading}
-            records={trackings.slice(
-              (page - 1) * KEYWORDS_PER_PAGE,
-              page * KEYWORDS_PER_PAGE,
-            )}
+            records={pageOf(trackings, page)}
             idAccessor="id"
             noRecordsText={
-              moverFilter !== "all"
-                ? "No keyword moved this way since the check before"
-                : country
-                  ? "No keywords in this country"
+              isError
+                ? "Could not load the keywords"
+                : moverFilter !== "all"
+                  ? "No keyword moved this way since the check before"
                   : "No keywords tracked yet"
             }
             totalRecords={total}
@@ -1077,11 +1093,8 @@ function CompetitorsTab({ appId }: { appId: string }) {
               </Group>
               <DataTable
                 minHeight={100}
-                records={keywordsResults.results.slice(
-                  (resultsPage - 1) * KEYWORDS_PER_PAGE,
-                  resultsPage * KEYWORDS_PER_PAGE,
-                )}
-                idAccessor={(row) => `${row.territory_code} ${row.keyword_text}`}
+                records={pageOf(keywordsResults.results, resultsPage)}
+                idAccessor="tracking_id"
                 totalRecords={keywordsResults.results.length}
                 recordsPerPage={KEYWORDS_PER_PAGE}
                 page={resultsPage}
@@ -1103,7 +1116,10 @@ function CompetitorsTab({ appId }: { appId: string }) {
                     width: 100,
                     textAlign: "center" as const,
                     render: (row: CompetitorKeywordResult) => (
-                      <RankText rank={row.our_rank} checkedAt={row.checked_at} />
+                      <RankText
+                        rank={row.our_rank}
+                        checkedAt={row.our_checked_at}
+                      />
                     ),
                   },
                   {

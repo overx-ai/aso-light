@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy import Subquery, func, select
@@ -37,6 +37,13 @@ MAX_RANKING_CHECKS = 250
 # Apple answers a blocked IP with refusals only; asking on prolongs the block.
 MAX_FAILURES_IN_A_ROW = 5
 NEVER = datetime.min.replace(tzinfo=timezone.utc)
+# Searches older than this count as left over. Without an age, an app with more keywords than one
+# refresh may check would never be done.
+RECHECK_AFTER = timedelta(hours=12)
+
+# (term, country) -> when Apple last refused it. A refused search queues as if it had been checked:
+# terms that always fail would otherwise stay first and stop every run. A restart may forget it.
+_refused_at: dict[tuple[str, str], datetime] = {}
 
 
 def latest_rankings(app_id: int, *per: InstrumentedAttribute) -> Subquery:
@@ -57,7 +64,7 @@ def latest_rankings(app_id: int, *per: InstrumentedAttribute) -> Subquery:
 @dataclass(frozen=True, slots=True)
 class RankingRefresh:
     """``recorded`` counts keyword ranks, ``failed`` searches without an answer, ``remaining``
-    searches that were left for the next refresh."""
+    searches that were not made and are due (``RECHECK_AFTER``)."""
 
     recorded: int = 0
     failed: int = 0
@@ -73,6 +80,11 @@ class _Search:
     territory_id: int
     tracking_ids: list[int] = field(default_factory=list)
     last_checked: datetime | None = None
+    asked: bool = False
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return self.term.casefold(), self.country
 
     def add(self, tracking_id: int, last_checked: datetime) -> None:
         self.tracking_ids.append(tracking_id)
@@ -112,10 +124,11 @@ class KeywordRankingTracker:
         if not answers:
             raise ITunesSearchError
 
+        due_before = datetime.now(timezone.utc) - RECHECK_AFTER
         result = RankingRefresh(
             recorded=await self._store(app, answers),
             failed=failed,
-            remaining=len(searches) - len(answers) - failed,
+            remaining=sum(not s.asked and s.last_checked < due_before for s in searches),
         )
         logger.info(
             "Recorded %d rankings for app_id=%d, %d searches failed, %d left for later",
@@ -124,7 +137,7 @@ class KeywordRankingTracker:
         return result
 
     async def _searches(self, app_id: int, territory_codes: list[str] | None) -> list[_Search]:
-        chosen = list(dict.fromkeys(territory_codes or ()))[:MAX_TRACKED_TERRITORIES]
+        chosen = list(dict.fromkeys(code.upper() for code in territory_codes or ()))[:MAX_TRACKED_TERRITORIES]
         trackings = (await self.session.execute(
             select(KeywordTracking)
             .options(selectinload(KeywordTracking.keyword))
@@ -142,25 +155,30 @@ class KeywordRankingTracker:
         if unknown := codes - territory_ids.keys():
             logger.warning("Territories not found in database, skipped: %s", sorted(unknown))
 
-        checked = {
-            (tracking_id, territory_id): at for tracking_id, territory_id, at in (await self.session.execute(
-                select(
-                    KeywordRanking.tracking_id, KeywordRanking.territory_id,
-                    func.max(KeywordRanking.recorded_at),
-                )
-                .join(KeywordTracking, KeywordTracking.id == KeywordRanking.tracking_id)
-                .where(KeywordTracking.app_id == app_id)
-                .group_by(KeywordRanking.tracking_id, KeywordRanking.territory_id)
-            )).tuples()
-        }
+        checked = await self._last_checks(app_id)
         searches: dict[tuple[str, str], _Search] = {}
         for tracking, code in wanted:
             if (territory_id := territory_ids.get(code)) is None:
                 continue
-            term = tracking.keyword.text
-            search = searches.setdefault((term.casefold(), code), _Search(term, code, territory_id))
+            search = _Search(tracking.keyword.text, code, territory_id)
+            search = searches.setdefault(search.key, search)
             search.add(tracking.id, checked.get((tracking.id, territory_id), NEVER))
+        for key, search in searches.items():
+            search.last_checked = max(search.last_checked, _refused_at.get(key, NEVER))
         return sorted(searches.values(), key=lambda s: s.last_checked)
+
+    async def _last_checks(self, app_id: int) -> dict[tuple[int, int], datetime]:
+        """(tracking id, territory id) -> when it was last checked."""
+        rows = await self.session.execute(
+            select(
+                KeywordRanking.tracking_id, KeywordRanking.territory_id,
+                func.max(KeywordRanking.recorded_at),
+            )
+            .join(KeywordTracking, KeywordTracking.id == KeywordRanking.tracking_id)
+            .where(KeywordTracking.app_id == app_id)
+            .group_by(KeywordRanking.tracking_id, KeywordRanking.territory_id)
+        )
+        return {(tracking_id, territory_id): at for tracking_id, territory_id, at in rows.tuples()}
 
     async def _ask(self, searches: list[_Search]) -> tuple[list[tuple[_Search, list[dict]]], int]:
         """The answers, and how many searches failed; the rest was not asked."""
@@ -171,6 +189,7 @@ class KeywordRankingTracker:
                 nonlocal failed, in_a_row
                 if in_a_row >= MAX_FAILURES_IN_A_ROW:
                     return None
+                search.asked = True
                 try:
                     results = await self.search_service.search_apps(
                         search.term, search.country.lower(), client=client,
@@ -178,8 +197,10 @@ class KeywordRankingTracker:
                 except ITunesSearchError:
                     failed += 1
                     in_a_row += 1
+                    _refused_at[search.key] = datetime.now(timezone.utc)
                     return None
                 in_a_row = 0
+                _refused_at.pop(search.key, None)
                 return results
 
             found = await gather_bounded(searches, ask, concurrency=REFRESH_CONCURRENCY)
@@ -187,6 +208,12 @@ class KeywordRankingTracker:
 
     async def _store(self, app: App, answers: list[tuple[_Search, list[dict]]]) -> int:
         now = datetime.now(timezone.utc)
+        # The searches take minutes: a keyword can be gone by now. The lock also makes a second
+        # refresh wait, because both would insert the same ``serp`` rows.
+        tracked = set((await self.session.execute(
+            select(KeywordTracking.id).where(KeywordTracking.app_id == app.id)
+            .order_by(KeywordTracking.id).with_for_update()
+        )).scalars())
         rivals = (await self.session.execute(
             select(CompetitorApp.id, CompetitorApp.asc_app_id).where(CompetitorApp.app_id == app.id)
         )).tuples().all()
@@ -194,10 +221,13 @@ class KeywordRankingTracker:
         rival_rows: list[CompetitorRanking] = []
         intel: list[KeywordIntel] = []
         for search, results in answers:
+            tracking_ids = [i for i in search.tracking_ids if i in tracked]
+            if not tracking_ids:
+                continue
             places: dict[str, int] = {}
             for result in results:
                 places.setdefault(result["app_id"], result["position"])
-            for tracking_id in search.tracking_ids:
+            for tracking_id in tracking_ids:
                 rows.append(KeywordRanking(
                     tracking_id=tracking_id, territory_id=search.territory_id,
                     rank=places.get(app.asc_app_id), recorded_at=now,

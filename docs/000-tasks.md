@@ -53,6 +53,7 @@ updated: 2026-12-23
 | T-029 | Google Play base: credentials, app sync, client (spec 029) | Full-stack | 2026-12-11 | /code; untested against a real Google account |
 | T-031 | Google Play store listing: text, translation, images, publish with hold (spec 031) | Full-stack | 2026-12-12 | /code; untested against a real Google account |
 | B-004 | App preview videos (`appPreviewSets`) | Backend | 2026-10-17 | Spec 017: `previews_sync` / `cpp_previews_sync` / `experiment_previews_sync`, ffprobe-checked before any upload; the screenshot sync engine became `services/asc/asset_sync.py`, shared by both kinds |
+| B-071 | `listing_gaps` and `keywords_list_for_app` had no limit | Backend | 2026-12-23 | Spec 034: `limit` and `offset`, 20 keywords and 100 rows by default |
 
 ## Backlog
 
@@ -127,7 +128,7 @@ updated: 2026-12-23
 | B-068 | A revoked Apple Ads key gives a bare 500 when negative keywords are changed: `ASAClient.from_credential` is outside the `try` (api/v1/asa_app.py, mcp/tools/asa.py) | Backend | low | bug 125 review 2026-12-23 |
 | B-069 | A failed removal of a negative keyword shows nothing (`useRemoveNegativeKeyword` in lib/hooks.ts has no `onError`) | Frontend | low | bug 125 review 2026-12-23 |
 | B-070 | A typed name that RevenueCat already has fails on every retry without advice: on a 409 from `create_new_product`, say "rename the other product in RevenueCat, then retry" (services/revenuecat/swap.py). Also trim `CloneRequest.new_name` (schemas/clone.py) | Backend | low | bug 131 review 2026-12-23 |
-| B-071 | `listing_gaps` and `keywords_list_for_app` have no limit: about 1,760 tracked terms make very large answers for an AI agent. Add a limit and an offset; belongs with spec 034 | Backend | medium | story 001 review 2026-12-23 |
 | B-072 | First real run of the creative assets: `creative_assets_refdata`, then a dry run of `creative_assets_sync` on Refresher's organic CPP. Check the group names, whether art can be placed right after the upload, and whether archived assets are listed (docs/002, asset library) | Backend | high | spec 018 2026-12-23, needs the restored database |
 | B-073 | Move the screenshot and preview syncs from `appScreenshotSets` / `appPreviewSets` to the asset library. Apple marks the set resources as deprecated and names no end date | Backend | low | spec 018 2026-12-23 |
 | B-074 | Decide which other MCP writes need consent: `clone_retry_operation` (can move live packages and take the old product off sale), the two review screenshot uploads (delete the old one first), `cpp_keywords_set` with apply, `cpp_update` (can hide a live page), `revenuecat_update_offering` (default offering), `pricing_update_subscription` / `pricing_update_iap`, `experiment_update` (traffic share) | Backend | medium | spec 022 review 2026-12-23, needs a decision |
+| B-075 | Rank refresh pace: up to about 12 searches a second for 250 searches, while only 70 searches 3.5 s apart are proven safe. Watch the first real refresh; slow down if Apple refuses | Backend | medium | spec 034 review 2026-12-23 |

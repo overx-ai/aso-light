@@ -1,7 +1,7 @@
 ---
 id: 136
 title: "The keyword list mixes the values of several countries"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
@@ -13,7 +13,7 @@ release:
 
 # BUG 136 - The keyword list mixes the values of several countries
 
-> **TL;DR** — A keyword tracked for Germany and Austria is one line in the list. After an import for both, it can show Austria's rank next to Germany's popularity, without saying so. Until fixed, open the rank history of a line to see the countries.
+> **TL;DR** — A keyword tracked for Germany and Austria could show Austria's rank next to Germany's popularity. Each line now shows the values of one country and names it. Fixed with spec 034.
 
 ## Symptom
 
@@ -25,10 +25,9 @@ Trackings are per language, ranks and popularity per store. `_build_tracking_res
 
 ## Fix
 
-- Choose one country per line: the home store if it has a rank or a popularity, else the store with the newest one. Take rank, change and popularity from it and return its code.
-- Show the code next to the rank.
-- [Spec 034](../specs/034-country-rank-tracking-with-rivals.md) adds a filter by country. If it comes first, do this there.
+`services/keywords/tracked.py` picks one country per line: the home store if it has a rank or a popularity, else the store measured
+last. Rank, change, popularity and best rival come from it, and `territory_code` names it. The page has a filter by country.
 
 ## Regression test
 
-Two stores of one language: rank, change and popularity come from the same store, which is named. A keyword imported only for Austria shows its popularity.
+`tests/test_rank_tracking.py::test_a_line_shows_the_values_of_one_country`.

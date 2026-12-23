@@ -1523,6 +1523,9 @@ export function useRemoveCompetitor() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.competitors(variables.appId),
       });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.keywords(variables.appId),
+      });
       notifications.show({
         title: "Competitor removed",
         message: "Competitor has been removed.",
@@ -2182,6 +2185,9 @@ export function useRefreshListingRankings(appId: number) {
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.listingGaps(appId) });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.keywords(String(appId)),
+      });
       notifications.show(rankingsRefreshToast(data, data.territories));
     },
     onError: errorToast("Refresh failed", "Could not refresh rankings."),

@@ -170,13 +170,12 @@ async def _seed_app_with_keywords(n_keywords: int) -> dict[str, int]:
         session.add(app)
         await session.flush()
 
-        competitor = CompetitorApp(
+        session.add(CompetitorApp(
             app_id=app.id,
             asc_app_id="2222222222",
             name="Rival",
             bundle_id="ai.overx.rival",
-        )
-        session.add(competitor)
+        ))
         await session.flush()
 
         territory = (
@@ -197,7 +196,6 @@ async def _seed_app_with_keywords(n_keywords: int) -> dict[str, int]:
         return {
             "owner_user_id": owner.id,
             "app_id": app.id,
-            "competitor_id": competitor.id,
         }
 
 

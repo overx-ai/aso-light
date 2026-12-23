@@ -186,10 +186,13 @@ class CompetitorResponse(BaseModel):
 
 
 class CompetitorKeywordResult(BaseModel):
-    """``checked_at`` is empty until the first rank refresh after the competitor was added."""
+    """``checked_at`` is empty until the first rank refresh after the competitor was added,
+    ``our_checked_at`` until our own rank is known for the country."""
 
+    tracking_id: int
     keyword_text: str
     competitor_rank: int | None = None
     our_rank: int | None = None
     territory_code: str
     checked_at: datetime | None = None
+    our_checked_at: datetime | None = None

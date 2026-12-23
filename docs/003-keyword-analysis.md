@@ -84,9 +84,10 @@ territory passed to the refresh (at most 10). One search per term and country gi
 | The rank of every registered competitor | `competitor_ranking` |
 | Popularity estimate and difficulty | `keyword_intel_cache`, source `serp`, the country as `locale` ([010](010-keyword-intelligence.md)) |
 
-- One refresh makes at most 250 searches, the longest unchecked first. `remaining` says how many are left; refresh again.
+- One refresh makes at most 250 searches, the longest unchecked first. `remaining` says how many of the
+  others are due, which means not checked for 12 hours; refresh again until it is 0.
 - A failed search writes no row, so the last known rank stays. After five failures in a row the rest is left for later: Apple
-  blocks by IP address. The refresh is an error when every search failed.
+  blocks by IP address. A failed search queues as if it had been checked, so a term that Apple always refuses cannot stop every run. The refresh is an error when every search failed.
 - The search API orders a few places differently from the App Store on a device. Compare trends, not single places.
 
 **One country per line.** `services/keywords/tracked.py` builds the list, the visibility scores and the competitor comparison from

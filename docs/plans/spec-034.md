@@ -40,3 +40,5 @@ line with rank, change and popularity from it; entered and left; score formula; 
 - `search_failed` in the competitor comparison became `checked_at`: it reads stored rows, so nothing can fail.
 - The refresh returns `remaining`, so that a page or an agent knows when to go on.
 - New MCP tool `keywords_visibility`; the page needs the endpoint anyway.
+- In review: `remaining` leaves out what was checked in the last 12 hours, else it never reached 0; a refused term goes to the
+  back of the queue; a refresh locks the app's keywords while it stores.

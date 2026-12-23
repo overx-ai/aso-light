@@ -14,6 +14,7 @@ from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.app import App
 from app.models.competitor import CompetitorApp
 from app.models.keyword import CompetitorRanking, KeywordRanking, KeywordTracking
 from app.models.territory import Territory
@@ -43,6 +44,8 @@ class _Check:
 
 # Tracking id -> country -> the newest check and, if there is one, the check before it.
 _Checks = dict[int, dict[str, list[_Check]]]
+# (tracking id, country) -> competitor id -> the newest check.
+_RivalChecks = dict[tuple[int, str], dict[int, _Check]]
 
 
 @dataclass(slots=True)
@@ -79,8 +82,8 @@ async def _own_checks(session: AsyncSession, app_id: int) -> _Checks:
     return checks
 
 
-async def _rival_checks(session: AsyncSession, app_id: int) -> dict[tuple[int, str], dict[int, _Check]]:
-    checks: dict[tuple[int, str], dict[int, _Check]] = defaultdict(dict)
+async def _rival_checks(session: AsyncSession, app_id: int) -> _RivalChecks:
+    checks: _RivalChecks = defaultdict(dict)
     for row in await session.execute(_newest(
         CompetitorRanking, app_id, CompetitorRanking.tracking_id, CompetitorRanking.territory_id,
         CompetitorRanking.competitor_id, keep=1,
@@ -94,8 +97,7 @@ class _Tracked:
 
     def __init__(
         self, trackings: list[KeywordTracking], checks: _Checks,
-        popularity: dict[tuple[str, str], PopularityRow],
-        rivals: dict[tuple[int, str], dict[int, _Check]],
+        popularity: dict[tuple[str, str], PopularityRow], rivals: _RivalChecks,
     ) -> None:
         self.trackings = trackings
         self._checks = checks
@@ -145,6 +147,7 @@ class _Tracked:
         )
 
     def lines(self, country: str | None, limit: int | None = None, offset: int = 0) -> list[_Line]:
+        country = country and country.upper()
         chosen = [
             (tracking, country or self.main_country(tracking)) for tracking in self.trackings
             if country is None or country in self.countries(tracking)
@@ -164,22 +167,28 @@ def _movement(checks: list[_Check]) -> tuple[int | None, RankMovement | None]:
     return None, "left" if now is None else "entered"
 
 
-def tracking_response(
-    tracking: KeywordTracking, line: _Line | None = None, rival_names: dict[int, str] | None = None,
-) -> KeywordTrackingResponse:
+def tracking_response(tracking: KeywordTracking) -> KeywordTrackingResponse:
+    """A keyword about which nothing is stored yet."""
     home = storefront_for_locale(tracking.keyword.locale)
-    line = line or _Line(tracking, home, [], None)
+    return _line_response(_Line(tracking, home, checks=[], popularity=None), rival_names={})
+
+
+def _line_response(line: _Line, rival_names: dict[int, str]) -> KeywordTrackingResponse:
+    tracking = line.tracking
     keyword = KeywordResponse.model_validate(tracking.keyword)
     if line.popularity is not None:
         keyword.popularity = line.popularity.volume_score
         keyword.popularity_updated_at = line.popularity.fetched_at
         keyword.popularity_source = popularity_label(line.popularity)
-    elif line.country != home:
+    elif line.country != storefront_for_locale(tracking.keyword.locale):
         # The score that all apps share is the home store's.
         keyword.popularity = keyword.popularity_updated_at = None
     change, movement = _movement(line.checks)
     best = min(
-        ((check.rank, rival) for rival, check in line.rivals.items() if check.rank is not None),
+        (
+            (check.rank, rival) for rival, check in line.rivals.items()
+            if check.rank is not None and rival in rival_names
+        ),
         default=None,
     )
     return KeywordTrackingResponse(
@@ -191,7 +200,7 @@ def tracking_response(
         rank_change=change,
         movement=movement,
         checked_at=line.checks[0].at if line.checks else None,
-        best_rival=BestRival(name=(rival_names or {}).get(best[1], ""), rank=best[0]) if best else None,
+        best_rival=BestRival(name=rival_names[best[1]], rank=best[0]) if best else None,
         added_at=tracking.created_at,
     )
 
@@ -203,11 +212,14 @@ async def tracked_keywords(
     """Newest first. ``country`` keeps the keywords that belong to it and shows its values."""
     tracked = await _Tracked.load(session, app_id)
     names = dict((await session.execute(
-        select(CompetitorApp.id, CompetitorApp.name).where(CompetitorApp.app_id == app_id)
+        select(CompetitorApp.id, CompetitorApp.name)
+        .join(App, App.id == CompetitorApp.app_id)
+        # An app can be registered as its own competitor.
+        .where(CompetitorApp.app_id == app_id, CompetitorApp.asc_app_id != App.asc_app_id)
     )).tuples().all())
     return [
-        tracking_response(line.tracking, line, names)
-        for line in tracked.lines(country and country.upper(), limit, offset)
+        _line_response(line, names)
+        for line in tracked.lines(country, limit, offset)
     ]
 
 
@@ -218,14 +230,16 @@ async def competitor_keywords(
     """Our rank and the rival's for each keyword, from the last refresh."""
     tracked = await _Tracked.load(session, app_id)
     results = []
-    for line in tracked.lines(country and country.upper(), limit, offset):
+    for line in tracked.lines(country, limit, offset):
         rival = line.rivals.get(competitor_id)
         results.append(CompetitorKeywordResult(
+            tracking_id=line.tracking.id,
             keyword_text=line.tracking.keyword.text,
             territory_code=line.country,
             our_rank=line.rank,
             competitor_rank=rival.rank if rival else None,
             checked_at=rival.at if rival else None,
+            our_checked_at=line.checks[0].at if line.checks else None,
         ))
     return results
 
@@ -240,19 +254,19 @@ async def country_visibility(session: AsyncSession, app_id: int) -> list[Country
 
     scores = []
     for country, lines in by_country.items():
-        # One text in two languages is one search.
-        terms: dict[str, tuple[int | None, int | None]] = {}
-        for line in lines:
-            if line.checks:
-                popularity = line.popularity.volume_score if line.popularity else None
-                terms[line.tracking.keyword.text.casefold()] = (popularity, line.rank)
-        checks = [line.checks[0].at for line in lines if line.checks]
+        checked = [line for line in lines if line.checks]
+        # One text in two languages is one search; the newest check counts.
+        terms = {
+            line.tracking.keyword.text.casefold():
+                (line.popularity.volume_score if line.popularity else None, line.rank)
+            for line in sorted(checked, key=lambda line: line.checks[0].at)
+        }
         scores.append(CountryVisibility(
             territory_code=country,
             score=visibility_score(terms.values()),
             keywords=len(lines),
-            checked=len(checks),
+            checked=len(checked),
             ranked=sum(line.rank is not None for line in lines),
-            checked_at=max(checks, default=None),
+            checked_at=max((line.checks[0].at for line in checked), default=None),
         ))
     return sorted(scores, key=lambda s: (-s.keywords, s.territory_code))

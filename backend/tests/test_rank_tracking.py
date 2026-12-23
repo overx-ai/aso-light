@@ -20,6 +20,7 @@ from app.services.keyword_intel.base import KeywordIntel, pick_popularity
 from app.services.keywords import tracker as tracker_module
 from app.services.keywords.visibility_score import visibility_score
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 from tests._async_harness import run_async
 from tests.test_keyword_hardening import (  # noqa: F401
     _fake_access_token,
@@ -117,7 +118,8 @@ def test_two_runs_cover_more_keywords_than_one_run_may_check(itunes, monkeypatch
         world = await _world()
         await world.load(*({"keyword": f"term {i}", "store": "us"} for i in range(8)))
         assert await _refresh(world) == {"recorded": 5, "failed": 0, "remaining": 3}
-        await _refresh(world)
+        # Its other two searches repeat fresh ones, so nothing is left.
+        assert await _refresh(world) == {"recorded": 5, "failed": 0, "remaining": 0}
         assert {term for term, _ in _asked(requests)} == {f"term {i}" for i in range(8)}
 
     run_async(go())
@@ -145,6 +147,45 @@ def test_a_failed_search_writes_nothing_and_five_in_a_row_stop_the_run(itunes): 
         with pytest.raises(rest.HTTPException):
             await _refresh(world)
         assert len(requests) < 10
+
+    run_async(go())
+
+
+def test_terms_that_always_fail_do_not_stop_every_run(itunes):  # noqa: F811
+    itunes(lambda r: _refused(r) if r.url.params["term"].startswith("refused") else _serp(OURS))
+
+    async def go():
+        world = await _world()
+        await world.load(*({"keyword": f"refused {i}", "store": "us"} for i in range(5)))
+        await world.load({"keyword": "good", "store": "us"})
+        with pytest.raises(rest.HTTPException):
+            await _refresh(world)
+        assert (await _refresh(world))["recorded"] == 1
+
+    run_async(go())
+
+
+def test_a_keyword_removed_during_the_refresh_gets_no_rows(itunes, monkeypatch):  # noqa: F811
+    itunes(lambda _: _serp(OURS, RIVAL))
+    ask = tracker_module.KeywordRankingTracker._ask
+
+    async def go():
+        world = await _world()
+        await world.load({"keyword": "calm", "store": "us"}, {"keyword": "yoga", "store": "us"})
+        gone = (await _list(world))["calm", "US"].id
+
+        async def remove_meanwhile(self, searches):
+            answers = await ask(self, searches)
+            async with async_session_factory() as session:
+                await rest.remove_tracked_keyword(world.app_id, gone, world.owner, session)
+                await session.commit()
+            return answers
+
+        monkeypatch.setattr(tracker_module.KeywordRankingTracker, "_ask", remove_meanwhile)
+        assert (await _refresh(world))["recorded"] == 1
+        async with async_session_factory() as session:
+            for model in (KeywordRanking, CompetitorRanking):
+                assert await session.scalar(select(func.count(model.id)).where(model.tracking_id == gone)) == 0
 
     run_async(go())
 
@@ -238,21 +279,26 @@ def test_visibility_per_country():
 
 
 def test_the_rival_comparison_reads_stored_ranks(itunes):  # noqa: F811
-    requests = itunes(lambda _: _serp(RIVAL, OURS))
+    requests = itunes(lambda _: _serp(OURS, RIVAL))
 
     async def go():
         world = await _world()
+        # An app registered as its own competitor is no rival.
+        await _add_rivals(world, OURS)
         await world.load({"keyword": "schlaf", "store": "de"})
         await _refresh(world)
-        await world.load({"keyword": "neu", "store": "de"})
+        assert (await _list(world))["schlaf", "DE"].best_rival.rank == 2
+        await world.load({"keyword": "neu", "store": "de", "rank": 9})
         requests.clear()
         async with async_session_factory() as session:
             rival = await session.scalar(select(CompetitorApp.id).where(CompetitorApp.app_id == world.app_id))
             rows = await rest.check_competitor_keywords(world.app_id, rival, world.owner, session)
         assert requests == []
         assert {
-            r.keyword_text: (r.territory_code, r.our_rank, r.competitor_rank, r.checked_at is not None) for r in rows
-        } == {"schlaf": ("DE", 2, 1, True), "neu": ("DE", None, None, False)}
+            r.keyword_text: (
+                r.territory_code, r.our_rank, r.competitor_rank, r.our_checked_at is not None, r.checked_at is not None,
+            ) for r in rows
+        } == {"schlaf": ("DE", 1, 2, True, True), "neu": ("DE", 9, None, True, False)}
 
     run_async(go())
 
@@ -283,6 +329,8 @@ def test_agents_page_through_the_list(monkeypatch):
             assert [len(p) for p in pages] == [2, 2, 1]
             assert {text for p in pages for text in p} == {f"term {i}" for i in range(5)}
             assert await page(country="DE") == []
+            with pytest.raises(ToolError, match="Unknown storefront"):
+                await page(country="Germany")
             [score] = (await client.call_tool(
                 "keywords_visibility", {"app_id": world.app_id})).structured_content["result"]
             assert (score["territory_code"], score["ranked"]) == ("US", 5)

@@ -547,11 +547,13 @@ export interface CompetitorApp {
 }
 
 export interface CompetitorKeywordResult {
+  tracking_id: number;
   keyword_text: string;
   competitor_rank: number | null;
   our_rank: number | null;
   territory_code: string;
   checked_at: string | null;
+  our_checked_at: string | null;
 }
 
 // ---- Export/Import Types ----

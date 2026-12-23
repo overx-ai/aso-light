@@ -12,6 +12,14 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Added — ranks in each keyword's own country (2026-12-23)
+- A rank refresh checks each keyword in the home store of its language, the longest unchecked first, and stores the competitors' ranks, popularity and difficulty from the same search. The Keywords page has a country filter, movers, the best rival and a visibility score per country ([spec 034](specs/034-country-rank-tracking-with-rivals.md)).
+- New: `GET /apps/{id}/keywords/visibility`, MCP `keywords_visibility`. `keywords_list_for_app` returns 100 rows per call and `listing_gaps` 20 keywords; both take `limit` and `offset`.
+- The competitor comparison reads stored ranks: `checked_at` and `our_checked_at` replace `search_failed`.
+
+### Fixed — one line mixed the values of several countries (2026-12-23)
+- Rank, change and popularity of a keyword now belong to one named country ([bug 136](bugs/136-the-keyword-list-mixes-countries.md)).
+
 ### Changed — more App Store writes need consent (2026-12-23)
 - The six `*screenshots_sync` / `*previews_sync` MCP tools need a consent token with `apply=true`; the dry run does not. `asa_unassign_cpp` and the store text updates of subscriptions, subscription groups and in-app purchases need one on every call. "Apply to all territories" for free trials asks before it replaces offers ([spec 022](specs/022-consent-gate-covers-destructive-writes.md)).
 
