@@ -295,7 +295,7 @@ async def _seed_rows_without_an_orm_cascade(g: SeededGraph) -> tuple[int, int]:
         return campaign.id, watch.id
 
 
-@pytest.mark.parametrize("enforced", [False, True], ids=["sqlite", "like-postgres"])
+@pytest.mark.parametrize("enforced", [False, True], ids=["unenforced", "enforced"])
 def test_deleting_a_credential_leaves_nothing_that_points_at_its_apps(
     graph: SeededGraph, enforced: bool,
 ):
@@ -316,7 +316,7 @@ def test_deleting_a_credential_leaves_nothing_that_points_at_its_apps(
                     await session.commit()
             finally:
                 await conn.rollback()
-                await conn.execute(text("PRAGMA foreign_keys=OFF"))
+                await conn.execute(text("PRAGMA foreign_keys=ON"))
         async with async_session_factory() as session:
             leftovers = [
                 str(fk.parent)

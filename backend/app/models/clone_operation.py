@@ -27,8 +27,8 @@ class CloneOperation(TimestampMixin, Base):
     __tablename__ = "clone_operations"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    app_id: Mapped[int] = mapped_column(ForeignKey("apps.id"), index=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    app_id: Mapped[int] = mapped_column(ForeignKey("apps.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     source_kind: Mapped[str] = mapped_column(String(20))  # "subscription" | "iap"
     source_local_id: Mapped[int] = mapped_column()
     source_asc_id: Mapped[str] = mapped_column(String(255))

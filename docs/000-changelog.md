@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Changed — SQLite checks foreign keys (2026-12-23)
+- A delete that would leave orphaned rows is now refused on SQLite as on PostgreSQL ([bug 046](bugs/046-price-versions-fk-blocks-credential-delete-on-postgres.md)).
+
 ### Fixed — analytics numbers and saving during a sync (2026-12-23)
 - Stored impressions, page views and downloads could be too low: numbers split over two of Apple's files were not added up, and an older file could replace a newer one ([bug 143](bugs/143-stored-analytics-numbers-can-be-too-low.md)). Sync each app's analytics once to correct the last 30 days.
 - Saving something during an analytics sync no longer fails with a locked database ([bug 141](bugs/141-analytics-sync-locks-the-database.md)).

@@ -15,7 +15,7 @@ class RevenueCatCredential(TimestampMixin, Base):
     __tablename__ = "revenuecat_credentials"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(255))
     project_id: Mapped[str] = mapped_column(String(255))
     rc_app_id: Mapped[str | None] = mapped_column(String(255), nullable=True)

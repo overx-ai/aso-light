@@ -23,6 +23,7 @@ import sys
 
 from sqlalchemy import and_, or_, select
 
+from app.db.delete import delete_with_dependents
 from app.db.session import async_session_factory
 from app.models.app import App
 from app.models.credential import ASCCredential
@@ -69,8 +70,9 @@ async def _run(apply: bool) -> int:
             print("\nDry run — re-run with --apply to actually delete.")
             return 0
 
-        for c in creds:
-            await session.delete(c)
+        await delete_with_dependents(
+            session, ASCCredential.__table__, ASCCredential.id.in_(cred_ids),
+        )
         await session.commit()
         print(f"Deleted {len(creds)} credential(s) and cascaded their apps.")
         return 0
