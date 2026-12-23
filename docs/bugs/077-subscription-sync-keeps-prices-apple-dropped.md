@@ -1,7 +1,7 @@
 ---
 id: 077
 title: "A subscription price sync keeps prices Apple no longer has"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-22
 updated: 2026-12-23
@@ -32,7 +32,7 @@ Worse since [bug 080](080-price-sync-ignores-plan-type.md): a monthly price that
 - If Apple reports no prices at all, all rows go, as for an in-app purchase.
 - This is the subscription half of spec 037. Left there: the in-app purchase price routes, which still have a loop of their own ([bug 073](073-iap-price-read-caches-scheduled-prices.md)).
 
-**Limit.** A country whose first price starts later has no row until that day.
+**Limit.** A country whose first price starts later has no row until that day. An apply there counts as its opening price: it takes effect at once and skips the ±50% band.
 
 ## Regression test
 

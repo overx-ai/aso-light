@@ -20,6 +20,8 @@ files: backend/app/services/asc/clone.py, backend/tests/test_clone_price_source.
 
 A second case: the cache is empty, a country has a monthly price now and an upfront price that starts later. The clone finds "nothing to copy" and does not mention the later price.
 
+Also with a filled cache: a country that has only a later price has no stored row since [bug 077](077-subscription-sync-keeps-prices-apple-dropped.md). The clone leaves it out without an error, and a swap can then take the old product off sale.
+
 ## Root cause
 
 The local cache is filled only by an explicit sync, and the cloner treats it as the full schedule of the source.

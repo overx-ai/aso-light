@@ -231,7 +231,8 @@ Apple's current prices once, before any write:
 
 - Apple holds a price for such a territory: the whole apply is refused (409 / `ToolError`), `force` or not. The
   message names up to five territories. Sync prices, check them, then apply again.
-- Apple holds none: the territory gets its opening price, with no sync needed.
+- Apple holds none in effect: the territory gets its opening price, with no sync needed. This includes a territory
+  whose first price starts later, and one with only the monthly plan: the ±50% band is not checked there.
 - The read fails: nothing is written, and the Apple error is returned.
 - A territory code we do not know: the whole apply is refused (400 / `ToolError`) before any call.
 

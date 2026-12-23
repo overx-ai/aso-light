@@ -19,6 +19,8 @@ release:
 
 From Apple's docs, not reproduced, and possibly no problem at all. Apply a price to a subscription with both plans. Expected: the upfront price changes. Possible: Apple decides which plan is meant, or the price that was picked belongs to the monthly plan.
 
+In a country with only the monthly plan, an apply sends the upfront price as an opening price: undated, without the ±50% check, and without naming the plan.
+
 ## Root cause
 
 - `create_subscription_price` sends no `planType`. It is optional, and Apple documents no default.

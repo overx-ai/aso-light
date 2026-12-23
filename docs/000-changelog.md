@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a subscription price sync removes prices Apple no longer has (2026-12-23)
+- Previews, the ±50% check and clones could use the price of a country that Apple no longer prices. Sync each subscription once ([bug 077](bugs/077-subscription-sync-keeps-prices-apple-dropped.md)).
+
 ### Fixed — the monthly plan's price is never taken for the yearly one (2026-12-23)
 - For a yearly subscription that also sells the monthly plan with a 12-month commitment, a sync could store the monthly price. Sync the prices of such a subscription once before you apply or clone ([bug 080](bugs/080-price-sync-ignores-plan-type.md)).
 

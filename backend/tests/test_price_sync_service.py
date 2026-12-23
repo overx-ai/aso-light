@@ -41,9 +41,9 @@ async def _seed_old_prices(monkeypatch, *codes: str) -> tuple[int, int, int]:
 
 
 @pytest.mark.parametrize(("priced", "expected"), [
-    (["USA", "FRA"], {"US": (LIVE_PRICE, "pp-live"), "FR": (LIVE_PRICE, "pp-live")}),
+    (["USA", "FRA", "ZZZ"], {"US": (LIVE_PRICE, "pp-live"), "FR": (LIVE_PRICE, "pp-live")}),
     ([], {}),
-], ids=["one-dropped-one-new", "none-left"])
+], ids=["one-dropped-one-new-one-unknown", "none-left"])
 def test_the_rows_become_apples_prices(monkeypatch, apple, surface, priced, expected):  # noqa: F811
     apple.priced = priced
 
