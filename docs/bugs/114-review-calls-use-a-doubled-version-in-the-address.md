@@ -1,7 +1,7 @@
 ---
 id: 114
 title: "Review calls use an address with a doubled version"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23
@@ -33,3 +33,5 @@ A second fault was hidden behind it: `fields[customerReviews]` did not name `res
 ## Regression test
 
 `backend/tests/test_reviews.py`: with the real client on a fake transport, each call reaches the documented address and both reads ask for `response`. A guard test finds no path in `services/asc` that starts with `/v1/`.
+
+**Not proven.** Apple's example shows no request with `include=response`. If Apple does not add the id of the reply then, reviews still look unanswered. Check it on a review that has a reply.

@@ -184,8 +184,10 @@ async def test_each_call_reaches_an_address_apple_documents(monkeypatch):
 
 
 def test_no_path_repeats_the_version_of_the_base_url():
+    # Also f"{base}/v1/...", "v1/..." and "/v2/...", which the client would send to /v1/v2/...
+    versioned_path = re.compile(r"""["'}]/?v\d+/""")
     services = Path(asc.__file__).parent
-    assert [p.name for p in services.rglob("*.py") if re.search(r"""["']/v1/""", p.read_text())] == []
+    assert [p.name for p in services.rglob("*.py") if versioned_path.search(p.read_text())] == []
 
 
 # ------------------------------------------------------------------

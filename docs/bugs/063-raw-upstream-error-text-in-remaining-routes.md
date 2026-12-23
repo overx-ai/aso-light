@@ -4,10 +4,10 @@ title: "Pricing, analytics, ASA and RevenueCat routes still show the upstream er
 status: open
 priority: p2
 created: 2026-12-02
-updated: 2026-12-22
+updated: 2026-12-23
 source: bug 060 review
 repo: aso-light
-files: backend/app/api/v1/pricing.py, backend/app/api/v1/analytics.py, backend/app/api/v1/cpp.py, backend/app/api/v1/experiment.py, backend/app/api/v1/metadata.py, backend/app/api/v1/reviews.py, backend/app/api/v1/asa.py, backend/app/api/v1/asa_app.py, backend/app/api/v1/revenuecat.py, backend/app/mcp/tools/asa.py, backend/app/mcp/tools/experiment.py, backend/tests/test_asc_error_detail_everywhere.py
+files: backend/app/api/v1/pricing.py, backend/app/api/v1/analytics.py, backend/app/api/v1/cpp.py, backend/app/api/v1/experiment.py, backend/app/api/v1/metadata.py, backend/app/api/v1/reviews.py, backend/app/api/v1/asa.py, backend/app/api/v1/asa_app.py, backend/app/api/v1/revenuecat.py, backend/app/mcp/tools/asa.py, backend/app/mcp/tools/experiment.py, backend/app/mcp/tools/reviews.py, backend/tests/test_asc_error_detail_everywhere.py
 ---
 
 # BUG 063 - Pricing, analytics, ASA and RevenueCat routes still show the upstream error text
@@ -21,6 +21,7 @@ Line numbers as of 2026-12-02.
 - **ASC, raw `exc.message` in the detail:** `api/v1/pricing.py:971, 1981, 2174, 2647, 2701`, `api/v1/analytics.py:40`, `api/v1/cpp.py:229`, `api/v1/experiment.py:102` (409 detail).
 - **ASC, fixed `detail="ASC API error"` 502** — no "re-upload your .p8" hint on 401/403, no 504 on a network failure: `api/v1/metadata.py:265, 430, 444, 534, 596`, `api/v1/reviews.py:58` (documented at `docs/006-metadata-editor.md:105`).
 - **Added by the bug 045 review (2026-12-22):** the subscription review screenshot upload answers 400 with the raw message and its `GET` maps nothing (a 500); check the subscription clone preview too. `GET /apps/{id}/availability` answers every Apple failure, an outage included, with a fixed 502 "rejected" text that `test_aso_surface_fixes.py` pins. The IAP twins are fixed.
+- **Added by the bug 113 review (2026-12-23):** `_wrap_asc` in `mcp/tools/reviews.py` drops the reason too, so a missing permission, an outage and a refused text look the same.
 - **Apple Ads:** `api/v1/asa.py:99, 143`, `api/v1/asa_app.py:407, 481`, `mcp/tools/asa.py:157, 497, 561, 594`.
 - **RevenueCat:** `api/v1/revenuecat.py:82, 254`.
 - Stale docstring: `mcp/tools/experiment.py:69`.

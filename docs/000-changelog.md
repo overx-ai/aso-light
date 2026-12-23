@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — App Store reviews (2026-12-23)
+- All review requests went to an address with a doubled version, "Update reply" used a request Apple does not document, and existing replies were not requested. All three follow Apple's documentation now; not tried against Apple yet ([bug 113](bugs/113-update-reply-uses-a-request-apple-does-not-document.md), [bug 114](bugs/114-review-calls-use-a-doubled-version-in-the-address.md)).
+
 ### Fixed — RevenueCat asks before risky changes (2026-12-23)
 - Detaching a product from an entitlement or a package, and changing the current offering, ran on one click. All three ask first and say what customers notice. An archived offering cannot be made current ([bug 112](bugs/112-revenuecat-actions-run-without-a-question.md)).
 

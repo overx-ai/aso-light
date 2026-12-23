@@ -1,7 +1,7 @@
 ---
 id: 113
 title: "Update reply uses a request Apple does not document"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23

@@ -120,3 +120,5 @@ updated: 2026-12-23
 | B-061 | The availability page does not reload after a failed save, so a country that was turned on although its answer was lost still shows as off (`useUpdateAppAvailability` in lib/hooks.ts) | Frontend | low | bug 110 review 2026-12-23 |
 | B-062 | An availability answer with an unexpected shape (`data: null`, not JSON) raises a raw Python error instead of the fixed 502 (services/asc/availability.py `get_app_availability`) | Backend | low | bug 110 review 2026-12-23 |
 | B-063 | The RevenueCat page is not keyed by app: an attach or edit dialog left open while going back to another app sends the old entitlement id under the new app (pages/RevenueCatEntitlementsPage.tsx, from reading) | Frontend | low | bug 112 review 2026-12-23 |
+| B-064 | After a review reply the page says "live", although Apple can still report `PENDING_PUBLISH` and needs some time (`useCreateReply`, `useUpdateReply` in lib/hooks.ts) | Frontend | low | bug 113 review 2026-12-23 |
+| B-065 | `services/reviews/serialize.py` is an unused third copy of the review serializer; keep one for REST and MCP | Backend | low | bug 113 review 2026-12-23 |

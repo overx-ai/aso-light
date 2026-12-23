@@ -45,7 +45,7 @@ from app.models.credential import ASCCredential
 from app.models.review_app_map import ReviewResponseMap
 from app.models.user import User
 from app.schemas.review import DraftIn, ReplyIn, TranslateReviewIn
-from app.services.reviews.ownership import record_review_app_mappings
+from app.services.reviews.ownership import record_response_mapping, record_review_app_mappings
 from tests._async_harness import run_async
 
 
@@ -627,6 +627,28 @@ def test_record_review_app_mappings_handles_null_response_relationship():
         async with async_session_factory() as session:
             await record_review_app_mappings(session, app_id, [item])
             await session.commit()
+
+    run_async(go())
+
+
+def test_a_new_reply_forgets_only_the_earlier_reply_of_its_own_review():
+    async def go():
+        await _ensure_schema()
+        review, other_review = f"rev-{uuid.uuid4().hex}", f"rev-{uuid.uuid4().hex}"
+        old, new, other = f"old-{review}", f"new-{review}", f"resp-{other_review}"
+        async with async_session_factory() as session:
+            await record_response_mapping(session, old, review)
+            await record_response_mapping(session, other, other_review)
+            await record_response_mapping(session, new, review)
+            await session.commit()
+
+        async with async_session_factory() as session:
+            rows = await session.execute(
+                select(ReviewResponseMap.response_id).where(
+                    ReviewResponseMap.review_id.in_([review, other_review])
+                )
+            )
+        assert set(rows.scalars()) == {new, other}
 
     run_async(go())
 

@@ -260,7 +260,7 @@ async def draft_review_reply(
 
     Returns the suggestion + the locale it was drafted in (derived from the
     review's territory). Suggestion only — caller must explicitly post via
-    ``reviews.respond``.
+    ``reviews_respond``.
     """
     if not settings.ANTHROPIC_API_KEY:
         raise ToolError("AI drafting not configured. Set ANTHROPIC_API_KEY.")
