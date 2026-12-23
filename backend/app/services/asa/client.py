@@ -25,6 +25,7 @@ from app.services.asa.auth import (
     get_token_cache,
 )
 from app.services.asa.errors import ASAAPIError
+from app.services.retry_after import MAX_RATE_LIMIT_WAIT_SECONDS, retry_after_seconds
 
 ASA_API_BASE: Final[str] = "https://api.searchads.apple.com/api/v5"
 _MIN_REQUEST_INTERVAL: Final[float] = 0.15
@@ -154,10 +155,12 @@ class ASAClient:
                 await self._refresh_token()
                 continue
             if resp.status_code == 429:
-                retry_after = float(resp.headers.get("Retry-After", backoff))
+                last_resp = resp
+                retry_after = retry_after_seconds(resp, backoff)
+                if retry_after > MAX_RATE_LIMIT_WAIT_SECONDS:
+                    break
                 await asyncio.sleep(retry_after + random.random() * 0.25)
                 backoff = min(backoff * 2, _BACKOFF_CAP)
-                last_resp = resp
                 continue
             if resp.status_code >= 400:
                 raise ASAAPIError(

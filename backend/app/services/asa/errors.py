@@ -52,4 +52,6 @@ def asa_error_detail(exc: Exception) -> str:
     # The token endpoint answers 400 to a key it does not know.
     if exc.status in _KEY_REJECTED_STATUSES or (exc.message == TOKEN_REQUEST_FAILED and exc.status == 400):
         return ASA_KEY_REJECTED_DETAIL
+    if exc.status == 429:
+        return "Apple Ads: Too many requests. Try again later."
     return f"Apple Ads answered with error {exc.status}."

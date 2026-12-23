@@ -21,6 +21,11 @@ from app.services.asc.errors import (
     ASCRateLimitError,
     CredentialDecryptError,
 )
+from app.services.retry_after import (
+    MAX_RATE_LIMIT_WAIT_SECONDS,
+    rate_limited_detail,
+    retry_after_seconds,
+)
 
 if TYPE_CHECKING:
     from app.models.credential import ASCCredential
@@ -83,12 +88,10 @@ def _backoff_delay(attempt: int) -> float:
     return _BACKOFF_BASE * (2 ** attempt)
 
 
-def _retry_after(response: httpx.Response, attempt: int) -> float:
-    # Retry-After may also be an HTTP date; the exponential delay stands in for it.
-    try:
-        return float(response.headers["Retry-After"])
-    except (KeyError, ValueError):
-        return _backoff_delay(attempt)
+def _raise_if_too_long(wait: float) -> None:
+    if wait > MAX_RATE_LIMIT_WAIT_SECONDS:
+        detail = f"App Store Connect: {rate_limited_detail(wait)}"
+        raise ASCRateLimitError({"errors": [{"detail": detail}]}, retry_after=wait)
 
 
 async def _backoff(method: str, reason: str, attempt: int) -> None:
@@ -208,6 +211,7 @@ class ASCClient:
             # If a 429 set a global backoff, wait for it
             if now < self._backoff_until:
                 wait = self._backoff_until - now
+                _raise_if_too_long(wait)
                 logger.debug("Rate limiter: waiting %.1fs (backoff)", wait)
                 await asyncio.sleep(wait)
 
@@ -227,7 +231,8 @@ class ASCClient:
     ) -> httpx.Response:
         """Send with retries and return the last answer, whatever its status.
 
-        Retried: 429 (global backoff, any method); 500/502/503/504 and
+        Retried: 429 (global backoff, any method), unless Apple asks for more than
+        :data:`MAX_RATE_LIMIT_WAIT_SECONDS`: that raises :class:`ASCRateLimitError`; 500/502/503/504 and
         timeouts or dropped connections on an idempotent method; a connect
         failure on any method. The first 401 refreshes the token when asked to.
         A 404 on a DELETE whose earlier attempt may have landed is a 204.
@@ -261,15 +266,16 @@ class ASCClient:
                 self._expire_token(response.request)
                 continue
             if status == 429:
-                retry_after = _retry_after(response, attempt)
-                # Global, so every concurrent request waits too.
-                self._backoff_until = time.time() + retry_after
+                retry_after = retry_after_seconds(response, _backoff_delay(attempt))
+                # Global, so every concurrent request waits too; a late short answer must not end a longer pause.
+                self._backoff_until = max(self._backoff_until, time.time() + retry_after)
                 logger.warning(
                     "ASC API rate limited, backing off %.1fs (attempt %d/%d)",
                     retry_after,
                     attempt + 1,
                     _MAX_RETRIES,
                 )
+                _raise_if_too_long(retry_after)
                 await asyncio.sleep(retry_after)
                 continue
             if status in _TRANSIENT_5XX and method in _IDEMPOTENT:

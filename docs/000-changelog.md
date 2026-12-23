@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a rate limit no longer hangs a page (2026-12-23)
+- If Apple or RevenueCat asks for a pause of more than a minute, the request stops at once and says when to try again ([bug 075](bugs/075-apple-retry-after-has-no-limit.md)).
+
 ### Fixed — an unreadable answer from Apple is explained (2026-12-23)
 - A success that carries no readable data gives a clear message instead of a bare server error. A change that may have gone through is not sent twice ([bug 074](bugs/074-a-non-json-apple-success-is-a-raw-500.md)).
 

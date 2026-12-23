@@ -344,6 +344,84 @@ async def test_paginated_get_refreshes_the_token_on_a_later_page(asc):
     assert await client._get_all_pages("/apps") == [{"id": 1}, {"id": 2}]
 
 
+def _rate_limited(retry_after: str) -> httpx.Response:
+    return httpx.Response(429, headers={"Retry-After": retry_after}, json={"errors": []})
+
+
+@pytest.fixture
+def waits(monkeypatch) -> list[float]:
+    recorded: list[float] = []
+
+    async def record(delay: float) -> None:
+        recorded.append(delay)
+
+    monkeypatch.setattr(client_module.asyncio, "sleep", record)
+    monkeypatch.setattr(client_module, "_MIN_REQUEST_INTERVAL", 0)
+    return recorded
+
+
+@pytest.fixture
+def throttled(monkeypatch, waits):
+    """Like ``asc``, with the real ``_throttle``."""
+    def build(transport: httpx.MockTransport) -> ASCClient:
+        client = ASCClient("issuer", "key", "unused")
+        http = httpx.AsyncClient(transport=transport, base_url=ASCClient.BASE_URL)
+
+        async def get_client():
+            return http
+
+        monkeypatch.setattr(client, "_get_client", get_client)
+        return client
+
+    return build
+
+
+async def test_a_long_rate_limit_fails_at_once_and_stops_the_next_request_too(throttled, waits):
+    calls: list[httpx.Request] = []
+    client = throttled(_replay([_rate_limited("3600")], calls))
+
+    for _ in range(2):
+        with pytest.raises(ASCRateLimitError) as raised:
+            await client._get("/apps")
+        assert "60 minutes" in asc_error_detail(raised.value)
+    assert waits == []
+    assert len(calls) == 1
+
+
+async def test_a_late_short_rate_limit_does_not_end_a_longer_one(throttled):
+    calls: list[httpx.Request] = []
+    first_sent, answer_first = asyncio.Event(), asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if len(calls) > 1:
+            return _rate_limited("3600")
+        first_sent.set()
+        await answer_first.wait()
+        return _rate_limited("1")
+
+    client = throttled(httpx.MockTransport(handler))
+    first = asyncio.create_task(client._get("/apps"))
+    await first_sent.wait()
+    with pytest.raises(ASCRateLimitError):
+        await client._get("/apps")
+    answer_first.set()
+
+    with pytest.raises(ASCRateLimitError, match="60 minutes"):
+        await first
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize(("retry_after", "waited"), [("7", 7.0), ("inf", 1.0), ("-5", 1.0)])
+async def test_a_short_rate_limit_is_waited_out(asc, waits, retry_after, waited):
+    calls: list[httpx.Request] = []
+
+    await asc(_replay([_rate_limited(retry_after)], calls))._get("/apps")
+
+    assert waits == [waited]
+    assert len(calls) == 2
+
+
 async def test_a_retry_after_http_date_falls_back_to_the_exponential_delay(asc):
     calls: list[httpx.Request] = []
     client = asc(_replay(

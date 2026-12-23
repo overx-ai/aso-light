@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from app.services.asa.client import ASAClient, ASA_API_BASE
-from app.services.asa.errors import ASAAPIError
+from app.services.asa.errors import ASAAPIError, asa_error_detail
 
 
 def _build_client(handler) -> ASAClient:
@@ -84,3 +84,17 @@ def test_get_all_pages_handles_pagination():
     assert len(rows) == 1500
     assert rows[0]["id"] == 0
     assert rows[-1]["id"] == 1499
+
+
+async def test_a_long_rate_limit_fails_at_once_with_a_clear_text():
+    asked: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        asked.append(req)
+        return httpx.Response(429, headers={"Retry-After": "3600"})
+
+    with pytest.raises(ASAAPIError) as caught:
+        await _build_client(handler).request("GET", "/me/acl")
+
+    assert len(asked) == 1
+    assert asa_error_detail(caught.value) == "Apple Ads: Too many requests. Try again later."

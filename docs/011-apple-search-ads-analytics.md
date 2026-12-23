@@ -172,7 +172,7 @@ ASA credential management lives in the Settings page (under the existing credent
 
 - **Token TTL**: access tokens expire 1h; client_secret JWT TTL is set to 2h so it outlives the token window. Cached per-process — parallel workers each maintain their own cache.
 - **X-AP-Context header**: must match the orgId of the campaign being queried; `ASAClient` sets it per-call.
-- **Apple rate limits**: 429 → backoff up to 5 retries (separate from the ASC 150ms throttle).
+- **Apple rate limits**: 429 → backoff up to 5 retries (separate from the ASC 150ms throttle); a `Retry-After` above 60 s ends the request at once.
 - **Date range**: search-term granularity data older than 90 days is not available from the ASA API.
 - **adam_id linkage**: `ASACampaign.app_adam_id` (Apple's numeric app ID) is matched against `App.asc_app_id` to scope per-app queries; unlinked campaigns show in credential-level views only.
 

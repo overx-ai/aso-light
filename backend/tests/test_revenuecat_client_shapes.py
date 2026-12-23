@@ -17,7 +17,8 @@ import pytest
 from app.api.v1.clone import _IAP_TYPE_TO_RC
 from app.services.revenuecat import client as client_module
 from app.services.revenuecat.client import RevenueCatClient
-from app.services.revenuecat.errors import RevenueCatAPIError
+from app.services.retry_after import retry_after_seconds
+from app.services.revenuecat.errors import RevenueCatAPIError, RevenueCatRateLimitError
 from app.services.revenuecat.swap import RevenueCatProductSwap
 
 API_HOST = "api.revenuecat.com"
@@ -315,7 +316,21 @@ async def test_the_key_is_sent_only_to_revenuecat(connect, next_page):
 def test_the_wait_after_a_429(header, delay):
     answer = httpx.Response(429, headers={"Retry-After": header})
 
-    assert RevenueCatClient._retry_delay(answer, attempt=1) == delay
+    assert retry_after_seconds(answer, default=2.0) == delay
+
+
+async def test_a_long_rate_limit_fails_at_once_and_stops_the_next_request_too(connect):
+    asked: list[httpx.Request] = []
+
+    def limited(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        return httpx.Response(429, headers={"Retry-After": "3600"})
+
+    client = connect(limited)
+    for _ in range(2):
+        with pytest.raises(RevenueCatRateLimitError, match="RevenueCat: Too many requests.*60 minutes"):
+            await client.list_apps()
+    assert len(asked) == 1
 
 
 async def test_holders_expose_their_products_as_a_plain_list(connect):

@@ -23,6 +23,11 @@ from app.services.revenuecat.errors import (
     RevenueCatRateLimitError,
     RevenueCatResponseError,
 )
+from app.services.retry_after import (
+    MAX_RATE_LIMIT_WAIT_SECONDS,
+    rate_limited_detail,
+    retry_after_seconds,
+)
 
 if TYPE_CHECKING:
     from app.models.revenuecat_credential import RevenueCatCredential
@@ -67,6 +72,7 @@ class RevenueCatClient:
         async with self._rate_lock:
             now = time.time()
             if now < self._backoff_until:
+                self._raise_if_too_long(self._backoff_until - now)
                 await asyncio.sleep(self._backoff_until - now)
             elapsed = time.time() - self._last_request_at
             if elapsed < _MIN_REQUEST_INTERVAL:
@@ -74,12 +80,9 @@ class RevenueCatClient:
             self._last_request_at = time.time()
 
     @staticmethod
-    def _retry_delay(response: httpx.Response, attempt: int) -> float:
-        default = _BACKOFF_BASE * (2 ** attempt)
-        try:
-            return float(response.headers.get("Retry-After", default))
-        except ValueError:  # HTTP also allows a date here
-            return default
+    def _raise_if_too_long(wait: float) -> None:
+        if wait > MAX_RATE_LIMIT_WAIT_SECONDS:
+            raise RevenueCatRateLimitError({"message": rate_limited_detail(wait)}, retry_after=wait)
 
     async def _request(
         self, method: str, path: str, **kwargs: Any
@@ -96,12 +99,13 @@ class RevenueCatClient:
                 ) from exc
 
             if response.status_code == 429:
-                retry_after = self._retry_delay(response, attempt)
-                self._backoff_until = time.time() + retry_after
+                retry_after = retry_after_seconds(response, _BACKOFF_BASE * (2 ** attempt))
+                self._backoff_until = max(self._backoff_until, time.time() + retry_after)
                 logger.warning(
                     "RevenueCat rate limited, backing off %.1fs (attempt %d/%d)",
                     retry_after, attempt + 1, _MAX_RETRIES,
                 )
+                self._raise_if_too_long(retry_after)
                 await asyncio.sleep(retry_after)
                 continue
 
