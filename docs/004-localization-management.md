@@ -46,7 +46,7 @@ POST /v1/inAppPurchaseLocalizations
 PATCH /v1/inAppPurchaseLocalizations/{id}
 ```
 
-**Important**: IAP localizations can only be **listed** via the v2 API (`/v2/inAppPurchases/{id}` with `include=`). The nested path `/v1/inAppPurchases/{id}/inAppPurchaseLocalizations` does **not** exist. Create and update still use v1 top-level resources.
+**Important**: IAP localizations can only be **listed** via the v2 API, as the paged list above. Do not use `?include=inAppPurchaseLocalizations`: Apple caps included records ([bug 096](bugs/096-iap-texts-beyond-the-first-page-are-missed.md)). The same path under `/v1` does **not** exist. Create and update still use v1 top-level resources.
 
 **File**: `backend/app/services/asc/pricing.py` — `ASCPricingService`
 
@@ -61,7 +61,7 @@ PATCH /v1/inAppPurchaseLocalizations/{id}
 | `list_subscription_localizations(sub_id)` | GET v1 nested relationship |
 | `create_subscription_localization(sub_id, locale, name, desc)` | POST v1 |
 | `update_subscription_localization(loc_id, name, desc)` | PATCH v1 |
-| `list_iap_localizations(iap_id)` | GET v2 with include (see above) |
+| `list_iap_localizations(iap_id)` | GET v2 paged list (see above) |
 | `create_iap_localization(iap_id, locale, name, desc)` | POST v1 |
 | `update_iap_localization(loc_id, name, desc)` | PATCH v1 |
 

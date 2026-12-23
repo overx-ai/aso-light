@@ -588,12 +588,12 @@ class ASCPricingService:
         v2. Not ``?include=inAppPurchaseLocalizations``: Apple silently caps included records.
 
         Returns:
-            List of JSON:API resource objects with locale, name, description.
+            List of JSON:API resource objects with locale, name, description, state.
         """
         return await self.client._get_all_pages(
             f"{self.base_v2}/inAppPurchases/{iap_id}/inAppPurchaseLocalizations",
             params={
-                "fields[inAppPurchaseLocalizations]": "locale,name,description",
+                "fields[inAppPurchaseLocalizations]": "locale,name,description,state",
                 "limit": 200,
             },
         )

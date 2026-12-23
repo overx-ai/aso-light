@@ -25,6 +25,8 @@ From reading the code and Apple's documentation, not tried against Apple. Open a
 
 ## Fix
 
+Do this together with [bug 114](114-review-calls-use-a-doubled-version-in-the-address.md), which is in the same file.
+
 - Send the update as a POST with the review id, through `create_response`, and drop `update_response`.
 - The answer can carry another response id. Record it for the review and forget the old one, or the next update or delete is refused with 404.
 

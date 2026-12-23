@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — every text of an in-app purchase is read (2026-12-23)
+- With many languages, some texts could be missing: saving them failed and a clone copied only part ([bug 096](bugs/096-iap-texts-beyond-the-first-page-are-missed.md)).
+
 ### Fixed — iPhone texts and screenshots no longer go to the Mac version (2026-12-23)
 - An app with an iPhone and a Mac version in preparation is edited through its iPhone version only. Before, the newer one was used ([bug 094](bugs/094-ios-texts-can-go-to-the-mac-version.md)).
 - **After this update, sync the metadata of each app once.** Until then the version texts (description, keywords and so on) are read-only, because the stored version could be the Mac one.

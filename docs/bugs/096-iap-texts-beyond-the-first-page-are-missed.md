@@ -1,7 +1,7 @@
 ---
 id: 096
 title: "Texts of an in-app purchase with many languages may be read only in part"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23
@@ -26,6 +26,7 @@ Reproduced with a fake Apple that includes 10 texts; how many the real one inclu
 ## Fix
 
 - The texts are read from Apple's own list, `GET /v2/inAppPurchases/{id}/inAppPurchaseLocalizations`, with all pages. The page, a bulk save, the clone and the ownership check all use it, in REST and MCP.
+- The state of each text is read too, so a rejected one can be told apart. It was always empty for in-app purchases.
 - The other `include=` reads were checked. Only screenshot sets include a list too. A set holds at most 10, and the request now asks for up to 50. The rest include single records or follow pages.
 
 ## Regression test

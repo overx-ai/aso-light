@@ -38,6 +38,9 @@ async def test_every_text_is_read(monkeypatch):
     apple = _Apple(monkeypatch, _answer)
     found = await ASCPricingService(apple.client).list_iap_localizations("IAP_1")
     assert [item["attributes"]["locale"] for item in found] == LOCALES
+    # The v1 path does not exist at Apple; the fake would answer it all the same.
+    assert [r.url.path for r in apple.requests] == ["/v2/inAppPurchases/IAP_1/inAppPurchaseLocalizations"] * 2
+    assert "state" in apple.requests[0].url.params["fields[inAppPurchaseLocalizations]"].split(",")
 
 
 async def test_a_bulk_save_updates_a_text_from_the_second_page(monkeypatch):
