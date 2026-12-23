@@ -8,7 +8,7 @@ from collections.abc import Mapping
 
 from app.schemas.listing import ListingProposal
 from app.services.keyword_intel.packer import KEYWORD_SEPARATOR
-from app.services.keyword_intel.tokenize import holds, terms, words
+from app.services.keyword_intel.tokenize import holds, keyword_words, terms
 from app.services.metadata.translate import LISTING_PROPOSALS
 from app.services.metadata.validation import validate_field
 
@@ -21,8 +21,7 @@ def keyword_tokens(keywords: str | None) -> list[str]:
 
 
 def proposal_words(proposal: ListingProposal) -> list[str]:
-    keyword_words = [w for token in keyword_tokens(proposal.keywords) for w in words(token)]
-    return [*words(proposal.name), *words(proposal.subtitle), *keyword_words]
+    return [word for field in PROPOSAL_FIELDS for word in keyword_words(getattr(proposal, field))]
 
 
 def is_valid_proposal(proposal: ListingProposal) -> bool:

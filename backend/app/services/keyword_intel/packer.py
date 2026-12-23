@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
-from app.services.keyword_intel.tokenize import holds, terms, words
+from app.services.keyword_intel.tokenize import holds, spelled_keyword_words, terms
 from app.services.metadata.validation import FIELD_CHAR_LIMITS
 
 KEYWORDS_FIELD = "keywords"
@@ -30,16 +30,18 @@ def pack_keywords(
     limit: int = FIELD_CHAR_LIMITS[KEYWORDS_FIELD],
 ) -> list[str]:
     """Greedy by value per character. Words, not phrases: Apple combines field words itself."""
-    word_value: dict[str, float] = {}
+    # Folded word -> the value and the spelling of its best candidate.
+    best: dict[str, tuple[float, str]] = {}
     for candidate in candidates:
-        for word in words(candidate.term):
-            if not holds(exclude, terms(word)):
-                word_value[word] = max(word_value.get(word, 0.0), candidate.value)
+        for word, spelling in spelled_keyword_words(candidate.term):
+            if holds(exclude, terms(word)) or (word in best and best[word][0] >= candidate.value):
+                continue
+            best[word] = (candidate.value, spelling)
 
-    ranked = sorted(word_value.items(), key=lambda kv: (-kv[1] / len(kv[0]), kv[0]))
+    ranked = sorted(best.values(), key=lambda found: (-found[0] / len(found[1]), found[1]))
     packed: list[str] = []
     length = 0
-    for word, value in ranked:
+    for value, word in ranked:
         if value <= 0:
             continue
         added = len(word) + (len(KEYWORD_SEPARATOR) if packed else 0)

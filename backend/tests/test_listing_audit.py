@@ -9,7 +9,7 @@ from app.schemas.listing import ListingProposal
 from app.services.aso_check.audit import audit
 from app.services.keyword_intel.packer import PackCandidate, pack_storefront
 from app.services.keyword_intel.tokenize import words
-from app.services.listing.proposals import covered_popularity
+from app.services.listing.proposals import covered_popularity, is_valid_proposal
 
 
 def _codes(*, name: str = "N" * 20, subtitle: str = "S" * 20, keywords: str) -> list[tuple[str, str]]:
@@ -41,7 +41,7 @@ def test_words_already_in_the_name_are_redundant():
 
 
 def test_a_word_repeated_across_phrases_is_a_duplicate():
-    assert _flagged("kw-duplicate", keywords="sleep timer,Sleep sounds,l'eau,l'air") == {"sleep"}
+    assert _flagged("kw-duplicate", keywords="sleep timer,Sleep sounds,l'eau,l'air,7 day,7 min") == {"sleep", "7"}
 
 
 @pytest.mark.parametrize("word", ["ध्यान", "टाइमर", "ทำสมาธิ", "தியானம்", "سَلام", "نیم\u200cفاصله", "café", "冥想", "сон"])
@@ -85,3 +85,32 @@ def test_a_term_inside_a_name_without_spaces_is_already_there(name, term):
 
 def test_a_word_inside_another_keyword_is_not_a_repeat():
     assert _flagged("kw-duplicate", keywords="睡眠音,睡眠") == set()
+
+
+def _packed(*terms: str, name: str = "") -> set[str]:
+    fields = pack_storefront(
+        {"xx": [PackCandidate(term, 80, 10) for term in terms]},
+        names_by_locale={"xx": name}, subtitles_by_locale={},
+    )
+    return set(fields["xx"].split(",")) - {""}
+
+
+@pytest.mark.parametrize(("terms", "packed"), [
+    (["l'eau calme"], {"eau", "calme"}),
+    (["Fußball Ergebnisse"], {"fußball", "ergebnisse"}),
+    (["ΎΠΝΟΣ:ΧΑΛΑΡΩΣΗ"], {"ύπνος", "χαλαρωση"}),
+    (["İstanbul"], {"istanbul"}),
+    (["7 minute workout"], {"7", "minute", "workout"}),
+    (["Fußball", "Fussball"], {"fußball"}),
+])
+def test_packed_words_keep_their_spelling_without_elision_leftovers(terms, packed):
+    assert _packed(*terms) == packed
+
+
+def test_a_word_of_the_name_in_another_spelling_is_not_packed():
+    assert _packed("Fußball Tore", name="FUSSBALL") == {"tore"}
+
+
+@pytest.mark.parametrize(("keywords", "valid"), [("l'eau,l'air", True), ("l'eau,eau", False), ("fußball,fussball", False)])
+def test_elision_leftovers_do_not_make_a_proposal_repeat_itself(keywords, valid):
+    assert is_valid_proposal(ListingProposal(name="D'une voix", subtitle="Respire d'abord", keywords=keywords)) is valid

@@ -28,6 +28,26 @@ def words(text: str | None) -> list[str]:
     return _WORD.findall(_fold(text or ""))
 
 
+def _is_leftover(word: str) -> bool:
+    return len(word) == 1 and word.isascii() and word.isalpha()
+
+
+def keyword_words(text: str | None) -> list[str]:
+    """``words`` without elision leftovers: the "l" of "l'eau" is no keyword."""
+    return [word for word in words(text) if not _is_leftover(word)]
+
+
+def spelled_keyword_words(text: str | None) -> list[tuple[str, str]]:
+    """``keyword_words``, each with its lower-case spelling to show: ``words`` turns "Fußball" into
+    "fussball" and "ύπνος" into "ύπνοσ"."""
+    # Split first: lower() writes the "Σ" of "ΎΠΝΟΣ:ΧΑΛΑΡΩΣΗ" as "σ", because it looks past the colon.
+    return [
+        (word, unicodedata.normalize("NFC", written.lower()).replace("i\u0307", "i"))
+        for written in _WORD.findall(unicodedata.normalize("NFC", text or ""))
+        for word in keyword_words(written)
+    ]
+
+
 def segments(text: str | None) -> list[list[str]]:
     return [toks for seg in _SEGMENT_BREAK.split(text or "") if (toks := words(seg))]
 

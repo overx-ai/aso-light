@@ -15,7 +15,7 @@ from typing import Literal, Protocol
 
 from app.data.stopwords import language_of, stopwords_for_locales
 from app.models.metadata import AppMetadataLocalization
-from app.services.keyword_intel.tokenize import SEARCH_MODIFIERS, holds, terms, words
+from app.services.keyword_intel.tokenize import SEARCH_MODIFIERS, holds, keyword_words, terms, words
 from app.services.metadata.validation import FIELD_CHAR_LIMITS, is_valid_url
 
 Severity = Literal["error", "warning", "info"]
@@ -36,11 +36,6 @@ class Issue:
 UNDERUSE_FRACTION = 0.5
 
 _SPACES_AT_COMMA = re.compile(r"(?<=,)\s+|\s+(?=,)")
-
-
-def _keyword_words(value: str | None) -> list[str]:
-    """Single words: Apple combines them itself. Elision leftovers ("l" of "l'eau") are skipped."""
-    return [w for w in words(value) if len(w) > 1 or not w.isascii()]
 
 
 def _row_for(
@@ -226,7 +221,7 @@ def _check_keyword_quality(
     by_locale_ai = {r.locale: r for r in app_info}
 
     for ver in versions:
-        counts = Counter(_keyword_words(ver.keywords))
+        counts = Counter(keyword_words(ver.keywords))
         out.extend(_check_wasted_characters(ver.locale, ver.keywords or "", counts))
         for kw, n in counts.items():
             if n > 1:
@@ -364,7 +359,7 @@ def repeated_between_locales(store: str, listings: Sequence[_Texts]) -> list[Iss
     first, *others = listings
     seen = {*words(first.name), *words(first.subtitle), *words(first.keywords)}
     for listing in others:
-        found = list(dict.fromkeys(_keyword_words(listing.keywords)))
+        found = list(dict.fromkeys(keyword_words(listing.keywords)))
         if repeats := [word for word in found if word in seen]:
             out.append(Issue(
                 severity="info", locale=listing.locale, field="keywords", code="kw-repeated-locale",

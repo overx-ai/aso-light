@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — suggested keyword fields keep the spelling of words (2026-12-23)
+- "Fußball" and "ύπνος" are no longer rewritten, and "l'eau" no longer leaves a lone "l" in the field or drops a good proposal ([bug 099](bugs/099-packed-keywords-have-altered-spelling.md)).
+
 ### Fixed — Hindi, Thai and Tamil words tracked from the metadata grid stay whole (2026-12-23)
 - A word keeps the vowel sign at its end ([bug 098](bugs/098-metadata-grid-cuts-hindi-words.md)). Planned price changes of a cloned in-app purchase were fixed with bug 087 ([bug 100](bugs/100-iap-clone-drops-scheduled-price-changes.md)).
 
