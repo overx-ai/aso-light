@@ -60,6 +60,11 @@ import type {
   RCProduct,
 } from "@/types";
 
+// An App Store and a Google Play product can share one store identifier.
+function productLabel(p: { id?: string; store_identifier?: string }) {
+  return p.store_identifier ? `${p.store_identifier} (${p.id})` : (p.id ?? "");
+}
+
 // ---------------------------------------------------------------------------
 // Entitlements
 // ---------------------------------------------------------------------------
@@ -85,7 +90,7 @@ function EntitlementsPanel({ appId }: { appId: string }) {
     () =>
       (productsQuery.data ?? []).map((p) => ({
         value: p.id,
-        label: `${p.store_identifier} (${p.id})`,
+        label: productLabel(p),
       })),
     [productsQuery.data],
   );
@@ -201,14 +206,14 @@ function EntitlementsPanel({ appId }: { appId: string }) {
                     </ActionIcon>
                   </Tooltip>
                   {(ent.products ?? []).map((p) => (
-                    <Tooltip key={p.id} label={`Detach ${p.store_identifier}`}>
+                    <Tooltip key={p.id} label={`Detach ${productLabel(p)}`}>
                       <ActionIcon
                         variant="subtle"
                         color="orange"
                         onClick={() =>
                           confirmAction({
                             title: "Detach product",
-                            message: `Detach ${p.store_identifier ?? p.id} from the entitlement "${ent.lookup_key}"? People who bought this product can lose the access they paid for.`,
+                            message: `Detach ${productLabel(p)} from the entitlement "${ent.lookup_key}"? People who bought this product can lose the access they paid for.`,
                             destructive: true,
                             onConfirm: () =>
                               detach.mutate({
@@ -218,7 +223,7 @@ function EntitlementsPanel({ appId }: { appId: string }) {
                               }),
                           })
                         }
-                        aria-label={`Detach ${p.store_identifier ?? p.id}`}
+                        aria-label={`Detach ${productLabel(p)} from ${ent.lookup_key}`}
                       >
                         <IconUnlink size={16} />
                       </ActionIcon>
@@ -325,11 +330,13 @@ function EntitlementsPanel({ appId }: { appId: string }) {
 function PackageRow({
   appId,
   offeringId,
+  offeringKey,
   pkg,
   productOptions,
 }: {
   appId: string;
   offeringId: string;
+  offeringKey: string;
   pkg: RCPackage;
   productOptions: { value: string; label: string }[];
 }) {
@@ -367,14 +374,14 @@ function PackageRow({
             </ActionIcon>
           </Tooltip>
           {(pkg.products ?? []).map((p) => (
-            <Tooltip key={p.id} label={`Detach ${p.store_identifier}`}>
+            <Tooltip key={p.id} label={`Detach ${productLabel(p)}`}>
               <ActionIcon
                 variant="subtle"
                 color="orange"
                 onClick={() =>
                   confirmAction({
                     title: "Detach product",
-                    message: `Detach ${p.store_identifier ?? p.id} from the package "${pkg.lookup_key}"? Apps that show this package stop selling the product there.`,
+                    message: `Detach ${productLabel(p)} from the package "${pkg.lookup_key}" of the offering "${offeringKey}"? Apps that show this package stop selling the product there.`,
                     destructive: true,
                     onConfirm: () =>
                       detach.mutate({
@@ -385,7 +392,7 @@ function PackageRow({
                       }),
                   })
                 }
-                aria-label={`Detach ${p.store_identifier ?? p.id}`}
+                aria-label={`Detach ${productLabel(p)} from ${pkg.lookup_key} of ${offeringKey}`}
               >
                 <IconUnlink size={16} />
               </ActionIcon>
@@ -478,6 +485,20 @@ function OfferingCard({
   const [pkgKey, setPkgKey] = useState("");
   const [pkgName, setPkgName] = useState("");
 
+  const makeCurrentLabel = offering.is_current
+    ? "Current offering"
+    : offering.is_archived
+      ? "Archived: apps do not receive this offering"
+      : "Make current";
+
+  const nothingToSellWarning = () => {
+    if (!packagesQuery.data)
+      return " Its packages are not loaded, so check first that it has something to sell.";
+    return packagesQuery.data.every((pkg) => pkg.products?.length === 0)
+      ? " It has no products, so those apps would have nothing to sell."
+      : "";
+  };
+
   const handleCreatePkg = () =>
     createPkg.mutate(
       {
@@ -513,20 +534,14 @@ function OfferingCard({
           ) : null}
         </Group>
         <Group gap="xs">
-          <Tooltip
-            label={offering.is_current ? "Current offering" : "Make current"}
-          >
+          <Tooltip label={makeCurrentLabel}>
             <ActionIcon
               variant="subtle"
               color={offering.is_current ? "yellow" : "gray"}
               onClick={() =>
                 confirmAction({
                   title: "Make current",
-                  message: `Make "${offering.lookup_key}" the current offering${currentKey ? ` instead of "${currentKey}"` : ""}? Apps show it by default from then on.${
-                    packagesQuery.data?.length === 0
-                      ? " It has no packages, so those apps would have nothing to sell."
-                      : ""
-                  }`,
+                  message: `Make "${offering.lookup_key}" the current offering${currentKey ? ` instead of "${currentKey}"` : ""}? Apps show it by default from then on.${nothingToSellWarning()}`,
                   onConfirm: () =>
                     update.mutate({
                       appId,
@@ -535,8 +550,8 @@ function OfferingCard({
                     }),
                 })
               }
-              disabled={offering.is_current ?? false}
-              aria-label={`Make ${offering.lookup_key} current`}
+              disabled={!!offering.is_current || !!offering.is_archived}
+              aria-label={`${makeCurrentLabel}: ${offering.lookup_key}`}
             >
               {offering.is_current ? (
                 <IconStarFilled size={16} />
@@ -569,6 +584,7 @@ function OfferingCard({
               key={pkg.id}
               appId={appId}
               offeringId={offering.id}
+              offeringKey={offering.lookup_key}
               pkg={pkg}
               productOptions={productOptions}
             />
@@ -628,7 +644,7 @@ function OfferingsPanel({ appId }: { appId: string }) {
     () =>
       (productsQuery.data ?? []).map((p) => ({
         value: p.id,
-        label: `${p.store_identifier} (${p.id})`,
+        label: productLabel(p),
       })),
     [productsQuery.data],
   );
@@ -732,7 +748,7 @@ function OfferingsPanel({ appId }: { appId: string }) {
           />
           <Switch
             label="Make this the current offering"
-            description="Apps show it by default at once, and it has no packages to sell yet."
+            description="Apps show it by default, and it has no packages to sell yet."
             checked={isCurrent}
             onChange={(e) => setIsCurrent(e.currentTarget.checked)}
           />

@@ -1,7 +1,7 @@
 ---
 id: 112
 title: "Three RevenueCat actions run without a question"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23
@@ -29,8 +29,8 @@ Bug 054 covered archive and delete on this page, not these three.
 
 ## Fix
 
-- `confirmAction` before each of the three. The question names the product and the entitlement or package, or the new and the old current offering, and says what customers notice.
-- "Make current" also warns when the offering has no packages, because apps would have nothing to sell. The same note is in the "New offering" form.
+- `confirmAction` before each of the three. The question names the product with its RevenueCat id (an App Store and a Google Play product can share one store id) and the entitlement, or the package and its offering, or the new and the old current offering, and says what customers notice.
+- "Make current" also warns when the offering has no products, because apps would have nothing to sell, and says so when its packages are not loaded. It is off for an archived offering, which apps never receive. A similar note is in the "New offering" form.
 - The icon buttons have names for screen readers.
 
 ## Regression test

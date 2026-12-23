@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — RevenueCat asks before risky changes (2026-12-23)
+- Detaching a product from an entitlement or a package, and changing the current offering, ran on one click. All three ask first and say what customers notice. An archived offering cannot be made current ([bug 112](bugs/112-revenuecat-actions-run-without-a-question.md)).
+
 ### Fixed — a save never takes the app off sale everywhere (2026-12-23)
 - Saving availability turns countries on first, and turns the others off only if a country that should stay on is on. Countries Apple does not list for the app are shown as "Not available" and no longer count ([bug 110](bugs/110-off-sale-check-can-be-bypassed.md)).
 
