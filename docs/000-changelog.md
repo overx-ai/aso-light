@@ -12,6 +12,10 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a failed popularity lookup is unknown, not 0 (2026-12-23)
+- When Apple refuses a search-hints request, the keyword's popularity is "Unknown". A 0 is no longer saved over a known score, and keyword packs name the terms they had to leave out ([bug 090](bugs/090-failed-hints-lookup-scores-popularity-zero.md)).
+- `keyword_intel_refresh_providers` reports `failed_lookups`; keyword suggestions answer with an error instead of an empty list.
+
 ### Fixed — a late AI draft no longer lands on another review (2026-12-23)
 - A reply draft or translation that arrives after you opened another review is dropped, and a draft no longer replaces text you typed ([bug 085](bugs/085-late-ai-draft-lands-on-another-review.md)).
 - Typed replies survive a refresh.

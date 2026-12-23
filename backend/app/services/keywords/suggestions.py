@@ -19,6 +19,8 @@ from app.services.keywords.throttle import itunes_throttle
 
 logger = logging.getLogger(__name__)
 
+_ERROR_KEYS = ("errorMessage", "error", "errors", "failureType", "customerMessage")
+
 
 class ITunesSuggestionsService:
     """Get keyword suggestions from iTunes Search Hints API."""
@@ -98,14 +100,7 @@ class ITunesSuggestionsService:
                 )
                 raise ITunesSearchError from exc
 
-            suggestions: list[str] = []
-            for item in self._parse_hints(response):
-                if isinstance(item, dict):
-                    value = item.get("term", "")
-                    if value:
-                        suggestions.append(value)
-                elif isinstance(item, str) and item:
-                    suggestions.append(item)
+            suggestions = self._parse_hints(response)
 
             if not suggestions:
                 # A silent [] is indistinguishable from "Apple has no hints" —
@@ -121,11 +116,11 @@ class ITunesSuggestionsService:
             return suggestions
 
     @staticmethod
-    def _parse_hints(response: httpx.Response) -> list[Any]:
+    def _parse_hints(response: httpx.Response) -> list[str]:
         """Decode the hints response, handling both JSON and Apple's plist XML."""
         body = response.content
         try:
-            data = response.json()
+            data: Any = response.json()
         except ValueError:
             try:
                 data = plistlib.loads(body)
@@ -133,8 +128,13 @@ class ITunesSuggestionsService:
                 logger.warning("iTunes hints API returned unparseable body (%d bytes)", len(body))
                 raise ITunesSearchError from exc
         # Apple also says "no hints" with a bare empty array.
-        hints = data.get("hints", []) if isinstance(data, dict) else data
-        if not isinstance(hints, list) or (hints and hints is data):
+        if isinstance(data, dict) and not any(data.get(key) for key in _ERROR_KEYS):
+            data = [] if data.get("hints") is None else data["hints"]
+        hints: list[str] = []
+        if isinstance(data, list):
+            terms = [entry.get("term") if isinstance(entry, dict) else entry for entry in data]
+            hints = [term for term in terms if isinstance(term, str) and term]
+        if data != [] and not hints:
             logger.warning("iTunes hints API returned an unusable body (%d bytes)", len(body))
             raise ITunesSearchError
         return hints

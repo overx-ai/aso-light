@@ -89,11 +89,12 @@ async def run_providers(
             )
             skipped[instance.name] = str(exc)
             continue
+        finally:
+            failed_lookups += instance.failed_lookups
         written = await upsert_intel(session, app_id, rows)
         await instance.after_upsert(session)
         by_source[instance.name] = written
         total += written
-        failed_lookups += instance.failed_lookups
 
     logger.info(
         "Keyword-intel refresh app=%s wrote=%d by_source=%s skipped=%s failed_lookups=%d",

@@ -230,21 +230,29 @@ def test_a_term_whose_hints_failed_is_unknown_and_keeps_its_stored_variant():
     run_async(go())
 
 
-def test_brainstorm_where_every_search_failed_keeps_the_stored_one():
+every_lookup_failed = pytest.mark.parametrize("outage", [
+    {"search": PartlyRefusedSearch(lambda _term: True)}, {"hints": RefusedHints("")},
+], ids=["search", "hints"])
+
+
+@every_lookup_failed
+def test_brainstorm_where_every_lookup_failed_keeps_the_stored_one(outage):
     async def go():
         app_id = await _seed()
         async with async_session_factory() as session:
             app = await session.get(App, app_id)
             await _service(session, app).brainstorm()
             before = await _service(session, app).stored_brainstorm()
-            refused = _service(session, app, search=PartlyRefusedSearch(lambda _term: True))
+            clear_hint_cache()
+            refused = _service(session, app, **outage)
             with pytest.raises(ITunesSearchError):
                 await refused.brainstorm()
             assert await refused.stored_brainstorm() == before
     run_async(go())
 
 
-def test_first_brainstorm_where_every_search_failed_pays_and_stores_nothing():
+@every_lookup_failed
+def test_first_brainstorm_where_every_lookup_failed_pays_and_stores_nothing(outage):
     async def go():
         app_id = await _seed()
         translator = FakeTranslator()
@@ -255,7 +263,7 @@ def test_first_brainstorm_where_every_search_failed_pays_and_stores_nothing():
             await session.flush()
             session.add(KeywordTracking(app_id=app.id, keyword_id=keyword.id))
             await session.flush()
-            refused = _service(session, app, translator, PartlyRefusedSearch(lambda _term: True))
+            refused = _service(session, app, translator, **outage)
             with pytest.raises(ITunesSearchError):
                 await refused.brainstorm()
             assert translator.calls == []

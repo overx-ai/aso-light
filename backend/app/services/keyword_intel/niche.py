@@ -37,6 +37,8 @@ GIANT_MIN_SHARED_WORDS = 2
 # One product to a searcher. Difficulty still compares the exact words, as Apple ranks them.
 PRODUCT_SYNONYMS = dict.fromkeys(("maker", "makers", "generator", "generators", "creator", "creators"), "maker")
 LONG_TAIL_LETTERS = string.ascii_lowercase
+# A refused scan would otherwise still ask 26 long-tail probes per seed and one per term.
+HINTS_MAX_CONSECUTIVE_FAILURES = 5
 TOP_TITLES_SHOWN = 5
 # Narrower than tokenize's segment break: people do search "bed & breakfast" and "24/7 gym".
 _TITLE_PUNCTUATION = re.compile(r"[:|,·•–—]|\s-\s")
@@ -138,17 +140,32 @@ def opportunity(popularity: int, difficulty: int, real_apps: int) -> int:
 
 class _MemoSuggestions:
     """Popularity walks of terms sharing a seed repeat the same prefixes; one scan asks once.
-    Stores the in-flight task, not the result, so concurrent walks share one request."""
+    Stores the in-flight task, not the result, so concurrent walks share one request.
+    A failure is not kept: every term of a seed starts with the same prefixes, so one timeout
+    would leave the whole scan unknown."""
 
     def __init__(self, inner: _Suggestions) -> None:
         self._inner = inner
         self._seen: dict[tuple[str, str], asyncio.Future[list[str]]] = {}
+        self._failures = 0
 
     async def get_suggestions(self, term: str, country: str = "us") -> list[str]:
         key = (term, country)
         if key not in self._seen:
-            self._seen[key] = asyncio.ensure_future(self._inner.get_suggestions(term, country))
+            if self._failures >= HINTS_MAX_CONSECUTIVE_FAILURES:
+                raise ITunesSearchError
+            self._seen[key] = asyncio.ensure_future(self._ask(key))
         return await self._seen[key]
+
+    async def _ask(self, key: tuple[str, str]) -> list[str]:
+        try:
+            found = await self._inner.get_suggestions(*key)
+        except ITunesSearchError:
+            self._failures += 1
+            del self._seen[key]
+            raise
+        self._failures = 0
+        return found
 
 
 def _normalize(seeds: Sequence[str]) -> list[str]:

@@ -146,7 +146,9 @@ def results_difficulty(results: Sequence[dict], term: str) -> tuple[int, list[st
 def blend_popularity(*, asa: int | None, hints: int | None) -> tuple[int | None, str | None]:
     if asa is not None and asa > ASA_POPULARITY_FLOOR:
         return asa, POPULARITY_SOURCE_ASA
-    return hints, None if hints is None else POPULARITY_SOURCE_HINTS
+    if hints is None:
+        return None, None
+    return hints, POPULARITY_SOURCE_HINTS
 
 
 @dataclass(slots=True)
@@ -158,8 +160,8 @@ class VariantPick:
 
 
 def pick_variant(scored: dict[str, int | None]) -> VariantPick:
-    """A variant whose lookup failed (``None``) never beats one with a known score."""
-    ranked = sorted(scored.items(), key=lambda kv: (kv[1] is None, -(kv[1] or 0)))
+    """A failed lookup (``None``) loses to a positive score but beats 0: that variant may be searched."""
+    ranked = sorted(scored.items(), key=lambda kv: (-(kv[1] or 0), kv[1] is not None))
     best, score = ranked[0]
     return VariantPick(
         best=best,
@@ -333,11 +335,11 @@ class FreeKeywordIntel:
         for seed in seeds:
             prefix = seed.casefold().strip()
             seed_score = await self.popularity(prefix, storefront)
+            if seed_score is None:
+                continue
             try:
                 hints = await self._suggestions.get_suggestions(prefix, storefront.lower())
             except ITunesSearchError:
-                continue
-            if seed_score is None:
                 continue
             for position, hint in enumerate(hints):
                 term = hint.casefold().strip()
@@ -394,9 +396,7 @@ class FreeKeywordIntel:
                 )
                 for term, p in zip(terms, picks)
             )
-            validated = sorted(
-                (p for p in picks if p.score), key=lambda p: -p.score,
-            )
+            validated = sorted((p for p in picks if p.score), key=lambda p: -p.score)
             looked_up = {
                 p.best: await self.popularity(p.best, storefront) for p in validated
             }
@@ -555,13 +555,14 @@ class FreeIntelProvider(KeywordIntelProvider):
         answered = False
         for storefront, group in by_storefront.items():
             result = await intel.score_terms(
-                [k.text for k in group], storefront,
+                # One text tracked in two locales of a storefront shares one cache row.
+                list(dict.fromkeys(k.text for k in group)), storefront,
                 asa_popularity=await asa_popularity_by_term(session, app_id, storefront),
                 brand=brand,
             )
-            for keyword, score in zip(group, result.scores):
+            for score in result.scores:
                 row = KeywordIntel(
-                    keyword=keyword.text,
+                    keyword=score.term,
                     locale=storefront,
                     source=SOURCE_NAME,
                     volume_score=score.popularity,
@@ -569,15 +570,18 @@ class FreeIntelProvider(KeywordIntelProvider):
                     raw_score=score.hints_popularity,
                     popularity_source=score.popularity_source,
                 )
-                if score.hints_popularity is not None:
-                    self._hints_by_keyword_id[keyword.id] = score.hints_popularity
                 if score.hints_popularity is not None or score.difficulty is not None:
                     answered = True
                 if score.hints_popularity is None or score.difficulty is None:
                     self.failed_lookups += 1
-                    _keep_last_known(row, stored.get((keyword.text, storefront)))
-                rows.append(row)
-        if rows and not answered:
+                    _keep_last_known(row, stored.get((score.term, storefront)))
+                if row.volume_score is not None or row.difficulty_score is not None:
+                    rows.append(row)
+            hints = {s.term: s.hints_popularity for s in result.scores}
+            self._hints_by_keyword_id.update(
+                (k.id, hints[k.text]) for k in group if hints[k.text] is not None
+            )
+        if self.failed_lookups and not answered:
             raise ITunesSearchError
         return rows
 

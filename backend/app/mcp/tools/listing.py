@@ -51,8 +51,9 @@ async def listing_brainstorm(
     tracked terms get native variants per live locale (billed AI translations).
     Returns the stored result unless ``refresh`` or nothing is stored yet.
     ``competitor_track_id`` runs the same path on another app's public listing
-    (name + description) and stores nothing. ``unscored`` counts terms whose App Store
-    search failed: their difficulty is null and they are never ``missing``. Promote terms with ``keywords_add``.
+    (name + description) and stores nothing. ``unscored`` counts terms with a failed App
+    Store lookup: their popularity or difficulty is null and they are never ``missing``.
+    Promote terms with ``keywords_add``.
     """
     async def call(service: ListingOptimizerService) -> BrainstormOut:
         if not refresh and not competitor_track_id:

@@ -50,6 +50,10 @@ storefront numbers, unrelated to `Territory.apple_territory_id` (an ASC id).
 the old `locale=` kwarg is still accepted for one release (`en_us → us`). An empty
 result logs a warning with term + country, so a silent `[]` can never hide again.
 
+A refused request or an unreadable body raises `ITunesSearchError`, as for `/search` below; `[]` means that Apple has no
+hints ([bug 090](bugs/090-failed-hints-lookup-scores-popularity-zero.md)). Apple also throttles with an empty answer and
+status 200, which cannot be told apart from that.
+
 ## iTunes Search API (Ranking)
 
 **File**: `backend/app/services/keywords/itunes_search.py` — `ITunesSearchService`
@@ -158,7 +162,7 @@ the existing `bulk/apply`.
 
 | Step | REST (`/api/v1/apps/{id}/…`) | What it does |
 |---|---|---|
-| Brainstorm | `GET`/`POST listing/brainstorm` | `using` (own listing n-grams) vs `missing` (scored, not in listing), per-locale native variants. A term whose search failed has `null` difficulty and value, is never `missing` or proposed, and counts in `unscored`; if every search failed, the run is an error and the stored result stays. Runs in the background after apps sync for apps without one |
+| Brainstorm | `GET`/`POST listing/brainstorm` | `using` (own listing n-grams) vs `missing` (scored, not in listing), per-locale native variants. A term with a failed lookup has `null` popularity or difficulty and `null` value, is never `missing` or proposed, and counts in `unscored`; if no term could be scored, the run is an error and the stored result stays. Runs in the background after apps sync for apps without one |
 | Gaps | `GET listing/gaps`, `POST listing/rankings/refresh` | Keyword × market grid; `missing_localized` when the term ranks poorly and its variant is absent. Refresh covers live storefronts, capped by `MAX_TRACKED_TERRITORIES` |
 | Propose | `POST listing/proposals` | LLM → 3 name/subtitle/keyword sets, invalid ones dropped, Σ popularity vs current; counts against the monthly AI cap |
 | Localize | `POST listing/localize` | Chosen set → live locales in batches of 4 (`remaining_locales`); respects `editable_fields`; saves a `listing_drafts` row |

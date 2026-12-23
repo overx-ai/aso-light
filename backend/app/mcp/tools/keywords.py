@@ -363,9 +363,10 @@ async def refresh_keyword_intel_providers(
 
     Mirrors ``POST /apps/{app_id}/keyword-intel/refresh``. Runs every
     registered provider unless ``provider`` names one. A provider that fails is
-    reported in ``skipped_sources`` while the rest still run. This is NOT
-    ``keywords_refresh_rankings`` — that one re-scrapes iTunes SERP ranks for
-    tracked keywords.
+    reported in ``skipped_sources`` while the rest still run. ``failed_lookups``
+    counts keywords whose App Store lookup failed; they keep their last known values.
+    This is NOT ``keywords_refresh_rankings`` — that one re-scrapes iTunes SERP
+    ranks for tracked keywords.
     """
     if not 1 <= days <= MAX_DAYS:
         raise ToolError(f"days must be between 1 and {MAX_DAYS}")
@@ -410,10 +411,11 @@ async def score_free_keyword_intel(
     Popularity comes from search-hint prefix depth (0-100, relative, not volume) and is
     replaced by ASA popularity only where ASA is above its floor of 5;
     ``popularity_source`` says which. Difficulty uses the iTunes top 10 (rating counts,
-    titles carrying all the term's words; filler like free/app/best is ignored); popularity
-    and difficulty are null when their lookup failed, which says nothing about the term. ``candidates`` are 1-2-grams mined from those titles and the
-    app's registered competitors, minus stopwords and the brand token (default: first
-    word of the app name). Nothing is tracked or written. Terms are capped per call.
+    titles carrying all the term's words; filler like free/app/best is ignored). Each is
+    null when its lookup failed, which says nothing about the term. ``candidates`` are
+    1-2-grams mined from those titles and the app's registered competitors, minus stopwords
+    and the brand token (default: first word of the app name). Nothing is tracked or
+    written. Terms are capped per call.
     """
     cleaned = _clean_terms(terms, MAX_FREE_TERMS)
     storefront = _clean_storefront(storefront)

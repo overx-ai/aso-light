@@ -195,7 +195,7 @@ the rest still run.
 | `keyword_intel_refresh_providers(app_id, provider?, days=30)` | `POST .../keyword-intel/refresh` | `provider` narrows the run to one source; an unknown name is a `ToolError` |
 | `keyword_intel_score_free(app_id, terms, storefront)` | — | Hints-prefix popularity, organic difficulty, competitor title mining; ≤25 terms; read-only |
 | `keyword_intel_pack_fields(app_id, terms, storefront, source_locale, locales?)` | — | Variant-picks native terms, packs ≤100-char keyword fields per locale Apple lists for the storefront ([003](003-keyword-analysis.md#cross-localization)), returns a `metadata_bulk_preview` payload; ≤10 terms, ≤4 locales. **Unclassified (prompts)** — it bills AI translations |
-| `keyword_intel_niche_scan(seeds, storefront)` | `POST /keyword-intel/niches` | Niche finder (spec 020), no app needed: ≤3 seeds expanded via hint completions + `"{seed} a..z"` long tail (≤60 terms), hints popularity ≥20, iTunes top-10 supply. `real_apps` = on-title, ≥1000 ratings, updated ≤540 days; `opportunity` = popularity × (100 − difficulty)/100, 0 above 2 real apps. On-title ignores English modifier words (free, app, best…) and treats maker/generator/creator as one word; `giants` counts 50k+ rating apps sharing the topic (report only; the idea digest rejects them, and rights-bound terms); hinted app/developer names and terms with no search results or a failed search are skipped and counted. English-oriented: ja/zh supply is unreliable. Read-only; REST is rate-limited to 2 scans/min |
+| `keyword_intel_niche_scan(seeds, storefront)` | `POST /keyword-intel/niches` | Niche finder (spec 020), no app needed: ≤3 seeds expanded via hint completions + `"{seed} a..z"` long tail (≤60 terms), hints popularity ≥20, iTunes top-10 supply. `real_apps` = on-title, ≥1000 ratings, updated ≤540 days; `opportunity` = popularity × (100 − difficulty)/100, 0 above 2 real apps. On-title ignores English modifier words (free, app, best…) and treats maker/generator/creator as one word; `giants` counts 50k+ rating apps sharing the topic (report only; the idea digest rejects them, and rights-bound terms); hinted app/developer names and terms with no search results or a failed lookup are skipped and counted. English-oriented: ja/zh supply is unreliable. Read-only; REST is rate-limited to 2 scans/min |
 
 Both run the same `resolve_app` ownership chain as every other app-scoped tool
 and share their bodies with the REST routes via
@@ -219,15 +219,18 @@ providers so it can read their fresh rows.
 
 | Signal | How |
 |---|---|
-| Popularity | Shortest search-hint prefix that returns the term, or a hint that extends it by whole words (Apple lists "breathing app", never bare "breathing"), ≤`MAX_PREFIX_PROBES` probes; position in the list → 0–100. Also written to the shared `Keyword.popularity` (public data, app-independent) |
+| Popularity | Shortest search-hint prefix that returns the term, or a hint that extends it by whole words (Apple lists "breathing app", never bare "breathing"), ≤`MAX_PREFIX_PROBES` probes; position in the list → 0–100. Also written to the shared `Keyword.popularity` (public data, app-independent). `null` when a lookup failed, and then never written |
 | Blend | ASA popularity above its floor (5) wins, else hints; per-app row carries `popularity_source` = `asa` \| `hints` |
 | Difficulty | iTunes top-10: median rating count (log) + share of titles carrying all of the term's words, English modifiers (free, app, best…) ignored. `null` when the search failed; a real empty answer scores 0 |
-| Native terms | Translator returns `TRANSLATION_VARIANTS` (3) options (lines over 5 words dropped as commentary); best hints score wins, averaged over the storefront and the locale's home storefront; all-miss → `not_searched_here`. No translation → term packed as-is and named in `warnings` |
+| Native terms | Translator returns `TRANSLATION_VARIANTS` (3) options (lines over 5 words dropped as commentary); best hints score wins, averaged over the storefront and the locale's home storefront; all-miss → `not_searched_here`. A variant with a failed lookup has no score and loses to any scored one above 0. No translation → term packed as-is and named in `warnings` |
 | Pack locales | Default: the app's live locales that Apple lists, max 4. For US, IN, ES, RU and EG only `AUTO_PACK_LOCALES`, because each foreign locale is one paid translation per term; `warnings` names the rest. An app without a listed locale gets a field for the one in its own language (`en-GB` in Germany) and a warning to add it |
 | Expansion | Hints for each whole validated term (a 2-letter prefix returns store-wide top searches); only true completions, no app titles (`:`), scored ≤ the seed |
-| Packer | `packer.py`, pure: value = popularity × (1 − difficulty/100), greedy by value/len, no name/subtitle words, no repeats across a storefront's listed locales. A term whose search failed is left out and named in `warnings` |
+| Packer | `packer.py`, pure: value = popularity × (1 − difficulty/100), greedy by value/len, no name/subtitle words, no repeats across a storefront's listed locales. A term whose search or popularity lookup failed is left out and named in `warnings` |
 
-A walk that saw no hints at all (Apple outage) is not cached, so an outage never
+A refresh keeps the last known values of a keyword whose lookup failed and counts it in `failed_lookups`; when nothing was
+answered, the provider is in `skipped_sources` ([bug 090](bugs/090-failed-hints-lookup-scores-popularity-zero.md)).
+
+A walk that saw no hints at all (Apple throttles with empty answers) scores 0 but is not cached, so it never
 marks terms as unsearched for the hint-cache TTL. Not search volume: a relative
 ranking. Live correlation against ASA has not been measured yet (no ASA credential linked; T-028).
 
