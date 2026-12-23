@@ -47,6 +47,7 @@ from app.services.asa.joins import (
     suggest_negative_candidates,
     suggest_organic_keywords_to_track,
 )
+from app.services.asa.sync import store_negative_keywords
 
 router = APIRouter()
 
@@ -377,19 +378,9 @@ async def add_negative_keywords(
     finally:
         await client.aclose()
 
-    out: list[ASANegativeKeyword] = []
-    for n in payload:
-        rec = ASANegativeKeyword(
-            asa_negative_keyword_id=n["id"],
-            text=n.get("text", ""),
-            match_type=n.get("matchType", "EXACT"),
-            campaign_id=camp.id if body.scope == "CAMPAIGN" else None,
-            ad_group_id=ag.id if (body.scope == "AD_GROUP" and ag is not None) else None,
-        )
-        session.add(rec)
-        out.append(rec)
-    await session.flush()
-    return [ASANegativeKeywordOut.model_validate(r) for r in out]
+    scope = {"ad_group_id": ag.id} if ag is not None else {"campaign_id": camp.id}
+    stored = await store_negative_keywords(session, payload, **scope)
+    return [ASANegativeKeywordOut.model_validate(r) for r in stored]
 
 
 @router.delete(

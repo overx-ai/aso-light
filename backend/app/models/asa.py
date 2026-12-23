@@ -279,6 +279,8 @@ class ASANegativeKeyword(TimestampMixin, Base):
             "(campaign_id IS NULL AND ad_group_id IS NOT NULL)",
             name="ck_asa_negative_exactly_one_scope",
         ),
+        Index("uq_asa_negative_campaign", "campaign_id", "asa_negative_keyword_id", unique=True),
+        Index("uq_asa_negative_ad_group", "ad_group_id", "asa_negative_keyword_id", unique=True),
     )
 
 

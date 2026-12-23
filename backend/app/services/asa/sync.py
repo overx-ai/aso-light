@@ -74,6 +74,42 @@ async def _upsert_one(
         await session.execute(stmt)
 
 
+async def store_negative_keywords(
+    session: AsyncSession,
+    negatives: list[dict[str, Any]],
+    *,
+    campaign_id: int | None = None,
+    ad_group_id: int | None = None,
+) -> list[ASANegativeKeyword]:
+    """Store what Apple returned for one campaign or one ad group (pass exactly one id)."""
+    if campaign_id is not None:
+        scope, scope_id = ASANegativeKeyword.campaign_id, campaign_id
+    else:
+        scope, scope_id = ASANegativeKeyword.ad_group_id, ad_group_id
+    for n in negatives:
+        await _upsert_one(
+            session, ASANegativeKeyword.__table__,
+            {
+                "campaign_id": campaign_id,
+                "ad_group_id": ad_group_id,
+                "asa_negative_keyword_id": n["id"],
+                "text": n.get("text") or "",
+                "match_type": n.get("matchType") or "EXACT",
+            },
+            index_elements=[scope.key, "asa_negative_keyword_id"],
+        )
+    rows = await session.scalars(
+        select(ASANegativeKeyword)
+        .where(
+            scope == scope_id,
+            ASANegativeKeyword.asa_negative_keyword_id.in_([n["id"] for n in negatives]),
+        )
+        .order_by(ASANegativeKeyword.id)
+        .execution_options(populate_existing=True)
+    )
+    return list(rows)
+
+
 def _start_date(cred: ASACredential, full_backfill: bool) -> date:
     today = date.today()
     earliest = today - timedelta(days=90)
@@ -409,18 +445,7 @@ async def run_sync(
                                 ad_group_id=ag.asa_ad_group_id,
                             )
                         )
-                        for n in ag_negs:
-                            await _upsert_one(
-                                session, ASANegativeKeyword.__table__,
-                                {
-                                    "ad_group_id": ag.id,
-                                    "campaign_id": None,
-                                    "asa_negative_keyword_id": n["id"],
-                                    "text": n.get("text") or "",
-                                    "match_type": n.get("matchType") or "EXACT",
-                                },
-                                index_elements=["asa_negative_keyword_id"],
-                            )
+                        await store_negative_keywords(session, ag_negs, ad_group_id=ag.id)
 
                     # negatives at campaign level
                     camp_negs = await asa_campaigns.list_negative_keywords_campaign(
@@ -428,18 +453,7 @@ async def run_sync(
                         org_id=org.asa_org_id,
                         campaign_id=camp.asa_campaign_id,
                     )
-                    for n in camp_negs:
-                        await _upsert_one(
-                            session, ASANegativeKeyword.__table__,
-                            {
-                                "ad_group_id": None,
-                                "campaign_id": camp.id,
-                                "asa_negative_keyword_id": n["id"],
-                                "text": n.get("text") or "",
-                                "match_type": n.get("matchType") or "EXACT",
-                            },
-                            index_elements=["asa_negative_keyword_id"],
-                        )
+                    await store_negative_keywords(session, camp_negs, campaign_id=camp.id)
 
                 steps[-1]["status"] = "done"
             except Exception as exc:  # noqa: BLE001

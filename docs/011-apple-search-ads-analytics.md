@@ -68,7 +68,7 @@ ASAMetricDaily   (polymorphic fact table)
 2. For each enabled org, fetch campaigns (`GET /v5/campaigns`) and their ad groups / keywords / search-terms.
 3. Pull daily campaign-level reports (`GET /v5/reports/campaigns`) from `max(last_synced_at, today-90d)`. Only a sync without any error moves `last_synced_at`.
 4. Pull ad-group, keyword, and search-term granularity reports similarly.
-5. Upsert all rows via SQLAlchemy `on_conflict_do_update` (Postgres) / `replace` (SQLite).
+5. Upsert all rows via SQLAlchemy `on_conflict_do_update` on both databases.
 6. Set `ASASyncOperation.status` as above.
 
 `full_backfill=True` always starts at `today-90d`.
@@ -95,8 +95,8 @@ ASAMetricDaily   (polymorphic fact table)
 | GET | `/{app_id}/asa/campaigns/{id}` | Single campaign |
 | GET | `/{app_id}/asa/campaigns/{id}/ad-groups` | Ad groups |
 | GET | `/{app_id}/asa/ad-groups/{id}/keywords` | Bidded keywords |
-| GET | `/{app_id}/asa/ad-groups/{id}/negative-keywords` | Negative keywords |
-| POST | `/{app_id}/asa/ad-groups/{id}/negative-keywords` | Add negatives (batch) |
+| GET | `/{app_id}/asa/negative-keywords` | Negative keywords |
+| POST | `/{app_id}/asa/negative-keywords` | Add negatives (batch) |
 | DELETE | `/{app_id}/asa/negative-keywords/{id}` | Remove one negative |
 | GET | `/{app_id}/asa/performance` | Campaign/ad-group performance report `?days=30&granularity=CAMPAIGN` |
 | GET | `/{app_id}/asa/search-terms` | Search-term report `?days=30&ad_group_id=` |
@@ -116,27 +116,27 @@ ASAMetricDaily   (polymorphic fact table)
 
 ## MCP Tools
 
-17 tools registered under the `asa.*` namespace. **File**: `backend/app/mcp/tools/asa.py`.
+20 tools registered under the `asa_*` namespace. **File**: `backend/app/mcp/tools/asa.py`.
 
 | Tool | Description |
 |------|-------------|
-| `asa.list_credentials` | List all ASA credentials for the PAT owner |
-| `asa.test_credential` | Validate a credential's OAuth2 round-trip |
-| `asa.delete_credential` | Remove a credential |
-| `asa.list_orgs` | Orgs for a credential |
-| `asa.list_campaigns` | Campaigns linked to an app |
-| `asa.get_campaign` | Single campaign details |
-| `asa.list_ad_groups` | Ad groups for a campaign |
-| `asa.list_keywords` | Bidded keywords for an ad group |
-| `asa.list_negative_keywords` | Negatives for a campaign or ad group |
-| `asa.performance_report` | KPI metrics `(spend, installs, CPI, CPT, CTR, CR)` at campaign or ad-group granularity |
-| `asa.search_term_report` | Per-search-term taps/installs/spend `?ad_group_id` |
-| `asa.paid_organic_join` | Bridge paid search-terms with organic ranks |
-| `asa.suggest_organic_keywords_to_track` | Paid winners not yet tracked organically |
-| `asa.suggest_negative_candidates` | High-spend, low-conversion search terms |
-| `asa.add_negative_keywords` | Batch-add negatives to a campaign or ad group |
-| `asa.remove_negative_keyword` | Delete one negative keyword |
-| `asa.sync` | Trigger a credential sync |
+| `asa_list_credentials` | List all ASA credentials for the PAT owner |
+| `asa_test_credential` | Validate a credential's OAuth2 round-trip |
+| `asa_delete_credential` | Remove a credential |
+| `asa_list_orgs` | Orgs for a credential |
+| `asa_list_campaigns` | Campaigns linked to an app |
+| `asa_get_campaign` | Single campaign details |
+| `asa_list_ad_groups` | Ad groups for a campaign |
+| `asa_list_keywords` | Bidded keywords for an ad group |
+| `asa_list_negative_keywords` | Negatives for a campaign or ad group |
+| `asa_performance_report` | KPI metrics `(spend, installs, CPI, CPT, CTR, CR)` at campaign or ad-group granularity |
+| `asa_search_term_report` | Per-search-term taps/installs/spend `?ad_group_id` |
+| `asa_paid_organic_join` | Bridge paid search-terms with organic ranks |
+| `asa_suggest_organic_keywords_to_track` | Paid winners not yet tracked organically |
+| `asa_suggest_negative_candidates` | High-spend, low-conversion search terms |
+| `asa_add_negative_keywords` | Batch-add negatives to a campaign or ad group |
+| `asa_remove_negative_keyword` | Delete one negative keyword |
+| `asa_sync` | Trigger a credential sync |
 
 ## Frontend — Paid Search Page
 

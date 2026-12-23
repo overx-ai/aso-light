@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — negative keywords no longer stop an Apple Ads sync (2026-12-23)
+- A sync stopped at the first negative keyword and never completed ([bug 127](bugs/127-negative-keywords-break-the-ads-sync.md)). A migration adds two unique indexes and removes duplicate negatives, keeping the newest.
+
 ### Fixed — a sync says what failed (2026-12-23)
 - Syncing apps, price tiers or Apple Ads reported success although Apple had refused some or all of it. The message now names the key or the number of countries, and the reason ([bug 146](bugs/146-failed-syncs-report-success.md)). `apps_sync` returns `failures`, the price point syncs `territories_failed` and `failure`.
 - A failed Apple Ads sync no longer counts as done, so the next one loads the missing days.

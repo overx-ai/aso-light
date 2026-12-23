@@ -195,6 +195,46 @@ def test_stored_versions_are_forgotten_and_the_texts_stay():
     )
 
 
+def test_duplicate_negative_keywords_collapse_to_the_newest():
+    from app.db.bootstrap import _alembic_config
+
+    async def go() -> list[int]:
+        db_path, database_url = _temp_database_url("aso-light-negatives")
+        engine = create_async_engine(database_url)
+        config = _alembic_config(database_url)
+
+        async def insert(campaign_id: int | None, ad_group_id: int | None, apple_id: int) -> None:
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text(
+                        "INSERT INTO asa_negative_keywords"
+                        " (campaign_id, ad_group_id, asa_negative_keyword_id, text, match_type)"
+                        " VALUES (:campaign_id, :ad_group_id, :apple_id, 'a', 'EXACT')"
+                    ),
+                    {"campaign_id": campaign_id, "ad_group_id": ad_group_id, "apple_id": apple_id},
+                )
+
+        try:
+            await asyncio.to_thread(command.upgrade, config, "d8a1f3c5b7e9")
+            for row in [(1, None, 7), (1, None, 7), (2, None, 7), (None, 1, 7), (None, 1, 7), (None, 1, 8)]:
+                await insert(*row)
+            await asyncio.to_thread(command.upgrade, config, "head")
+            for row in [(1, None, 7), (None, 1, 7)]:
+                with pytest.raises(IntegrityError):
+                    await insert(*row)
+            async with engine.connect() as conn:
+                kept = await conn.scalars(text("SELECT id FROM asa_negative_keywords ORDER BY id"))
+            await asyncio.to_thread(command.downgrade, config, "d8a1f3c5b7e9")
+            await insert(1, None, 7)
+            return list(kept)
+        finally:
+            await engine.dispose()
+            if db_path.exists():
+                db_path.unlink()
+
+    assert asyncio.run(go()) == [2, 3, 5, 6]
+
+
 def test_bootstrap_database_rejects_database_url_override_without_session_factory():
     from app.db.bootstrap import bootstrap_database
 
