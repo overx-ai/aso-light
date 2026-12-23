@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Added — header and search art on App Store pages (2026-12-23)
+- Four MCP tools place creative assets from Apple's asset library on a Custom Product Page, a test variant or the next version: `creative_assets_refdata`, `creative_assets_list`, `creative_assets_sync` (dry run by default, never deletes) and `creative_assets_delete` ([spec 018](specs/018-asset-library-creative-placements.md)). Not tried against the real API yet.
+
 ### Added — keyword popularity from app ratings, and bulk import (2026-12-23, story 001)
 - Popularity without Apple Ads data comes from the ratings of apps that carry the term in their title. On 50 fresh terms it followed Apple's own value at 0.80 against 0.70 before ([spec 032](specs/032-audience-volume-score.md)).
 - Import up to 500 keywords at once with popularity, difficulty and ranks, on the Keywords page or through the MCP tool `keywords_import` ([spec 033](specs/033-bulk-keyword-import.md)). The list shows where each popularity comes from.

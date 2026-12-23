@@ -5,6 +5,8 @@ because the real ones are only in the live answer.
 """
 from __future__ import annotations
 
+import struct
+import zlib
 from pathlib import Path
 
 import pytest
@@ -136,8 +138,10 @@ class LibraryASC(FakeASC):
             ]}
         if parts[-1] == "placements":
             assert params["include"] == "image,video"
+            self._maybe_refuse("GET", path)
             return {"data": [self._placement(i) for i, p in self.placed.items() if p["localization"] == parts[1]]}
         if parts[0] == "appAssetLibraryPlacements":
+            assert params["include"] == "image,video"
             return {"data": self._placement(parts[1])}
         return await super()._get(path, params)
 
@@ -381,13 +385,84 @@ def test_a_failed_upload_is_tried_once_for_all_its_rows(out, monkeypatch):
     assert client.writes == [("POST", "/appAssetLibraryImages")]
 
 
+def test_a_failed_read_back_keeps_the_result_of_the_apply(out, monkeypatch):
+    _art(out, "en-US", "header")
+    client = _client()
+    place = client._post
+
+    async def place_then_break_reads(path, json=None):
+        answer = await place(path, json)
+        if path == "/appAssetLibraryPlacements":
+            client.refuse = {("GET", "/appCustomProductPageLocalizations/cloc-en-US/placements")}
+        return answer
+
+    monkeypatch.setattr(client, "_post", place_then_break_reads)
+    [row] = _sync(monkeypatch, client, out, apply=True).rows
+    assert row.placement_id in client.placed
+    assert row.error == "placed, but reading it back failed: refused by the test"
+    client.refuse = set()
+    [row] = _sync(monkeypatch, client, out, apply=True).rows
+    assert (row.action, row.error) == ("keep", None)
+
+
 def test_a_file_that_fits_several_groups_asks_which_to_use(out, monkeypatch):
     _art(out, "en-US", "header")
-    client = _client(ref=_ref_data(("PHONE", "PAD")))
+    _art(out, "en-US", "search")
+    ref = _ref_data(("PHONE", "PAD"))
+    # The search result art has a single group, with a name of its own.
+    ref["placementTypes"][2]["specMappings"] = [{"placementGroupId": "SEARCH", "specs": ["search"]}]
+    for feature in ref["features"]:
+        feature["placementPolicies"][2]["groupLimits"] = [{"groupIds": ["SEARCH"], "maxCount": 1}]
+    client = _client(ref=ref)
+    [error] = [row.error for row in _sync(monkeypatch, client, out, apply=True).rows if row.error]
+    assert "PHONE, PAD" in error and "placement_groups" in error
+    with pytest.raises(ToolError, match="Unknown placement_groups: TABLET. This page has PAD, PHONE, SEARCH"):
+        _sync(monkeypatch, client, out, apply=True, placement_groups=["TABLET"])
+    assert client.writes == []
+    rows = _sync(monkeypatch, client, out, apply=True, placement_groups=["PAD"]).rows
+    assert [(row.placement_group, row.error) for row in rows] == [("PAD", None), ("SEARCH", None)]
+
+
+def test_a_page_kind_missing_from_the_reference_data_is_said_so(out, monkeypatch):
+    _art(out, "en-US", "header")
+    client = _client(ref=_ref_data() | {"features": []})
     [row] = _sync(monkeypatch, client, out, apply=True).rows
-    assert "PHONE, PAD" in row.error and "placement_groups" in row.error
-    [row] = _sync(monkeypatch, client, out, apply=True, placement_groups=["PAD"]).rows
-    assert (row.placement_group, row.error) == ("PAD", None)
+    assert "offers no creative assets for this kind of page" in row.error
+
+
+def test_an_archived_asset_stays_where_it_is_placed_and_is_not_placed_again(out, monkeypatch):
+    _art(out, "en-US", "header")
+    client = _client()
+    _sync(monkeypatch, client, out, apply=True)
+    for asset in client.assets.values():
+        asset["state"] = "ARCHIVED"
+    _art(out, "de-DE", "header")
+    assert _actions(_sync(monkeypatch, client, out)) == [("de-DE", HEADER, "upload"), ("en-US", HEADER, "keep")]
+
+
+def test_hostile_files_are_refused_rows(out, monkeypatch):
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    text_bomb = _art(out, "en-US", "header")
+    text_bomb.write_bytes(
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 3840, 1646, 8, 2, 0, 0, 0))
+        + chunk(b"zTXt", b"a\0\0" + zlib.compress(b"x" * 5_000_000)) + chunk(b"IDAT", b"")
+    )
+    huge = out / "en-US" / "creative" / "search.mp4"
+    huge.write_bytes(b"video")
+    monkeypatch.setattr(previews, "PREVIEW_MAX_BYTES", 4)
+    monkeypatch.setattr(previews, "run_ffprobe", lambda _path: pytest.fail("probed a file over the cap"))
+    outside = out.parent.parent / "secret.png"
+    Image.new("RGB", SIZES["universal"]).save(outside)
+    (out / "en-US" / "creative" / "universal.png").symlink_to(outside)
+
+    client = _client()
+    errors = {row.file: row.error for row in _sync(monkeypatch, client, out, apply=True).rows}
+    assert "not a readable image" in errors["header.png"]
+    assert "over the 4-byte cap" in errors["search.mp4"]
+    assert "outside the sync folder" in errors["universal.png"]
+    assert client.writes == []
 
 
 @pytest.mark.parametrize("target", [{"cpp": CPP_ID}, {"version": "ver-1"}, {"treatment": "treat-1"}])
@@ -435,6 +510,11 @@ def test_list_shows_a_live_page_and_a_placement_of_another_app_is_not_deleted(ou
     listed = _call(monkeypatch, client, "creative_assets_list", target={"cpp": CPP_ID})
     assert [(p.locale, p.placement_type, p.state) for p in listed.placements] == [("en-US", HEADER, STATE_OK)]
     assert (listed.state, listed.empty_locales) == ("APPROVED", ["de-DE", "fr-FR"])
+
+    client.placed[listed.placements[0].id]["state"] = "PARENT_APPROVED"
+    with pytest.raises(ToolError, match="on an approved page"):
+        _call(monkeypatch, client, "creative_assets_delete", placement_id=listed.placements[0].id)
+    client.placed[listed.placements[0].id]["state"] = STATE_OK
 
     for asset in client.assets.values():
         asset["library"] = "lib-other"

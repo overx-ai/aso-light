@@ -211,10 +211,11 @@ async def sync_creative_assets(
 ) -> CreativeSyncResult:
     """Upload header and search art from an export and place it on one App Store page.
 
-    Reads ``<dir>/<locale>/creative/{header,search,universal}.{png,jpg,mp4,mov,m4v}``: ``header``
-    is the product page header, ``search`` the search result art, ``universal`` fills whichever
-    of the two has no file of its own and is ``skipped`` when both have one. Every file is checked against Apple's current rules
-    (``creative_assets_refdata``): size, format, no alpha channel, video length and frame rate.
+    Reads ``<dir>/<locale>/creative/{header,search,universal}.{png,jpg,jpeg,mp4,mov,m4v}``:
+    ``header`` is the product page header, ``search`` the search result art, ``universal`` fills
+    whichever of the two has no file of its own and is ``skipped`` when both have one. Every file
+    is checked against Apple's current rules (``creative_assets_refdata``): size, format, no alpha
+    channel, video length and frame rate.
     The same file in several locales is uploaded once.
 
     Dry run by default; with ``apply=True`` nothing is written while any row is an ``error``.
@@ -228,7 +229,8 @@ async def sync_creative_assets(
         target: One of ``{"cpp": id}``, ``{"treatment": id}`` or ``{"version": id}``.
         dir: Absolute path under your configured sync folders, e.g. a studio ``out``.
         locales: Sync only these locale directories (default: every one with ``creative/``).
-        placement_groups: Only needed when a row says that a file fits several groups.
+        placement_groups: Only needed when a row says that a file fits several groups. A
+            placement type with none of its groups named here is planned as without this.
         confirm_running_test: Needed to apply to ``version`` while a PPO test runs, because the
             test compares against this page.
         apply: False (default) returns the plan and writes nothing.
@@ -246,7 +248,6 @@ async def sync_creative_assets(
                     plan = await library.plan(
                         app.asc_app_id, root, bound, locales=locales, groups=placement_groups,
                     )
-                    uploads = plan.uploads
                     applied = apply and not plan.has_errors
                     if applied:
                         await _apply(library, plan, bound, ctx)
@@ -257,7 +258,7 @@ async def sync_creative_assets(
         dir=str(root),
         version_id=bound.version.id,
         applied=applied,
-        uploads=uploads,
+        uploads=plan.uploads,
         rows=[_row(step) for step in plan.steps],
         skipped=plan.skipped,
         warnings=warnings,
@@ -294,7 +295,7 @@ async def delete_creative_asset(app_id: int, placement_id: str) -> CreativeDelet
     """Take one creative asset off a page. ``placement_id`` comes from ``creative_assets_list``.
 
     The file stays in the app's asset library, so a sync can place it again without a new upload.
-    Apple refuses while the page is live or in review.
+    A placement on an approved page is refused: change the art on the page's next version.
     """
     async with session_scope() as session:
         app = await resolve_app(app_id, session)

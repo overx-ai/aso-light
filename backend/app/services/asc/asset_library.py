@@ -29,6 +29,7 @@ from app.services.asc.asset_sync import (
     ExportChangedError,
     ExportFile,
     FileRefused,
+    NotEditableError,
     SyncPathError,
     SyncTarget,
     open_within_root,
@@ -39,6 +40,7 @@ from app.services.asc.asset_sync import (
 )
 from app.services.asc.errors import (
     ASCAPIError,
+    ASCRequestInvalidError,
     ChildResourceNotFoundError,
     asc_error_detail,
 )
@@ -65,8 +67,11 @@ PLACEMENT_TYPE = "appAssetLibraryPlacements"
 RELATIONSHIP_BY_ASSET_TYPE = {IMAGE_TYPE: "image", VIDEO_TYPE: "video"}
 VIDEO_SUFFIXES = previews.PREVIEW_SUFFIXES
 IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg"})
-# These cannot be placed; the file is uploaded again.
-UNUSABLE_ASSET_STATES = frozenset({ASSET_STATE_AWAITING_UPLOAD, ASSET_STATE_FAILED, "ARCHIVED"})
+# These hold no usable file; it is uploaded again.
+BROKEN_ASSET_STATES = frozenset({ASSET_STATE_AWAITING_UPLOAD, ASSET_STATE_FAILED})
+# Retired in App Store Connect: not placed again, but where it is placed it stays.
+ASSET_STATE_ARCHIVED = "ARCHIVED"
+PLACEMENT_STATE_LIVE = "PARENT_APPROVED"
 
 # Read into memory before Apple's own limit for the size is known.
 MAX_IMAGE_BYTES = previews.PREVIEW_MAX_BYTES
@@ -188,23 +193,26 @@ def _read_image(path: Path, root: Path) -> CreativeFile:
             width, height = image.size
             mime_type = Image.MIME.get(image.format or "")
             has_alpha = "A" in image.getbands() or "transparency" in image.info
-    except (UnidentifiedImageError, Image.DecompressionBombError, OSError) as exc:
+    # ValueError: a PNG text chunk that unpacks past Pillow's limit.
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
         raise FileRefused("not a readable image") from exc
     export = ExportFile(path, source_checksum(data), len(data), root)
     return CreativeFile(export, IMAGE_TYPE, width, height, mime_type, has_alpha)
 
 
 def _read_video(path: Path, root: Path) -> CreativeFile:
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise FileRefused(f"unreadable ({exc.strerror})") from exc
+    if size > previews.PREVIEW_MAX_BYTES:
+        raise FileRefused(f"over the {previews.PREVIEW_MAX_BYTES}-byte cap")
     probe = previews.run_ffprobe(path)
     streams = probe.get("streams") or []
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
     if video is None:
         raise FileRefused("no video stream")
     rate = previews.frame_rate(video)
-    try:
-        size = path.stat().st_size
-    except OSError as exc:
-        raise FileRefused(f"unreadable ({exc.strerror})") from exc
     return CreativeFile(
         ExportFile(path, previews.md5_of(path, root), size, root),
         VIDEO_TYPE,
@@ -362,9 +370,9 @@ def _groups_for(
     """The placement groups that take the file; raises :class:`FileRefused` for none or too many."""
     fitting: list[str] = []
     closest: list[str] | None = None
-    for group in limits:
-        if wanted and group not in wanted:
-            continue
+    # The names may be meant for the other placement type; this one then has no choice made.
+    chosen = [group for group in limits if group in (wanted or ())]
+    for group in chosen or limits:
         for spec in ref.specs(placement_type, group, file.asset_type):
             problems = spec_problems(file, spec)
             if not problems:
@@ -377,10 +385,10 @@ def _groups_for(
             f"{'; '.join(closest)} ({placement_type})" if closest
             else f"{placement_type} takes no such file here"
         )
-    if len(fitting) > 1 and not wanted:
+    if len(fitting) > 1 and not chosen:
         raise FileRefused(
             f"fits several placement groups of {placement_type}: {', '.join(fitting)}. "
-            "Name the ones to use in placement_groups"
+            "Add the ones to use to placement_groups"
         )
     return fitting
 
@@ -388,6 +396,8 @@ def _groups_for(
 def _placement_types(
     file: CreativeFile, dedicated: set[str], limits: dict[str, dict[str, int]],
 ) -> list[str]:
+    if not limits:
+        raise FileRefused("Apple's reference data offers no creative assets for this kind of page")
     if file.stem == UNIVERSAL_STEM:
         return [t for t in PLACEMENT_BY_STEM.values() if t in limits and t not in dedicated]
     # A type Apple adds later works under its own name, without a change here.
@@ -524,6 +534,12 @@ class ASCAssetLibraryService:
         ref = await self.ref_data(asc_app_id)
         localization_type = target.service.localization_type
         limits = ref.group_limits(FEATURE_BY_LOCALIZATION[localization_type])
+        known_groups = {group for groups_of_type in limits.values() for group in groups_of_type}
+        if limits and (unknown := set(groups or ()) - known_groups):
+            raise ASCRequestInvalidError(
+                f"Unknown placement_groups: {', '.join(sorted(unknown))}. "
+                f"This page has {', '.join(sorted(known_groups))}."
+            )
         folders, steps, skipped = await asyncio.to_thread(_creative_dirs, root, target, locales)
         for locale, folder in folders.items():
             found, unused = await asyncio.to_thread(
@@ -538,8 +554,10 @@ class ASCAssetLibraryService:
         md5_by_id: dict[str, str] = {}
         for asset_id, attrs in by_id.items():
             match = _REFERENCE_MD5.search(attrs.get("referenceName") or "")
-            if match and attrs.get("state") not in UNUSABLE_ASSET_STATES:
-                md5_by_id[asset_id] = match[0]
+            if not match or attrs.get("state") in BROKEN_ASSET_STATES:
+                continue
+            md5_by_id[asset_id] = match[0]
+            if attrs.get("state") != ASSET_STATE_ARCHIVED:
                 plan.assets.setdefault(match[0], asset_id)
 
         uploading: set[str] = set()
@@ -597,25 +615,31 @@ class ASCAssetLibraryService:
         failed_uploads: dict[str, str] = {}
         for step in plan.steps:
             if step.action in ("upload", "place"):
-                md5 = step.file.export.md5
-                try:
-                    if md5 in failed_uploads:
-                        step.error = failed_uploads[md5]
-                    else:
-                        if md5 not in plan.assets:
-                            try:
-                                plan.assets[md5] = await self._upload(plan.library_id, step.file)
-                            except ASCAPIError as exc:
-                                failed_uploads[md5] = f"upload failed: {asc_error_detail(exc)}"
-                                raise
-                        step.placement_id = await self._place(plan.assets[md5], step, target)
-                except ExportChangedError as exc:
-                    step.error = str(exc)
-                except ASCAPIError as exc:
-                    step.error = failed_uploads.get(md5) or f"placing failed: {asc_error_detail(exc)}"
+                await self._apply_step(step, plan, target, failed_uploads)
             if on_step is not None:
                 await on_step(step)
         await self._read_back(plan, target)
+
+    async def _apply_step(
+        self, step: PlacementStep, plan: CreativePlan, target: SyncTarget, failed_uploads: dict[str, str],
+    ) -> None:
+        md5 = step.file.export.md5
+        if md5 in failed_uploads:
+            step.error = failed_uploads[md5]
+            return
+        if md5 not in plan.assets:
+            try:
+                plan.assets[md5] = await self._upload(plan.library_id, step.file)
+            except ExportChangedError as exc:
+                step.error = str(exc)
+                return
+            except ASCAPIError as exc:
+                step.error = failed_uploads[md5] = f"upload failed: {asc_error_detail(exc)}"
+                return
+        try:
+            step.placement_id = await self._place(plan.assets[md5], step, target)
+        except ASCAPIError as exc:
+            step.error = f"placing failed: {asc_error_detail(exc)}"
 
     async def _upload(self, library_id: str, file: CreativeFile) -> str:
         data = await asyncio.to_thread(_planned_bytes, file.export)
@@ -654,13 +678,21 @@ class ASCAssetLibraryService:
     async def _read_back(self, plan: CreativePlan, target: SyncTarget) -> None:
         written = [s for s in plan.steps if s.placement_id and s.action != "keep"]
         states: dict[str, str | None] = {}
+        failure: str | None = None
         for localization_id in dict.fromkeys(s.localization_id for s in written):
-            for placement in await self.placements(target.service.localization_type, localization_id):
-                states[placement.id] = placement.state
+            try:
+                placements = await self.placements(target.service.localization_type, localization_id)
+            except ASCAPIError as exc:
+                failure = asc_error_detail(exc)
+                break
+            states.update((placement.id, placement.state) for placement in placements)
         for step in written:
             step.state = states.get(step.placement_id)
             if step.placement_id not in states:
-                step.error = "Apple accepted the placement but does not list it; run the dry run again"
+                step.error = (
+                    f"placed, but reading it back failed: {failure}" if failure
+                    else "Apple accepted the placement but does not list it; run the dry run again"
+                )
             elif step.state == ASSET_STATE_FAILED:
                 step.error = "Apple rejected the file after the upload"
 
@@ -675,6 +707,12 @@ class ASCAssetLibraryService:
             library_id, [placement.asset_id],
         ):
             raise ChildResourceNotFoundError("Creative asset placement not found for this app")
+        # Apple documents no refusal for this call, and art of a live page cannot be put back.
+        if placement.state == PLACEMENT_STATE_LIVE:
+            raise NotEditableError(
+                f"Placement {placement_id} is on an approved page, which takes no new art. "
+                "Change the art on its next editable version."
+            )
         await self.client._delete(f"/{PLACEMENT_TYPE}/{placement_id}")
         return placement
 

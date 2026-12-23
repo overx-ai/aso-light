@@ -42,3 +42,5 @@ art upload it once. A second run plans nothing. A failed row does not stop the o
 - `universal` only fills the header and the search placement, and is skipped when both have a file of their own: the studio
   exports all three.
 - Added `placement_groups` and `confirm_running_test` to the sync; the second was in the spec's risk table only.
+- In review: a placement on a live page is not deleted, although Apple does not document a refusal; a failed read-back no longer
+  hides what was placed.

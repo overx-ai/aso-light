@@ -157,6 +157,8 @@ Header and search art is uploaded once per app and placed on many localizations.
 - Apple returns no checksum, so the file's MD5 is kept in the asset's reference name ("header 5d41…"). Renaming an asset in App
   Store Connect makes the next sync upload it once more.
 - A placement cannot be changed. The sync never deletes: a taken place is an error row that names the placement to remove.
+- `creative_assets_delete` refuses a placement in state `PARENT_APPROVED`: Apple documents no refusal of its own, and an approved
+  page takes no new placement.
 - `header` and `search` map to `PRODUCT_PAGE_HEADER_ASSET` and `APP_STORE_SEARCH_RESULTS_ASSET`. A type that Apple adds later works
   under its own name in lower case, for example `event_card_asset.png`, when the page takes it.
 

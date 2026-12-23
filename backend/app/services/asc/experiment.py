@@ -699,7 +699,6 @@ class TreatmentSource(shots.LocalizationAssetService):
             raise ExperimentNotEditableError(experiment_id, state)
         return shots.EditableVersion(id=treatment_id, state=state, version_string=None)
 
-
     async def experiment_of(self, asc_app_id: str, treatment_id: str) -> str:
         """The app's experiment that holds the treatment."""
         for experiment in await self.experiments.list_experiments(asc_app_id):
