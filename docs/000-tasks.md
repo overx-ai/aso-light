@@ -122,3 +122,4 @@ updated: 2026-12-23
 | B-063 | The RevenueCat page is not keyed by app: an attach or edit dialog left open while going back to another app sends the old entitlement id under the new app (pages/RevenueCatEntitlementsPage.tsx, from reading) | Frontend | low | bug 112 review 2026-12-23 |
 | B-064 | After a review reply the page says "live", although Apple can still report `PENDING_PUBLISH` and needs some time (`useCreateReply`, `useUpdateReply` in lib/hooks.ts) | Frontend | low | bug 113 review 2026-12-23 |
 | B-065 | `services/reviews/serialize.py` is an unused third copy of the review serializer; keep one for REST and MCP | Backend | low | bug 113 review 2026-12-23 |
+| B-066 | A RevenueCat-only retry does not check who made the new product, so an operation from before bug 123 can point RevenueCat to a foreign one (`_retry_revenuecat_part` in api/v1/clone.py) | Backend | low | bug 123 review 2026-12-23 |

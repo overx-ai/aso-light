@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import update
 
 from app.api.v1 import clone as clone_api
 from app.mcp import context as mcp_context
 from app.mcp.tools import swap as swap_tools
+from app.db.session import engine
+from app.models.clone_operation import CloneOperation
 from app.schemas.clone import CloneOperationOut, CloneRequest, CloneScope
 from app.services.asc.clone import PRODUCT_ID_TAKEN_DETAIL
 from app.services.asc.errors import ASCAPIError, ASCNetworkError
@@ -32,8 +35,7 @@ class _Apple:
     def __init__(self) -> None:
         self.products: dict[str, str] = {}
         self.create_fails: ASCAPIError | None = None
-        self.answer_lost = False
-        self.dies_after_create = False
+        self.appears_despite_error = False
         self.creates = 0
 
     async def list_subscriptions(self, _parent_id: str) -> list[dict]:
@@ -48,7 +50,7 @@ class _Apple:
 
     async def _create(self, product_id: str) -> None:
         self.creates += 1
-        if self.create_fails and not self.answer_lost:
+        if self.create_fails and not self.appears_despite_error:
             raise self.create_fails
         self.products[product_id] = MADE
         if self.create_fails:
@@ -106,6 +108,17 @@ class _World:
 
         return run_async(go())
 
+    def rewrite_steps(self, steps: list[dict]) -> None:
+        async def go():
+            async with engine.begin() as connection:
+                await connection.execute(
+                    update(CloneOperation)
+                    .where(CloneOperation.app_id == self.ids["app"])
+                    .values(asc_steps_json=steps)
+                )
+
+        run_async(go())
+
 
 @pytest.fixture
 def world(monkeypatch) -> _World:
@@ -155,7 +168,7 @@ def test_a_clone_continues_on_the_product_it_made(world, monkeypatch, kind, firs
 @pytest.mark.parametrize("kind", ["sub", "iap"])
 def test_a_product_whose_creation_answer_was_lost_is_used(world, kind):
     world.apple.create_fails = ASCNetworkError(TimeoutError())
-    world.apple.answer_lost = True
+    world.apple.appears_despite_error = True
 
     assert world.clone(kind).target_asc_id == MADE
 
@@ -165,5 +178,24 @@ def test_a_refused_creation_claims_no_product_made_by_hand_later(world, kind):
     world.apple.create_fails = ASCAPIError(409, {"errors": [{"detail": "name taken"}]})
     assert "name taken" in world.clone(kind).error_log[0]
     world.apple.products[NEW_PRODUCT_ID] = FOREIGN
+
+    assert PRODUCT_ID_TAKEN_DETAIL in world.clone(kind).error_log[0]
+
+
+@pytest.mark.parametrize("kind", ["sub", "iap"])
+def test_a_product_someone_else_made_during_a_refused_creation_is_not_used(world, kind):
+    world.apple.create_fails = ASCAPIError(409, {"errors": [{"detail": "id taken"}]})
+    world.apple.appears_despite_error = True
+
+    refused = world.clone(kind)
+
+    assert (refused.status, refused.target_asc_id) == ("failed", None)
+    assert "id taken" in refused.error_log[0]
+
+
+@pytest.mark.parametrize("kind", ["sub", "iap"])
+def test_an_id_stored_by_a_run_that_only_found_the_product_is_no_proof(world, kind):
+    world.clone(kind)
+    world.rewrite_steps([{"name": "create", "status": "done", "detail": f"already exists asc_id={MADE}"}])
 
     assert PRODUCT_ID_TAKEN_DETAIL in world.clone(kind).error_log[0]

@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a clone never writes onto a product it did not make (2026-12-23)
+- If the new product id already belonged to another product in preparation, the clone overwrote its texts, prices and screenshot. It is refused now. A clone can no longer fill a product made by hand ([bug 123](bugs/123-a-clone-can-write-onto-an-unrelated-product.md)).
+
 ### Fixed — a clone gets its own name (2026-12-23)
 - The clone dialog sent the name of the old product to Apple, which wants a different one for each product. The field is empty now and the new product id is used ([bug 122](bugs/122-clone-dialog-sends-a-name-apple-already-has.md)).
 

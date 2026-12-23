@@ -41,8 +41,9 @@ class _Session:
     async def execute(self, _stmt) -> _Result:
         return _Result(self.results.pop(0))
 
-    async def scalar(self, _stmt) -> int:
-        return 1
+    async def scalars(self, _stmt) -> list[list[dict]]:
+        """The steps of one earlier run, which died after it made the target."""
+        return [[]]
 
     async def commit(self) -> None:
         return None

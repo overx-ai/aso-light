@@ -18,7 +18,7 @@ import base64
 import json
 import logging
 import re
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
@@ -79,8 +79,8 @@ def next_versioned_product_id(product_id: str) -> str:
 
 ARCHIVE_SKIPPED_DETAIL = "earlier steps failed"
 PRODUCT_ID_TAKEN_DETAIL = (
-    "This product ID already belongs to a product that was not made by a clone of this source, "
-    "so nothing was changed. Choose another product ID."
+    "A product with this ID already exists, and there is no record that a clone of this source "
+    "made it, so nothing was changed. Choose another product ID."
 )
 PRICES_UNSYNCED_DETAIL = (
     "the source has prices at Apple but none are cached locally - "
@@ -150,22 +150,31 @@ def _refused(
     return {"steps": steps, "errors": errors, "target_asc_id": target_asc_id}
 
 
+def _made_detail(asc_id: str) -> str:
+    return f"asc_id={asc_id}"
+
+
 async def _made_by_earlier_run(
     session: AsyncSession, operation: CloneOperation, asc_id: str,
 ) -> bool:
-    """Whether an earlier run of this clone made the product, going by the id it stored.
+    """Whether an earlier run of this clone made the product.
 
-    That such a run exists is no proof: a refused one leaves an operation too.
+    The stored id alone is no proof: until bug 123 a run also stored the id of a product
+    it had only found. A run that died after the create has the id, but no steps.
     """
-    return await session.scalar(
-        select(CloneOperation.id).where(
+    runs = await session.scalars(
+        select(CloneOperation.asc_steps_json).where(
             CloneOperation.app_id == operation.app_id,
             CloneOperation.source_kind == operation.source_kind,
             CloneOperation.source_asc_id == operation.source_asc_id,
             CloneOperation.target_product_id == operation.target_product_id,
             CloneOperation.target_asc_id == asc_id,
-        ).limit(1)
-    ) is not None
+        )
+    )
+    return any(
+        not steps or any(step.get("detail") == _made_detail(asc_id) for step in steps)
+        for steps in runs
+    )
 
 
 async def _refuse_existing(
@@ -179,14 +188,19 @@ async def _refuse_existing(
 
 
 async def _made_despite_error(
-    list_products: Awaitable[list[dict]], product_id: str,
+    exc: ASCAPIError,
+    list_products: Callable[[str], Awaitable[list[dict]]],
+    parent_id: str,
+    product_id: str,
 ) -> str | None:
     """The id of the product a failed create made after all, its answer being lost.
 
-    It was not there before the request, so nobody else's product can be meant.
+    A 4xx is Apple's refusal: a product that is there now was made by someone else.
     """
+    if exc.status_code < 500:
+        return None
     try:
-        made = _with_product_id(await list_products, product_id)
+        made = _with_product_id(await list_products(parent_id), product_id)
     except ASCAPIError:
         return None
     return made and made["id"]
@@ -444,13 +458,13 @@ class SubscriptionCloner:
                     })
             except ASCAPIError as exc:
                 new_asc_id = await _made_despite_error(
-                    self.pricing.list_subscriptions(group.asc_group_id), new_product_id,
+                    exc, self.pricing.list_subscriptions, group.asc_group_id, new_product_id,
                 )
                 if new_asc_id is None:
                     return _refused(steps, errors, asc_error_detail(exc), None)
             steps[-1] = _step(
                 "create_subscription", "done",
-                detail=f"asc_id={new_asc_id}",
+                detail=_made_detail(new_asc_id),
             )
             await _store_target(self.session, self.operation, new_asc_id)
 
@@ -979,12 +993,12 @@ class IAPCloner:
                     })
             except ASCAPIError as exc:
                 new_asc_id = await _made_despite_error(
-                    self.pricing.list_iaps(self.app_asc_id), new_product_id,
+                    exc, self.pricing.list_iaps, self.app_asc_id, new_product_id,
                 )
                 if new_asc_id is None:
                     return _refused(steps, errors, asc_error_detail(exc), None)
             steps[-1] = _step(
-                "create_iap", "done", detail=f"asc_id={new_asc_id}",
+                "create_iap", "done", detail=_made_detail(new_asc_id),
             )
             await _store_target(self.session, self.operation, new_asc_id)
 
