@@ -206,12 +206,19 @@ function EntitlementsPanel({ appId }: { appId: string }) {
                         variant="subtle"
                         color="orange"
                         onClick={() =>
-                          detach.mutate({
-                            appId,
-                            entitlementId: ent.id,
-                            product_ids: [p.id ?? ""],
+                          confirmAction({
+                            title: "Detach product",
+                            message: `Detach ${p.store_identifier ?? p.id} from the entitlement "${ent.lookup_key}"? People who bought this product can lose the access they paid for.`,
+                            destructive: true,
+                            onConfirm: () =>
+                              detach.mutate({
+                                appId,
+                                entitlementId: ent.id,
+                                product_ids: [p.id ?? ""],
+                              }),
                           })
                         }
+                        aria-label={`Detach ${p.store_identifier ?? p.id}`}
                       >
                         <IconUnlink size={16} />
                       </ActionIcon>
@@ -365,13 +372,20 @@ function PackageRow({
                 variant="subtle"
                 color="orange"
                 onClick={() =>
-                  detach.mutate({
-                    appId,
-                    offeringId,
-                    packageId: pkg.id,
-                    product_ids: [p.id ?? ""],
+                  confirmAction({
+                    title: "Detach product",
+                    message: `Detach ${p.store_identifier ?? p.id} from the package "${pkg.lookup_key}"? Apps that show this package stop selling the product there.`,
+                    destructive: true,
+                    onConfirm: () =>
+                      detach.mutate({
+                        appId,
+                        offeringId,
+                        packageId: pkg.id,
+                        product_ids: [p.id ?? ""],
+                      }),
                   })
                 }
+                aria-label={`Detach ${p.store_identifier ?? p.id}`}
               >
                 <IconUnlink size={16} />
               </ActionIcon>
@@ -448,10 +462,12 @@ function PackageRow({
 function OfferingCard({
   appId,
   offering,
+  currentKey,
   productOptions,
 }: {
   appId: string;
   offering: RCOffering;
+  currentKey?: string;
   productOptions: { value: string; label: string }[];
 }) {
   const packagesQuery = useRevenueCatPackages(appId, offering.id);
@@ -504,13 +520,23 @@ function OfferingCard({
               variant="subtle"
               color={offering.is_current ? "yellow" : "gray"}
               onClick={() =>
-                update.mutate({
-                  appId,
-                  offeringId: offering.id,
-                  is_current: true,
+                confirmAction({
+                  title: "Make current",
+                  message: `Make "${offering.lookup_key}" the current offering${currentKey ? ` instead of "${currentKey}"` : ""}? Apps show it by default from then on.${
+                    packagesQuery.data?.length === 0
+                      ? " It has no packages, so those apps would have nothing to sell."
+                      : ""
+                  }`,
+                  onConfirm: () =>
+                    update.mutate({
+                      appId,
+                      offeringId: offering.id,
+                      is_current: true,
+                    }),
                 })
               }
               disabled={offering.is_current ?? false}
+              aria-label={`Make ${offering.lookup_key} current`}
             >
               {offering.is_current ? (
                 <IconStarFilled size={16} />
@@ -625,6 +651,8 @@ function OfferingsPanel({ appId }: { appId: string }) {
       },
     );
 
+  const currentKey = offQuery.data?.find((o) => o.is_current)?.lookup_key;
+
   if (offQuery.isLoading) return <Skeleton height={200} />;
 
   return (
@@ -654,6 +682,7 @@ function OfferingsPanel({ appId }: { appId: string }) {
               <OfferingCard
                 appId={appId}
                 offering={off}
+                currentKey={currentKey}
                 productOptions={productOptions}
               />
               {!off.is_archived ? (
@@ -703,6 +732,7 @@ function OfferingsPanel({ appId }: { appId: string }) {
           />
           <Switch
             label="Make this the current offering"
+            description="Apps show it by default at once, and it has no packages to sell yet."
             checked={isCurrent}
             onChange={(e) => setIsCurrent(e.currentTarget.checked)}
           />

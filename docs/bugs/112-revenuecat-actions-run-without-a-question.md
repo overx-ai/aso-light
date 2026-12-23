@@ -13,11 +13,11 @@ release:
 
 # BUG 112 - Three RevenueCat actions run without a question
 
-> **TL;DR** — Detaching a product from an entitlement can take access away from people who paid for it, and it runs on one click. So do detaching a product from a package and "Make current" on an offering. Click there with care.
+> **TL;DR** — Detaching a RevenueCat product, which can take paid access away from customers, and changing the current offering ran on one click. All three actions now ask first. Nothing to do.
 
 ## Symptom
 
-From reading the code, not reproduced. On the RevenueCat page, each of these sends the change at once:
+Reproduced in a browser with a fake backend. On the RevenueCat page, each of these sends the change at once:
 
 - detach a product from an entitlement (line 209)
 - detach a product from a package (line 368)
@@ -29,12 +29,10 @@ Bug 054 covered archive and delete on this page, not these three.
 
 ## Fix
 
-Use `confirmAction`. Name the product and the entitlement or package, or the offering that is current now and the new one:
-
-- entitlement: people who bought this product can lose access
-- package: the product is no longer offered there
-- offering: apps show the new offering by default
+- `confirmAction` before each of the three. The question names the product and the entitlement or package, or the new and the old current offering, and says what customers notice.
+- "Make current" also warns when the offering has no packages, because apps would have nothing to sell. The same note is in the "New offering" form.
+- The icon buttons have names for screen readers.
 
 ## Regression test
 
-No automated test for the wiring, as in bug 084. Check the three questions in a browser with a fake backend: nothing is sent before the answer.
+No automated test for the wiring, as in bug 084. Checked in a browser with a fake backend: a click and Cancel send nothing, the answer sends one request with the right ids.
