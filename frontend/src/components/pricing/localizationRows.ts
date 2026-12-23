@@ -25,6 +25,13 @@ export function sendableEdits(edits: LocalizationEdits): LocalizationEdits {
   );
 }
 
+export function removedRows(
+  server: Localization[],
+  edits: LocalizationEdits,
+): Localization[] {
+  return server.filter(({ locale }) => edits[locale] === null);
+}
+
 export function mergeRows(
   server: Localization[],
   edits: LocalizationEdits,

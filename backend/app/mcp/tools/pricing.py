@@ -735,7 +735,11 @@ async def bulk_sync_subscription_localizations(
     subscription_id: int,
     localizations: list[dict[str, str]],
 ) -> BulkLocalizationResponse:
-    """Bulk create/update subscription localizations (update if exists)."""
+    """Bulk create/update subscription localizations (update if exists).
+
+    Never deletes: a locale that is not in the list keeps its text. To remove one, use
+    pricing_delete_subscription_localization.
+    """
     body = BulkLocalizationRequest(
         localizations=[LocalizationCreate(**loc) for loc in localizations],
     )
@@ -1561,7 +1565,11 @@ async def bulk_sync_iap_localizations(
     iap_id: int,
     localizations: list[dict[str, str]],
 ) -> BulkLocalizationResponse:
-    """Bulk create/update IAP localizations."""
+    """Bulk create/update IAP localizations (update if exists).
+
+    Never deletes: a locale that is not in the list keeps its text. To remove one, use
+    pricing_delete_iap_localization.
+    """
     body = BulkLocalizationRequest(
         localizations=[LocalizationCreate(**loc) for loc in localizations],
     )

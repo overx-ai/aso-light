@@ -1,7 +1,7 @@
+import type { ProductTextsResult } from "@/lib/productTexts";
 import type {
   AppAvailabilityResponse,
   AppSyncResponse,
-  BulkLocalizationResponse,
   PriceApplyResponse,
   PricePointSyncResponse,
   RankingRefresh,
@@ -34,16 +34,17 @@ function toast(
 }
 
 export function localizationSaveToast(
-  result: BulkLocalizationResponse,
+  result: ProductTextsResult,
 ): ResultToast {
   return toast(
     "Localizations saved",
     [
-      `Created ${result.created}, updated ${result.updated} localizations.`,
-      result.failed > 0 && `${result.failed} failed:`,
-      result.failed > 0 && listErrors(result.errors),
+      `Created ${result.created}, updated ${result.updated}, deleted ${result.deleted} localizations.`,
+      result.failed > 0 && `${result.failed} failed: ${listErrors(result.errors)}`,
+      result.notDeleted.length > 0 &&
+        `${result.notDeleted.length} not deleted: ${listErrors(result.notDeleted)}`,
     ],
-    result.failed > 0,
+    result.failed > 0 || result.notDeleted.length > 0,
   );
 }
 

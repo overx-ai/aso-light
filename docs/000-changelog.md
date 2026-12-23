@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — removed product texts are deleted at Apple (2026-12-23)
+- Removing a language of a subscription or in-app purchase and saving now deletes its text in App Store Connect, after a question that names the languages ([bug 106](bugs/106-removed-product-text-is-not-deleted.md)).
+
 ### Fixed — three more dialogs keep what you typed (2026-12-23)
 - Renaming a subscription or a group, and choosing languages in "Fix missing locales", are no longer reset by a refresh in the background ([bug 105](bugs/105-four-more-dialogs-lose-typed-text.md)).
 

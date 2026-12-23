@@ -19,6 +19,7 @@ import {
   rankingsRefreshToast,
   type ResultToast,
 } from "@/lib/resultToasts";
+import { saveProductTexts, type ProductTextsSave } from "@/lib/productTexts";
 import { storeSaved } from "@/lib/unsavedEdits";
 import type {
   ASCCredential,
@@ -37,8 +38,6 @@ import type {
   IAPPricesResponse,
   IAPPricePreviewResponse,
   Localization,
-  LocalizationCreate,
-  BulkLocalizationResponse,
   SubscriptionGroupCreate,
   SubscriptionGroupUpdate,
   SubscriptionCreate,
@@ -809,40 +808,6 @@ export function useSubscriptionLocalizations(appId: string, subId: string) {
   });
 }
 
-export function useSaveSubscriptionLocalizations() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async ({
-      appId,
-      subId,
-      localizations,
-    }: {
-      appId: string;
-      subId: string;
-      localizations: LocalizationCreate[];
-    }) => {
-      const response = await api.post<BulkLocalizationResponse>(
-        `/apps/${appId}/subscriptions/${subId}/localizations/bulk`,
-        { localizations },
-      );
-      return response.data;
-    },
-    onSuccess: (result, variables) => {
-      notifications.show(localizationSaveToast(result));
-      return storeSaved(
-        queryClient,
-        queryKeys.subscriptionLocalizations(variables.appId, variables.subId),
-        result.localizations,
-      );
-    },
-    onError: errorToast(
-      "Save failed",
-      "Could not save localizations. Please try again.",
-    ),
-  });
-}
-
 export function useIAPLocalizations(appId: string, iapId: string) {
   return useQuery({
     queryKey: queryKeys.iapLocalizations(appId, iapId),
@@ -856,32 +821,34 @@ export function useIAPLocalizations(appId: string, iapId: string) {
   });
 }
 
-export function useSaveIAPLocalizations() {
+export function useSaveProductTexts(product: "subscriptions" | "iaps") {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({
+    mutationFn: ({
       appId,
-      iapId,
-      localizations,
+      productId,
+      save,
     }: {
       appId: string;
-      iapId: string;
-      localizations: LocalizationCreate[];
-    }) => {
-      const response = await api.post<BulkLocalizationResponse>(
-        `/apps/${appId}/iaps/${iapId}/localizations/bulk`,
-        { localizations },
-      );
-      return response.data;
-    },
-    onSuccess: (result, variables) => {
+      productId: string;
+      save: ProductTextsSave;
+    }) =>
+      saveProductTexts(
+        `/apps/${appId}/${product}/${productId}/localizations`,
+        save,
+      ),
+    onSuccess: async (result, { appId, productId }) => {
+      const queryKey =
+        product === "iaps"
+          ? queryKeys.iapLocalizations(appId, productId)
+          : queryKeys.subscriptionLocalizations(appId, productId);
       notifications.show(localizationSaveToast(result));
-      return storeSaved(
-        queryClient,
-        queryKeys.iapLocalizations(variables.appId, variables.iapId),
-        result.localizations,
-      );
+      await storeSaved(queryClient, queryKey, result.localizations);
+      // A delete whose answer was lost may have worked.
+      if (result.notDeleted.length > 0) {
+        void queryClient.invalidateQueries({ queryKey, exact: true });
+      }
     },
     onError: errorToast(
       "Save failed",

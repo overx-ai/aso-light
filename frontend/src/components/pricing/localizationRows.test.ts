@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeRows, sendableEdits } from "@/components/pricing/localizationRows";
+import { mergeRows, removedRows, sendableEdits } from "@/components/pricing/localizationRows";
 
 const row = (locale: string, name: string) => ({
   id: locale,
@@ -34,6 +34,13 @@ describe("mergeRows", () => {
     expect(mergeRows([row("it", "Nuovo")], edits)).toEqual([
       { locale: "it", name: "Nuovo", description: "d", isNew: false },
     ]);
+  });
+});
+
+describe("removedRows", () => {
+  it("lists only removed languages that Apple has", () => {
+    const edits = { "en-US": { name: "New", description: "d" }, ja: null, it: null };
+    expect(removedRows([row("en-US", "E"), row("ja", "J")], edits)).toEqual([row("ja", "J")]);
   });
 });
 

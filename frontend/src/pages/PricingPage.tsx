@@ -52,9 +52,8 @@ import {
   useResolveIAPPrice,
   useTerritories,
   useSubscriptionLocalizations,
-  useSaveSubscriptionLocalizations,
+  useSaveProductTexts,
   useIAPLocalizations,
-  useSaveIAPLocalizations,
   useSubscriptionScreenshot,
   useUploadSubscriptionScreenshot,
   useIAPScreenshot,
@@ -76,7 +75,6 @@ import type {
   PricePreviewItem,
   PriceExportItem,
   PricePoint,
-  LocalizationCreate,
   Subscription,
   SubscriptionGroup,
   IAP,
@@ -906,11 +904,11 @@ function LocalizationsTab({ appId }: { appId: string }) {
 
   const subLocsQuery = useSubscriptionLocalizations(appId, selectedSubId ?? "");
   const { data: subLocalizations = [], isLoading: subLocsLoading } = subLocsQuery;
-  const saveSubLocs = useSaveSubscriptionLocalizations();
+  const saveSubLocs = useSaveProductTexts("subscriptions");
 
   const iapLocsQuery = useIAPLocalizations(appId, selectedIapId ?? "");
   const { data: iapLocalizations = [], isLoading: iapLocsLoading } = iapLocsQuery;
-  const saveIapLocs = useSaveIAPLocalizations();
+  const saveIapLocs = useSaveProductTexts("iaps");
 
   const subScreenshotQuery = useSubscriptionScreenshot(appId, selectedSubId ?? "");
   const { data: subScreenshot, isLoading: subScreenshotLoading } = subScreenshotQuery;
@@ -953,28 +951,6 @@ function LocalizationsTab({ appId }: { appId: string }) {
         label: `${i.name} (${i.product_id})`,
       })),
     [iaps],
-  );
-
-  const handleSaveSubLocs = useCallback(
-    (items: LocalizationCreate[], onSaved: () => void) => {
-      if (!selectedSubId) return;
-      saveSubLocs.mutate(
-        { appId, subId: selectedSubId, localizations: items },
-        { onSuccess: (result) => result.failed === 0 && onSaved() },
-      );
-    },
-    [appId, selectedSubId, saveSubLocs],
-  );
-
-  const handleSaveIapLocs = useCallback(
-    (items: LocalizationCreate[], onSaved: () => void) => {
-      if (!selectedIapId) return;
-      saveIapLocs.mutate(
-        { appId, iapId: selectedIapId, localizations: items },
-        { onSuccess: (result) => result.failed === 0 && onSaved() },
-      );
-    },
-    [appId, selectedIapId, saveIapLocs],
   );
 
   // A retry of the subscriptions must not unmount the in-app purchase editor.
@@ -1045,7 +1021,12 @@ function LocalizationsTab({ appId }: { appId: string }) {
                 <LocalizationEditor
                   key={selectedSubId}
                   localizations={subLocalizations}
-                  onSave={handleSaveSubLocs}
+                  onSave={(save, onSaved) =>
+                    saveSubLocs.mutate(
+                      { appId, productId: selectedSubId, save },
+                      { onSuccess: onSaved },
+                    )
+                  }
                   isSaving={saveSubLocs.isPending}
                   isLoading={subLocsLoading}
                 />
@@ -1089,7 +1070,12 @@ function LocalizationsTab({ appId }: { appId: string }) {
                 <LocalizationEditor
                   key={selectedIapId}
                   localizations={iapLocalizations}
-                  onSave={handleSaveIapLocs}
+                  onSave={(save, onSaved) =>
+                    saveIapLocs.mutate(
+                      { appId, productId: selectedIapId, save },
+                      { onSuccess: onSaved },
+                    )
+                  }
                   isSaving={saveIapLocs.isPending}
                   isLoading={iapLocsLoading}
                 />

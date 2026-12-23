@@ -74,10 +74,12 @@ PATCH /v1/inAppPurchaseLocalizations/{id}
 | GET | `/{app_id}/subscriptions/{sub_id}/localizations` | List |
 | POST | `/{app_id}/subscriptions/{sub_id}/localizations` | Create single |
 | PUT | `/{app_id}/subscriptions/{sub_id}/localizations/{id}` | Update single |
+| DELETE | `/{app_id}/subscriptions/{sub_id}/localizations/{id}` | Delete single |
 | POST | `/{app_id}/subscriptions/{sub_id}/localizations/bulk` | Bulk sync |
 | GET | `/{app_id}/iaps/{iap_id}/localizations` | List |
 | POST | `/{app_id}/iaps/{iap_id}/localizations` | Create single |
 | PUT | `/{app_id}/iaps/{iap_id}/localizations/{id}` | Update single |
+| DELETE | `/{app_id}/iaps/{iap_id}/localizations/{id}` | Delete single |
 | POST | `/{app_id}/iaps/{iap_id}/localizations/bulk` | Bulk sync |
 
 ### Bulk Sync Logic
@@ -87,6 +89,7 @@ PATCH /v1/inAppPurchaseLocalizations/{id}
 The bulk endpoint compares requested locales against existing ones:
 - If locale already exists → PATCH (update name/description)
 - If locale is new → POST (create)
+- A locale that is not in the request keeps its text; only the single DELETE removes one
 
 Two codes count as one locale only when Apple has a single locale for the language (`th` and `th-TH`). `en-US` and `en-GB`
 are separate texts ([bug 093](bugs/093-saving-product-texts-overwrites-sibling-language.md)). A second row for the same
@@ -123,7 +126,7 @@ Reusable editor for both subscriptions and IAPs:
 - Validation errors shown inline when limits exceeded
 - "Save All" disabled when validation fails
 - "Add locale" searchable dropdown (Apple's 50 App Store locales)
-- Remove button per row; a saved text only disappears from the table, it is not deleted at Apple ([bug 106](bugs/106-removed-product-text-is-not-deleted.md))
+- Remove button per row. "Save All" asks first, naming the languages, saves the texts and then deletes each removed one by its id. A language Apple does not delete shows up again, with the reason ([bug 106](bugs/106-removed-product-text-is-not-deleted.md))
 - Holds only unsaved edits, over the current server data; a refetch or a refused save keeps them
 - **JSON import**: paste array or object format to bulk-fill the table
 
@@ -150,9 +153,8 @@ Object format:
 | Hook | Purpose |
 |------|---------|
 | `useSubscriptionLocalizations(appId, subId)` | GET list |
-| `useSaveSubscriptionLocalizations()` | POST bulk sync |
 | `useIAPLocalizations(appId, iapId)` | GET list |
-| `useSaveIAPLocalizations()` | POST bulk sync |
+| `useSaveProductTexts("subscriptions" \| "iaps")` | POST bulk sync, then DELETE per removed language (`lib/productTexts.ts`) |
 
 ### Types
 

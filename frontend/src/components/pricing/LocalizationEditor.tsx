@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Paper,
   Stack,
@@ -21,22 +21,31 @@ import {
   IconDeviceFloppy,
   IconCode,
 } from "@tabler/icons-react";
-import { LOCALE_OPTIONS } from "@/components/metadata/localeLabel";
+import {
+  LOCALE_OPTIONS,
+  localeWithCode,
+} from "@/components/metadata/localeLabel";
 import {
   isComplete,
   mergeRows,
+  removedRows,
   sendableEdits,
   type EditableRow,
   type LocalizationEdits,
   type LocalizationText,
 } from "@/components/pricing/localizationRows";
+import { confirmAction } from "@/lib/confirm";
+import type { ProductTextsResult, ProductTextsSave } from "@/lib/productTexts";
 import { dropSaved } from "@/lib/unsavedEdits";
 import type { Localization, LocalizationCreate } from "@/types";
 
 /** Mount one per product (`key`): unsaved edits belong to it. */
 interface LocalizationEditorProps {
   localizations: Localization[];
-  onSave: (items: LocalizationCreate[], onSaved: () => void) => void;
+  onSave: (
+    save: ProductTextsSave,
+    onSaved: (result: ProductTextsResult) => void,
+  ) => void;
   isSaving: boolean;
   isLoading: boolean;
 }
@@ -88,13 +97,47 @@ export default function LocalizationEditor({
       [locale]: { ...(prev[locale] ?? { name, description }), ...change },
     }));
 
-  const handleSave = () => {
+  const removed = removedRows(localizations, edits);
+
+  const save = (toDelete: Localization[]) => {
+    const hasTextEdits = Object.values(sendable).some((text) => text !== null);
     const items = rows.filter(isComplete).map((r) => ({
       locale: r.locale,
       name: r.name.trim(),
       description: r.description.trim(),
     }));
-    onSave(items, () => setEdits((current) => dropSaved(current, sendable)));
+    // Refused texts stay unsaved; a language Apple did not delete shows up again.
+    const removals = Object.fromEntries(
+      Object.entries(sendable).filter(([, text]) => text === null),
+    );
+    onSave(
+      { saved: localizations, items: hasTextEdits ? items : [], removed: toDelete },
+      ({ failed }) =>
+        setEdits((current) => dropSaved(current, failed ? removals : sendable)),
+    );
+  };
+
+  // A refetch can land while the question is open: send the current texts, delete only what was named.
+  const latestSave = useRef(save);
+  useEffect(() => {
+    latestSave.current = save;
+  });
+
+  const handleSave = () => {
+    if (removed.length === 0) {
+      save([]);
+      return;
+    }
+    confirmAction({
+      title: "Delete product texts",
+      message:
+        `Saving also deletes these languages in App Store Connect: ` +
+        `${removed.map(({ locale }) => localeWithCode(locale)).join(", ")}. ` +
+        `This cannot be undone.`,
+      confirmLabel: "Save and delete",
+      destructive: true,
+      onConfirm: () => latestSave.current(removed),
+    });
   };
 
   const [jsonOpened, { open: openJson, close: closeJson }] =
@@ -229,7 +272,6 @@ export default function LocalizationEditor({
               loading={isSaving}
               disabled={
                 Object.keys(sendable).length === 0 ||
-                rows.length === 0 ||
                 rows.some((r) => r.name.length > 30 || r.description.length > 55)
               }
             >

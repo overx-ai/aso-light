@@ -10,14 +10,17 @@ import {
   priceTierSyncToast,
   rankingsRefreshToast,
 } from "@/lib/resultToasts";
-import type { BulkLocalizationResponse, PriceApplyResponse } from "@/types";
+import type { ProductTextsResult } from "@/lib/productTexts";
+import type { PriceApplyResponse } from "@/types";
 
-const saved: BulkLocalizationResponse = {
+const saved: ProductTextsResult = {
   created: 2,
   updated: 1,
   localizations: [],
   failed: 0,
   errors: [],
+  deleted: 0,
+  notDeleted: [],
 };
 
 const applied: PriceApplyResponse = {
@@ -37,6 +40,13 @@ describe("localizationSaveToast", () => {
     });
     expect(toast.color).toBe("yellow");
     expect(toast.message).toContain("ja: name is too long");
+  });
+
+  it("warns with the reason when a language was not deleted", () => {
+    const toast = localizationSaveToast({ ...saved, deleted: 1, notDeleted: ["ja: refused"] });
+    expect(toast.color).toBe("yellow");
+    expect(toast.message).toContain("deleted 1");
+    expect(toast.message).toContain("1 not deleted: ja: refused");
   });
 
   it("is green when nothing failed", () => {
