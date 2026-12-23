@@ -200,7 +200,7 @@ class ASCPricingService:
     # ------------------------------------------------------------------
 
     async def get_subscription_prices(
-        self, subscription_id: str, today: date | None = None,
+        self, subscription_id: str, today: date | None = None, *, with_upcoming: bool = False,
     ) -> list[dict]:
         """The upfront price in effect today in every territory of a subscription.
 
@@ -209,6 +209,8 @@ class ASCPricingService:
         started yet. Per territory, the row with the latest ``startDate``
         on or before today (Apple's Pacific day) wins; undated sorts first.
         Prices of the monthly plan with a commitment are left out.
+        ``with_upcoming`` adds the first price of a territory that has none in effect yet,
+        with its ISO date as ``starts_on``.
         Raises when Apple names a price without its amount.
         """
         today = today or datetime.now(APPLE_PRICING_TZ).date()
@@ -216,13 +218,19 @@ class ASCPricingService:
 
         today_key = today.isoformat()
         in_effect: dict[str | None, tuple[str, dict]] = {}
+        upcoming: dict[str | None, tuple[str, dict]] = {}
         for price in rows:
             start = price.get("attributes", {}).get("startDate") or ""
-            if start > today_key or not _is_upfront(price):
+            if not _is_upfront(price):
                 continue
             territory = self._price_territory(price)
-            if territory not in in_effect or start >= in_effect[territory][0]:
+            if start > today_key:
+                if territory not in upcoming or start < upcoming[territory][0]:
+                    upcoming[territory] = (start, price)
+            elif territory not in in_effect or start >= in_effect[territory][0]:
                 in_effect[territory] = (start, price)
+
+        listed = {**upcoming, **in_effect} if with_upcoming else in_effect
 
         price_points_map: dict[str, dict] = {}
         territories_map: dict[str, dict] = {}
@@ -234,7 +242,7 @@ class ASCPricingService:
 
         # Enrich each price entry with resolved territory and price point data
         result: list[dict] = []
-        for territory_id, (_, price) in in_effect.items():
+        for territory_id, (start, price) in listed.items():
             pp_ref = (
                 price.get("relationships", {})
                 .get("subscriptionPricePoint", {})
@@ -258,6 +266,7 @@ class ASCPricingService:
                 "currency_code": territory_data.get("attributes", {}).get(
                     "currency", ""
                 ),
+                **({"starts_on": start} if start > today_key else {}),
             })
 
         return result

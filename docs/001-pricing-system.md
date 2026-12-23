@@ -236,12 +236,14 @@ Apple's current prices once, before any write:
 
 - Apple holds a price for such a territory: the whole apply is refused (409 / `ToolError`), `force` or not. The
   message names up to five territories. Sync prices, check them, then apply again.
-- Apple holds none in effect: the territory gets its opening price, with no sync needed. This includes a territory
-  whose first price starts later, and one with only the monthly plan: the ±50% band is not checked there.
+- Apple holds only a price that starts later: the ±50% band compares with that price, and a skipped territory names
+  its start date ([bug 121](bugs/121-no-price-band-where-the-price-starts-later.md)). No sync needed.
+- Apple holds none: the territory gets its opening price, with no sync needed. This includes a territory with only the
+  monthly plan: the ±50% band is not checked there.
 - The read fails: nothing is written, and the Apple error is returned.
 - A territory code we do not know: the whole apply is refused (400 / `ToolError`) before any call.
 
-An apply also reads Apple's price list once, before its first price, to see whether the subscription has monthly-plan prices. If so,
+An apply also needs that price list before its first price, and reads it if the check above did not, to see whether the subscription has monthly-plan prices. If so,
 each price names the upfront plan ([bug 120](bugs/120-price-writes-and-price-points-name-no-plan.md)). If that
 read fails, no price is sent and every territory is reported as failed.
 

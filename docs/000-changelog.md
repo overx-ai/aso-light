@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — the ±50% check covers prices that start later (2026-12-23)
+- Where a subscription's only price at Apple starts later, a new price is compared with it ([bug 121](bugs/121-no-price-band-where-the-price-starts-later.md)).
+
 ### Fixed — prices name the plan (2026-12-23)
 - For a subscription that also sells the monthly plan, a price apply and the list of possible prices name the upfront plan ([bug 120](bugs/120-price-writes-and-price-points-name-no-plan.md)).
 

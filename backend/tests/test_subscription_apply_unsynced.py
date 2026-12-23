@@ -26,12 +26,12 @@ LADDER = {"pp-near": 4.99, "pp-far": 99.99}
 LIVE_PRICE = 3.99
 
 
-def _price_page(territories: list[str | None]) -> dict:
+def _price_page(territories: list[str | None], starts: dict[str, str] = {}) -> dict:
     return {
         "data": [
             {
                 "id": f"price-{code}", "type": "subscriptionPrices",
-                "attributes": {"startDate": None},
+                "attributes": {"startDate": starts.get(code)},
                 "relationships": {
                     "territory": {"data": {"type": "territories", "id": code} if code else None},
                     "subscriptionPricePoint": {
@@ -52,6 +52,7 @@ def _price_page(territories: list[str | None]) -> dict:
 class _FakeApple:
     def __init__(self) -> None:
         self.priced: list[str | None] = []
+        self.starts: dict[str, str] = {}
         self.price_reads = 0
         self.read_error: ASCAPIError | None = None
         self.writes: list[tuple[str, dict | None]] = []
@@ -75,7 +76,7 @@ class _FakeApple:
             self.price_reads += 1
         if self.read_error:
             raise self.read_error
-        return _price_page(self.priced)
+        return _price_page(self.priced, self.starts)
 
     async def _post(self, path: str, json: dict | None = None) -> dict:
         self.writes.append((path, json))
@@ -233,6 +234,30 @@ def test_a_territory_with_no_price_at_apple_applies_undated(
 
     assert run_async(go()).applied == 1
     assert apple.submitted_prices() == [("pp-near", False)]
+
+
+@pytest.mark.parametrize(("point", "force", "applied"), [
+    ("pp-far", False, 0), ("pp-far", True, 1), ("pp-near", False, 1),
+])
+def test_a_price_that_starts_later_is_what_the_band_compares_with(
+    monkeypatch, apple, surface, point, force, applied,
+):
+    apple.priced = ["USA", "DEU"]
+    apple.starts = {"DEU": "2999-01-01"}
+
+    async def go():
+        return await surface.apply(
+            await _seed(monkeypatch, ["US"]), _request(point, "DE", force=force),
+        )
+
+    result = run_async(go())
+    assert (result.applied, result.skipped) == (applied, 1 - applied)
+    assert apple.submitted_prices() == [(point, False)] * applied
+    for item in result.skipped_items:
+        assert (item.territory_code, item.current_price) == ("DE", LIVE_PRICE)
+        assert "2999-01-01" in item.reason
+    if applied:
+        assert apple.price_reads == 1
 
 
 def test_one_read_finds_the_plans_when_every_requested_territory_is_synced(monkeypatch, apple, surface):

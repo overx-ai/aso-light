@@ -1062,9 +1062,10 @@ async def apply_subscription_prices(
         kept_price_alpha2: list[str] = []
 
         async with await _get_asc_client_for_app(app, session) as client:
+            pricing_service = ASCPricingService(client)
             try:
-                await assert_subscription_prices_synced(
-                    client, subscription,
+                upcoming = await assert_subscription_prices_synced(
+                    pricing_service, subscription,
                     requested=[item.territory_code for item in body.items],
                     stored=current_price_by_code,
                 )
@@ -1073,11 +1074,10 @@ async def apply_subscription_prices(
             except ASCAPIError as exc:
                 raise _asc_error(exc)
 
-            pricing_service = ASCPricingService(client)
-
             for item in body.items:
                 tc = item.territory_code
                 current_price = current_price_by_code.get(tc)
+                upcoming_price, starts_on = upcoming.get(tc, (None, None))
 
                 territory_pps = await cache.get_with_price_point_ids(
                     tc, subscription.asc_subscription_id,
@@ -1115,9 +1115,10 @@ async def apply_subscription_prices(
 
                 skip = safety_skip_item(
                     tc,
-                    current_price=current_price,
+                    current_price=upcoming_price if current_price is None else current_price,
                     new_price=new_price,
                     force=item.force,
+                    starts_on=starts_on,
                 )
                 if skip is not None:
                     skipped += 1

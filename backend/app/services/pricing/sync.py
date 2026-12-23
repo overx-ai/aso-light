@@ -388,12 +388,15 @@ async def refresh_iap_prices_for_apply(
 
 
 async def assert_subscription_prices_synced(
-    client: ASCClient,
+    pricing: ASCPricingService,
     subscription: Subscription,
     requested: Iterable[str],
     stored: Collection[str],
-) -> None:
+) -> dict[str, tuple[float, str]]:
     """Refuse an apply to a territory whose price at Apple is not stored here.
+
+    Returns the first price and its ISO start date for each requested territory
+    where Apple holds only a later one: a sync stores nothing for it before then.
 
     ``requested`` and ``stored`` are alpha-2 codes. Apple is read only when a
     requested territory is not stored; one without a price there passes. A code
@@ -401,23 +404,27 @@ async def assert_subscription_prices_synced(
     """
     missing = sorted(set(requested) - set(stored))
     if not missing:
-        return
+        return {}
     unknown = [code for code in missing if code not in ALPHA2_TO_ALPHA3]
     if unknown:
         raise ASCRequestInvalidError(
             TERRITORY_CODE_UNKNOWN_DETAIL.format(territories=named_territories(unknown)),
         )
-    prices = await ASCPricingService(client).get_subscription_prices(
-        subscription.asc_subscription_id,
+    listed = await pricing.get_subscription_prices(
+        subscription.asc_subscription_id, with_upcoming=True,
     )
-    priced = {price["territory_code"] for price in prices}
-    if None in priced:
+    prices = {price["territory_code"]: price for price in listed}
+    if None in prices:
         raise _refused_schedule(SUBSCRIPTION_PRICE_TERRITORY_MISSING_DETAIL)
-    unsynced = [code for code in missing if ALPHA2_TO_ALPHA3[code] in priced]
+    at_apple = {
+        code: prices[ALPHA2_TO_ALPHA3[code]] for code in missing if ALPHA2_TO_ALPHA3[code] in prices
+    }
+    unsynced = [code for code, price in at_apple.items() if "starts_on" not in price]
     if unsynced:
         raise SubscriptionPricesUnsyncedError(
             SUBSCRIPTION_UNSYNCED_DETAIL.format(territories=named_territories(unsynced)),
         )
+    return {code: (price["customer_price"], price["starts_on"]) for code, price in at_apple.items()}
 
 
 def named_territories(codes: list[str]) -> str:

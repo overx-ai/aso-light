@@ -1,19 +1,19 @@
 ---
 id: 121
 title: "No ±50% check where a subscription's price starts later"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
 source: bug 077 review
 repo: aso-light
-files: backend/app/services/pricing/sync.py, backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/tests/test_subscription_apply_unsynced.py
+files: backend/app/services/asc/pricing.py, backend/app/services/pricing/safety.py, backend/app/services/pricing/sync.py, backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/tests/test_subscription_apply_unsynced.py, backend/tests/test_subscription_price_sync_schedule.py
 release:
 ---
 
 # BUG 121 - No ±50% check where a subscription's price starts later
 
-> **TL;DR** — In a country whose only yearly price at Apple starts on a later date, an apply sends any new price at once and without the ±50% check. Until fixed, check the amounts for such countries yourself before you apply.
+> **TL;DR** — In a country whose only yearly price at Apple starts on a later date, an apply sent any new price without the ±50% check. It is now compared with that upcoming price. REST and MCP answers name the date of a skipped country; the web page only counts it and offers no force button there.
 
 ## Symptom
 
@@ -25,12 +25,15 @@ Reproduced with a fake Apple, by REST and MCP. The only price for Germany starts
 
 ## Fix
 
-A refusal that says "sync first" does not help, because the sync stores no row before the start date. So:
-
-- Read the schedule once and return the upcoming price for such a country.
-- Use it as the current price for the ±50% check, with a reason that names the date.
-- `force` still applies it.
+- `get_subscription_prices(with_upcoming=True)` also returns the first later price of a country that has none in effect, from the same read.
+- `assert_subscription_prices_synced` hands those prices to the apply, which uses them for the ±50% check. The reason of a skipped country names the start date.
+- `force` still applies the price. An accepted price is sent undated as before, so it is the country's opening price. The later price is not touched, so it should replace the applied one on its date. That Apple accepts an undated price beside a later one is an assumption, not tried against the live API.
+- Not covered: a country with only the monthly plan has no upfront price to compare with.
+- Not covered: the web page. Its preview knows no current price for such a country, so it says the limit cannot check it, shows no force button, and the toast after the apply names neither country nor date.
+- The check and the plan lookup of bug 120 share one read of the price list.
 
 ## Regression test
 
-In `test_subscription_apply_unsynced.py`: a price far from the upcoming one is skipped with the date in the reason, one near it is applied, and a country without any price works as today.
+`backend/tests/test_subscription_apply_unsynced.py`, by REST and MCP: a price far from the upcoming one is skipped with the date in the reason, `force` or a near price is applied undated, all with one read. A country without any price works as before.
+
+`backend/tests/test_subscription_price_sync_schedule.py`: the earliest later upfront price is picked in either order, never a monthly one, and never where a price is in effect.

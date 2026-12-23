@@ -168,3 +168,32 @@ def test_the_first_upfront_date_is_found_beside_the_monthly_plan(monthly_first):
         ASCPricingService(_OnePage(page)).get_subscription_price_territories("sub-1")
     )
     assert found == {"USA": "", "FRA": "2026-10-04", "DEU": NO_UPFRONT_PRICE}
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_upcoming_adds_the_first_later_upfront_price_only_where_none_is_in_effect(reverse):
+    from app.services.asc.pricing import ASCPricingService
+
+    rows = [
+        _row("b1", "BTN", "pp-now", None),
+        _row("b2", "BTN", "pp-later", "2026-10-04"),
+        _plan_row("d1", "DEU", "pp-monthly", None, "MONTHLY"),
+        _plan_row("d2", "DEU", "pp-monthly", "2026-10-04", "MONTHLY"),
+        _plan_row("d3", "DEU", "pp-first", "2026-11-01", "UPFRONT"),
+        _plan_row("d4", "DEU", "pp-later", "2026-12-01", "UPFRONT"),
+        _plan_row("f1", "FRA", "pp-monthly", "2026-10-04", "MONTHLY"),
+    ]
+    page = {
+        "data": rows[::-1] if reverse else rows,
+        "included": [_pp("pp-now", 1.99), _pp("pp-first", 39.99), _pp("pp-later", 59.99),
+                     _pp("pp-monthly", 4.99)],
+        "links": {},
+    }
+    found = run_async(
+        ASCPricingService(_OnePage(page)).get_subscription_prices(
+            "sub-1", today=TODAY, with_upcoming=True,
+        )
+    )
+    assert {r["territory_code"]: (r["customer_price"], r.get("starts_on")) for r in found} == {
+        "BTN": (1.99, None), "DEU": (39.99, "2026-11-01"),
+    }

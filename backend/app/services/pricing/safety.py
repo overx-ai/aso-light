@@ -60,6 +60,7 @@ def safety_skip_item(
     current_price: float | None,
     new_price: float,
     force: bool,
+    starts_on: str | None = None,
 ) -> PriceApplySkippedItem | None:
     """Build a skip record if ``new_price`` trips the ±50% band, else None.
 
@@ -67,6 +68,7 @@ def safety_skip_item(
     no current price to compare against, or the change is within the band.
     A stored non-positive price is a failed read, not a price: the band
     cannot be computed from it, so the territory is skipped even with ``force``.
+    ``starts_on`` is the ISO date of a ``current_price`` that is not in effect yet.
     Shared by the subscription/IAP apply paths (REST router and MCP tools)
     so the skip reason text and diff math stay identical everywhere.
     """
@@ -82,9 +84,10 @@ def safety_skip_item(
     if force or not exceeds_safety_band(current_price, new_price):
         return None
     diff_pct = round(((new_price - current_price) / current_price) * 100, 2)
+    upcoming = f" from the price that starts on {starts_on}" if starts_on else ""
     return PriceApplySkippedItem(
         territory_code=territory_code,
-        reason=f"Price change {diff_pct:+}% exceeds safety limit ({SAFETY_LABEL})",
+        reason=f"Price change {diff_pct:+}%{upcoming} exceeds safety limit ({SAFETY_LABEL})",
         current_price=current_price,
         new_price=new_price,
         diff_percent=diff_pct,

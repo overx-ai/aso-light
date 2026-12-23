@@ -86,7 +86,7 @@ def _run(monkeypatch, path: str, request: dict, *,
             raise ASCAPIError(409, {"errors": [{"detail": "rejected"}]})
         return {}
 
-    async def _live(self, subscription_id):
+    async def _live(self, subscription_id, **_kwargs):
         return [{"territory_code": ALPHA2_TO_ALPHA3[code]} for code in current]
 
     async def _client(app, session):
