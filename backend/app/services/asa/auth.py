@@ -2,7 +2,7 @@
 
 ASA Advanced uses an ES256-signed client_secret JWT (PyJWT) to obtain a
 1-hour access token from `appleid.apple.com`. Tokens are cached
-in-process per credential id.
+in-process per stored key.
 """
 from __future__ import annotations
 
@@ -91,7 +91,11 @@ async def fetch_access_token(
 
 
 class AccessTokenCache:
-    """Per-process access-token cache keyed by credential id.
+    """Per-process access-token cache keyed by the stored key's ciphertext.
+
+    Not by credential id: SQLite gives the id of a deleted or rejected key to
+    the next one, which would then call Apple with a stranger's token. The
+    ciphertext is different for every saved key.
 
     Tokens have a 1h TTL from Apple; we expire 5 seconds early as a
     safety margin against clock skew + in-flight requests racing the
@@ -101,29 +105,29 @@ class AccessTokenCache:
     _SAFETY_MARGIN_SECONDS: int = 5
 
     def __init__(self) -> None:
-        self._tokens: dict[int, tuple[str, float]] = {}
+        self._tokens: dict[str, tuple[str, float]] = {}
         self._lock = asyncio.Lock()
 
-    async def get(self, credential_id: int) -> str | None:
+    async def get(self, stored_key: str) -> str | None:
         async with self._lock:
-            entry = self._tokens.get(credential_id)
+            entry = self._tokens.get(stored_key)
             if entry is None:
                 return None
             token, expires_at = entry
             if expires_at <= time.time() + self._SAFETY_MARGIN_SECONDS:
-                self._tokens.pop(credential_id, None)
+                self._tokens.pop(stored_key, None)
                 return None
             return token
 
     async def set(
-        self, credential_id: int, token: str, expires_at: float,
+        self, stored_key: str, token: str, expires_at: float,
     ) -> None:
         async with self._lock:
-            self._tokens[credential_id] = (token, expires_at)
+            self._tokens[stored_key] = (token, expires_at)
 
-    async def invalidate(self, credential_id: int) -> None:
+    async def invalidate(self, stored_key: str) -> None:
         async with self._lock:
-            self._tokens.pop(credential_id, None)
+            self._tokens.pop(stored_key, None)
 
 
 _TOKEN_CACHE = AccessTokenCache()

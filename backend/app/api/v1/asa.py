@@ -14,8 +14,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import encrypt_value, get_current_user
+from app.db.delete import delete_with_dependents
 from app.db.session import get_session
-from app.models.asa import ASACredential, ASAOrg, ASASyncOperation
+from app.models.asa import ASACredential, ASAOrg
 from app.schemas.asa import (
     ASACredentialCreate,
     ASACredentialOut,
@@ -117,8 +118,10 @@ async def delete_credential(
     session: AsyncSession = Depends(get_session),
 ) -> None:
     user_id = int(current_user["user_id"])
-    cred = await _own_credential(credential_id, user_id, session)
-    await session.delete(cred)
+    await _own_credential(credential_id, user_id, session)
+    await delete_with_dependents(
+        session, ASACredential.__table__, ASACredential.id == credential_id,
+    )
     logger.info("ASA cred deleted: id=%s user=%s", credential_id, user_id)
 
 

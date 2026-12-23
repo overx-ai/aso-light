@@ -47,13 +47,13 @@ class ASAClient:
         *,
         http: httpx.AsyncClient,
         access_token: str,
-        credential_id: int | None = None,
+        stored_key: str | None = None,
         client_id: str | None = None,
         client_secret_jwt: str | None = None,
     ) -> None:
         self._http = http
         self._access_token = access_token
-        self._credential_id = credential_id
+        self._stored_key = stored_key
         self._client_id = client_id
         self._client_secret_jwt = client_secret_jwt
         self._last_request_at = 0.0
@@ -71,7 +71,7 @@ class ASAClient:
             private_key_pem=private_key_pem,
         )
         cache = get_token_cache()
-        token = await cache.get(cred.id)
+        token = await cache.get(cred.private_key_ciphertext)
         http = httpx.AsyncClient(base_url=ASA_API_BASE, timeout=60.0)
         if token is None:
             try:
@@ -81,11 +81,11 @@ class ASAClient:
             except Exception:
                 await http.aclose()
                 raise
-            await cache.set(cred.id, token, expires_at)
+            await cache.set(cred.private_key_ciphertext, token, expires_at)
         return cls(
             http=http,
             access_token=token,
-            credential_id=cred.id,
+            stored_key=cred.private_key_ciphertext,
             client_id=client_id,
             client_secret_jwt=client_secret,
         )
@@ -102,19 +102,19 @@ class ASAClient:
 
     async def _refresh_token(self) -> None:
         if (
-            self._credential_id is None
+            self._stored_key is None
             or self._client_id is None
             or self._client_secret_jwt is None
         ):
             return
         cache = get_token_cache()
-        await cache.invalidate(self._credential_id)
+        await cache.invalidate(self._stored_key)
         token, expires_at = await fetch_access_token(
             client_id=self._client_id,
             client_secret=self._client_secret_jwt,
             http=self._http,
         )
-        await cache.set(self._credential_id, token, expires_at)
+        await cache.set(self._stored_key, token, expires_at)
         self._access_token = token
 
     async def _await_rate_gate(self) -> None:

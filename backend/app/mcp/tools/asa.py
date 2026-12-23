@@ -17,6 +17,7 @@ from fastmcp.exceptions import ToolError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.delete import delete_with_dependents
 from app.mcp.context import (
     get_user_id,
     resolve_app,
@@ -165,8 +166,10 @@ async def test_credential(credential_id: int) -> ASATestResult:
 async def delete_credential(credential_id: int) -> dict:
     """Revoke an ASA credential and delete it from the project."""
     async with session_scope() as session:
-        cred = await _own_credential_for_user(credential_id, session)
-        await session.delete(cred)
+        await _own_credential_for_user(credential_id, session)
+        await delete_with_dependents(
+            session, ASACredential.__table__, ASACredential.id == credential_id,
+        )
         return {"deleted": True, "id": credential_id}
 
 

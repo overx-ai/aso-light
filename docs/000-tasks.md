@@ -94,7 +94,6 @@ updated: 2026-12-23
 | B-034 | availability.py:148 bare except ValueError returns raw JSONDecodeError as 400; raise ASCRequestInvalidError | Backend | low | audit 2026-11-28 |
 | B-035 | MCP subscription/IAP apply duplicates REST apply (mcp/tools/pricing.py:1038, :1985); one shared service | Backend | low | audit 2026-11-28 |
 | B-036 | 72 MCP tool sites call _get_asc_client_for_app instead of resolve_asc_client (mcp/tools/metadata.py:116 etc.) | Backend | low | audit 2026-11-28 |
-| B-037 | ASA token cache keyed by credential.id survives credential delete; invalidate on delete (services/asa/auth.py:129) | Backend | low | audit 2026-11-28 |
 | B-038 | price_point_cache writes in place and unlinks on parse error; temp file + os.replace (price_point_cache.py:284/117) | Backend | low | audit 2026-11-28 |
 | B-039 | ASC 429 backoff and throttle are per client instance; module-level registry by key_id (asc/client.py:107/240) | Backend | low | audit 2026-11-28 |
 | B-040 | ratelimit _buckets never evicted (core/ratelimit.py:30) | Backend | low | audit 2026-11-28 |

@@ -104,13 +104,13 @@ def test_fetch_access_token_raises_on_4xx():
 def test_access_token_cache_get_set_invalidate():
     async def go() -> list:
         cache = AccessTokenCache()
-        await cache.set(1, "tok1", expires_at=time.time() + 1000)
-        a = await cache.get(1)
-        await cache.set(1, "tok2", expires_at=time.time() - 1)  # expired
-        b = await cache.get(1)
-        await cache.set(2, "tok3", expires_at=time.time() + 1000)
-        await cache.invalidate(2)
-        c = await cache.get(2)
+        await cache.set("key-1", "tok1", expires_at=time.time() + 1000)
+        a = await cache.get("key-1")
+        await cache.set("key-1", "tok2", expires_at=time.time() - 1)  # expired
+        b = await cache.get("key-1")
+        await cache.set("key-2", "tok3", expires_at=time.time() + 1000)
+        await cache.invalidate("key-2")
+        c = await cache.get("key-2")
         return [a, b, c]
 
     a, b, c = asyncio.run(go())
