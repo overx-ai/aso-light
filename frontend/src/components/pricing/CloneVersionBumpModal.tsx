@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Modal,
   Stack,
@@ -27,6 +27,7 @@ import {
   useRetryCloneOperation,
 } from "@/lib/hooks";
 import {
+  earlierClone,
   failedStepCount,
   findUnfinishedOperation,
   retryLabel,
@@ -113,61 +114,73 @@ function StepRow({ step }: { step: CloneStepStatus }) {
   );
 }
 
+/** Mounted only while open: its state starts fresh each time, and nothing resets it in between. */
 export default function CloneVersionBumpModal({
   appId,
   target,
   opened,
   onClose,
 }: Props) {
-  const targetKey = target
-    ? target.kind === "subscription"
-      ? { kind: target.kind as "subscription", subId: target.subId }
-      : { kind: target.kind as "iap", iapId: target.iapId }
-    : null;
-  const previewQuery = useClonePreview(appId, opened ? targetKey : null);
+  if (!opened || !target) return null;
+  const sourceId = target.kind === "subscription" ? target.subId : target.iapId;
+  return (
+    <CloneDialog
+      key={`${target.kind}-${sourceId}`}
+      appId={appId}
+      target={target}
+      sourceId={sourceId}
+      onClose={onClose}
+    />
+  );
+}
+
+interface CloneDialogProps {
+  appId: string;
+  target: SubscriptionTarget | IAPTarget;
+  sourceId: string;
+  onClose: () => void;
+}
+
+function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
+  const targetKey =
+    target.kind === "subscription"
+      ? { kind: target.kind, subId: target.subId }
+      : { kind: target.kind, iapId: target.iapId };
+  const previewQuery = useClonePreview(appId, targetKey);
   const cloneMutation = useCloneSubOrIAP();
   const retryMutation = useRetryCloneOperation();
-  const operationsQuery = useCloneOperations(opened ? appId : "");
+  const operationsQuery = useCloneOperations(appId);
 
-  const [newProductId, setNewProductId] = useState("");
-  const [newName, setNewName] = useState("");
+  const [typedProductId, setTypedProductId] = useState<string | null>(null);
+  const [newName, setNewName] = useState(target.name);
   const [scope, setScope] = useState<CloneScope>(DEFAULT_SCOPE);
   const [swapRevenuecat, setSwapRevenuecat] = useState(true);
   const [operation, setOperation] = useState<CloneOperationOut | null>(null);
 
-  useEffect(() => {
-    if (!opened || !target) return;
-    setNewName(target.name);
-    setOperation(null);
-    setScope(DEFAULT_SCOPE);
-    setSwapRevenuecat(true);
-  }, [opened, target]);
-
-  useEffect(() => {
-    if (previewQuery.data?.suggested_product_id && !operation) {
-      setNewProductId(previewQuery.data.suggested_product_id);
-    }
-  }, [previewQuery.data, operation]);
-
   const preview = previewQuery.data;
+  const newProductId =
+    operation?.target_product_id ??
+    typedProductId ??
+    preview?.suggested_product_id ??
+    "";
   const failedSteps = operation ? failedStepCount(operation) : 0;
   const retry = operation ? retryLabel(operation) : null;
+  const busy = cloneMutation.isPending || retryMutation.isPending;
 
-  if (!target) return null;
-
+  const operations = operationsQuery.data ?? [];
   const unfinishedOperation = operation
     ? undefined
-    : findUnfinishedOperation(
-        operationsQuery.data ?? [],
-        target.kind,
-        target.kind === "subscription" ? target.subId : target.iapId,
-      );
+    : findUnfinishedOperation(operations, target.kind, sourceId);
+  const earlier =
+    operation || busy
+      ? undefined
+      : earlierClone(operations, target.kind, sourceId, newProductId.trim());
 
   const handleSubmit = () => {
     cloneMutation.mutate(
       {
         appId,
-        target: targetKey!,
+        target: targetKey,
         body: {
           new_product_id: newProductId,
           new_name: newName || null,
@@ -189,15 +202,16 @@ export default function CloneVersionBumpModal({
     );
   };
 
+  // Closing would drop the result of the running clone, and the form would invite a second one.
   const handleClose = () => {
-    setOperation(null);
-    onClose();
+    if (!busy) onClose();
   };
 
   return (
     <Modal
-      opened={opened}
+      opened
       onClose={handleClose}
+      withCloseButton={!busy}
       title={
         <Group gap="sm">
           <Title order={4}>Clone &amp; version-bump</Title>
@@ -301,10 +315,28 @@ export default function CloneVersionBumpModal({
           label="New product ID"
           description="Apple's productId is immutable, so a new id is required."
           value={newProductId}
-          onChange={(e) => setNewProductId(e.currentTarget.value)}
+          onChange={(e) => setTypedProductId(e.currentTarget.value)}
           required
-          disabled={!!operation}
+          disabled={!!operation || busy}
         />
+        {earlier ? (
+          <Alert
+            color="yellow"
+            icon={<IconAlertCircle size={16} />}
+            variant="light"
+            title={
+              earlier.status === "done"
+                ? `${newProductId} was already cloned`
+                : `A clone to ${newProductId} has not reported back`
+            }
+          >
+            <Text size="sm">
+              {earlier.status === "done"
+                ? "To clone again, enter another product ID."
+                : "It may still be running. Check App Store Connect for the new product before you run it again."}
+            </Text>
+          </Alert>
+        ) : null}
         <TextInput
           label="Display name"
           description="Defaults to the source name."
@@ -467,15 +499,24 @@ export default function CloneVersionBumpModal({
           </>
         ) : null}
 
+        {busy ? (
+          <Text size="sm" c="dimmed">
+            This can take several minutes. The dialog stays open to show the result.
+          </Text>
+        ) : null}
         <Group justify="space-between">
-          <Button variant="subtle" onClick={handleClose}>
+          <Button variant="subtle" onClick={handleClose} disabled={busy}>
             Close
           </Button>
           {operation == null ? (
             <Button
               onClick={handleSubmit}
               loading={cloneMutation.isPending}
-              disabled={!newProductId}
+              disabled={
+                !newProductId ||
+                operationsQuery.isLoading ||
+                earlier?.status === "done"
+              }
               leftSection={<IconCheck size={16} />}
             >
               Run clone

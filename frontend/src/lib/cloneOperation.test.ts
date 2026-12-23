@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  earlierClone,
   failedStepCount,
   findUnfinishedOperation,
   retryLabel,
@@ -87,5 +88,30 @@ describe("an operation whose archive waits for the monthly plan", () => {
 
   it("needs no retry once the operation is done", () => {
     expect(retryLabel(op({ ...waiting, status: "done" }))).toBeNull();
+  });
+});
+
+describe("earlierClone", () => {
+  const earlier = (over: Partial<CloneOperationOut>, productId = "app.pro.v2") =>
+    earlierClone([op(over)], "subscription", "7", productId)?.id;
+
+  it("finds the clone that already made this product", () => {
+    expect(earlier({ status: "done" })).toBe(1);
+  });
+
+  it("finds one that has not reported back", () => {
+    expect(earlier({ status: "running" })).toBe(1);
+  });
+
+  it("leaves another id, another product and an unfinished or failed clone alone", () => {
+    expect(earlier({ status: "done" }, "app.pro.v3")).toBeUndefined();
+    expect(earlier({ status: "done", source_local_id: 8 })).toBeUndefined();
+    expect(earlier({ status: "partial" })).toBeUndefined();
+    expect(earlier({ status: "failed" })).toBeUndefined();
+  });
+
+  it("goes by the newest operation for the id", () => {
+    const ops = [op({ id: 2, status: "partial" }), op({ status: "running" })];
+    expect(earlierClone(ops, "subscription", "7", "app.pro.v2")).toBeUndefined();
   });
 });

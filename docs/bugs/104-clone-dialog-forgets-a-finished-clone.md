@@ -7,17 +7,17 @@ created: 2026-12-23
 updated: 2026-12-23
 source: bug 081 review
 repo: aso-light
-files: frontend/src/components/pricing/CloneVersionBumpModal.tsx, frontend/src/pages/PricingPage.tsx, frontend/src/lib/cloneOperation.ts, frontend/src/lib/cloneOperation.test.ts
+files: frontend/src/components/pricing/CloneVersionBumpModal.tsx, frontend/src/lib/hooks.ts, frontend/src/lib/cloneOperation.ts, frontend/src/lib/cloneOperation.test.ts
 release:
 ---
 
 # BUG 104 - The clone dialog forgets a finished clone and offers to clone again
 
-> **TL;DR** — After a clone, the step results and the Retry button can disappear and the form looks ready to clone again. Do not press Clone a second time. Check App Store Connect for the new product first.
+> **TL;DR** — After a clone the dialog could lose the result and offer to clone again. The result now stays, the dialog cannot be closed while a clone runs, and an id that was already cloned to is refused. Nothing to do.
 
 ## Symptom
 
-From reading the code, not reproduced:
+The first point is reproduced in a browser with a fake backend, the second is from reading the code:
 
 - After a clone the subscriptions are loaded again, the page renders, and the dialog resets itself: results, Retry, typed name and chosen options are gone.
 - A new suggestion from the preview replaces a product id the user typed.
@@ -28,9 +28,13 @@ From reading the code, not reproduced:
 
 ## Fix
 
-- Reset only when another product is opened: give the dialog a `key` with the product id, and remove the effect.
-- Keep the typed product id apart from the suggestion, and show the suggestion only while nothing was typed, as bug 081 did.
+- The content of the dialog is mounted only while it is open, and no effect resets it. The id shown is the opened operation's, else the typed one, else the suggestion.
+- While a clone or a retry runs, the dialog cannot be closed: its result would be lost, and the form would invite a second clone.
+- The suggestion is always the next version, also when that was cloned already. The dialog now says so and does not run the same clone again. If an earlier clone has not reported back, it warns but still runs, because that is how an interrupted clone is finished.
+- The list of operations is loaded again after a failed request too, since the clone may be running although its answer was lost.
+
+**Limit.** A request that never returns keeps the dialog open; reloading the page gets out.
 
 ## Regression test
 
-On a pure function: the id shown is the typed one, else the suggestion. Check the reset in a browser with a fake backend: results stay after the refetch.
+`frontend/src/lib/cloneOperation.test.ts`: a finished clone or one without a result is found by its new id, others are not. Checked in a browser with a fake backend: the result stays after the refetch, Escape does nothing during a clone, and the same id cannot be cloned twice.

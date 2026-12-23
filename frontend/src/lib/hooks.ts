@@ -2307,9 +2307,6 @@ export function useCloneSubOrIAP() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.iaps(variables.appId),
       });
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.cloneOperations(variables.appId),
-      });
       const failedSteps = failedStepCount(data);
       if (data.status === "done") {
         notifications.show({
@@ -2341,6 +2338,11 @@ export function useCloneSubOrIAP() {
       "Clone failed",
       "Could not start the clone. Check ASC credentials.",
     ),
+    // Also after an error: the clone may be running, or done, although its answer was lost.
+    onSettled: (_data, _error, variables) =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.cloneOperations(variables.appId),
+      }),
   });
 }
 
