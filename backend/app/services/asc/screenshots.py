@@ -167,6 +167,7 @@ async def fetch_screenshot_sets(
             "include": "appScreenshots",
             "fields[appScreenshotSets]": "screenshotDisplayType,appScreenshots",
             "fields[appScreenshots]": screenshot_fields,
+            "limit[appScreenshots]": 50,
             "limit": 200,
         },
     )

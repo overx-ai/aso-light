@@ -150,7 +150,7 @@ PATCH /v1/subscriptionLocalizations/{id}
 
 ### IAP Localizations (v2 API required for listing)
 ```
-GET  /v2/inAppPurchases/{id}?include=inAppPurchaseLocalizations  ← v2 only!
+GET  /v2/inAppPurchases/{id}/inAppPurchaseLocalizations  ← v2 only! Not ?include=, which Apple caps
 POST /v1/inAppPurchaseLocalizations
 PATCH /v1/inAppPurchaseLocalizations/{id}
 ```

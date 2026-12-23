@@ -41,7 +41,7 @@ Standard nested relationship — works on the v1 resource.
 ### IAP Localizations (v2 only)
 
 ```
-GET /v2/inAppPurchases/{id}?include=inAppPurchaseLocalizations
+GET /v2/inAppPurchases/{id}/inAppPurchaseLocalizations?limit=200
 POST /v1/inAppPurchaseLocalizations
 PATCH /v1/inAppPurchaseLocalizations/{id}
 ```

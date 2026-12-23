@@ -582,27 +582,21 @@ class ASCPricingService:
     # ------------------------------------------------------------------
 
     async def list_iap_localizations(self, iap_id: str) -> list[dict]:
-        """Fetch localizations for an in-app purchase.
+        """Every localization of an in-app purchase.
 
-        Uses the v2 API: ``GET /v2/inAppPurchases/{id}?include=inAppPurchaseLocalizations``
-        because IAP localizations only exist on the v2 resource.
+        ``GET /v2/inAppPurchases/{id}/inAppPurchaseLocalizations`` — the list only exists on
+        v2. Not ``?include=inAppPurchaseLocalizations``: Apple silently caps included records.
 
         Returns:
             List of JSON:API resource objects with locale, name, description.
         """
-        # Must use /v2 — IAP localizations don't exist on the v1 resource
-        url = (
-            f"{self.base_v2}/inAppPurchases/{iap_id}"
-            f"?include=inAppPurchaseLocalizations"
-            f"&fields[inAppPurchaseLocalizations]=locale,name,description"
-            f"&fields[inAppPurchases]=name"
+        return await self.client._get_all_pages(
+            f"{self.base_v2}/inAppPurchases/{iap_id}/inAppPurchaseLocalizations",
+            params={
+                "fields[inAppPurchaseLocalizations]": "locale,name,description",
+                "limit": 200,
+            },
         )
-        data = await self.client._get(url)
-        return [
-            item
-            for item in data.get("included", [])
-            if item.get("type") == "inAppPurchaseLocalizations"
-        ]
 
     async def create_iap_localization(
         self,

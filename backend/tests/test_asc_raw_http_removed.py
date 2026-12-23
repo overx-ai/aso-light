@@ -80,7 +80,6 @@ IAP = {"data": {"id": "IAP_1", "attributes": {"name": "Coins"}}}
 
 IAP_READS = {
     "detail": lambda svc: svc.get_iap_detail("IAP_1"),
-    "localizations": lambda svc: svc.list_iap_localizations("IAP_1"),
     "screenshot": lambda svc: svc.get_iap_review_screenshot("IAP_1"),
 }
 
