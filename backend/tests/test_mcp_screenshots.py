@@ -2590,10 +2590,16 @@ def test_sync_progress_reaches_a_real_mcp_client(export, monkeypatch):
     async def on_progress(progress, total, message) -> None:
         seen.append((progress, total))
 
+    arguments = {"app_id": 7, "dir": str(out), "apply": True}
+
     async def go():
         async with Client(mcp, progress_handler=on_progress) as client:
+            with pytest.raises(ToolError, match="CONSENT REQUIRED") as challenge:
+                await client.call_tool("screenshots_sync", arguments)
+            assert seen == []
+            token = re.search(r'confirm="([^"]+)"', str(challenge.value))[1]
             return await client.call_tool(
-                "screenshots_sync", {"app_id": 7, "dir": str(out), "apply": True}
+                "screenshots_sync", {**arguments, "confirm": token}
             )
 
     result = run_async(go())

@@ -15,6 +15,7 @@ import {
 import { IconTrash } from "@tabler/icons-react";
 import {
   useIntroOffers,
+  useSubscriptionPrices,
   useCreateIntroOffer,
   useDeleteIntroOffer,
   useTerritories,
@@ -24,6 +25,7 @@ import {
 import { notifications } from "@mantine/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { confirmAction } from "@/lib/confirm";
+import { freeTrialQuestion } from "@/lib/freeTrialQuestion";
 import { freeTrialToast } from "@/lib/resultToasts";
 import api from "@/lib/api";
 import { INTRO_DURATION_OPTIONS } from "@/components/pricing/subscriptionConstants";
@@ -67,10 +69,12 @@ export default function IntroOffersModal({
   onClose,
 }: Props) {
   const subId = subscription ? String(subscription.id) : "";
-  const { data: offers = [], isLoading } = useIntroOffers(
+  const { data: loadedOffers, isLoading } = useIntroOffers(
     appId,
     opened ? subId : "",
   );
+  const offers = loadedOffers ?? [];
+  const { data: prices } = useSubscriptionPrices(appId, opened ? subId : "");
   const { data: territories = [] } = useTerritories();
   const createMutation = useCreateIntroOffer(appId, subId);
   const deleteMutation = useDeleteIntroOffer(appId, subId);
@@ -150,12 +154,26 @@ export default function IntroOffersModal({
   // the chosen duration in every territory the sub is currently priced
   // in. Reuses the prices/apply route with empty items + intro_offer.
   const handleBulkApply = () => {
-    bulkMutation.mutate({
-      items: [],
-      intro_offer: {
-        duration,
-        number_of_periods: 1,
-      },
+    const length =
+      INTRO_DURATION_OPTIONS.find((o) => o.value === duration)?.label ??
+      duration;
+    confirmAction({
+      title: "Apply free trial to all territories",
+      message: freeTrialQuestion(
+        length,
+        prices?.prices.length,
+        loadedOffers?.length !== 0,
+      ),
+      confirmLabel: "Apply free trial",
+      destructive: true,
+      onConfirm: () =>
+        bulkMutation.mutate({
+          items: [],
+          intro_offer: {
+            duration,
+            number_of_periods: 1,
+          },
+        }),
     });
   };
 

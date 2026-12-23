@@ -19,6 +19,7 @@ from app.mcp import consent
 from app.mcp.consent import (
     CONFIRM_ARG,
     DESTRUCTIVE,
+    GATED_WHEN,
     READ_ONLY,
     ConsentGate,
     reset_consent_state,
@@ -179,6 +180,38 @@ def test_unknown_token_is_refused():
         _call(GATED, {"app_id": 3, CONFIRM_ARG: "not-a-real-token"})
 
 
+# ------------------------------------------------- gated only when they write
+
+DIRECTORY_SYNCS = [
+    "screenshots_sync", "cpp_screenshots_sync", "experiment_screenshots_sync",
+    "previews_sync", "cpp_previews_sync", "experiment_previews_sync",
+]
+
+
+@pytest.mark.parametrize("tool", DIRECTORY_SYNCS)
+def test_directory_sync_needs_consent_only_to_apply(tool):
+    plan = {"app_id": 3, "dir": "/out"}
+    for dry_run in (plan, {**plan, "apply": False}):
+        assert _call(tool, dry_run) == ("EXECUTED", [dry_run])
+
+    args = {**plan, "apply": True}
+    token = _challenge_for(tool, args)
+    assert _call(tool, {**args, CONFIRM_ARG: token}) == ("EXECUTED", [args])
+
+
+@pytest.mark.parametrize("value", ["true", "1", 1, "yes"])
+def test_every_spelling_of_apply_that_the_tool_accepts_is_gated(value):
+    """Tool arguments are parsed leniently: these all arrive as ``True``."""
+    _challenge_for("screenshots_sync", {"app_id": 3, "dir": "/out", "apply": value})
+
+
+def test_apply_token_covers_one_directory():
+    token = _challenge_for("screenshots_sync", {"app_id": 3, "dir": "/a", "apply": True})
+    with pytest.raises(ToolError, match="does not match this call"):
+        _call("screenshots_sync",
+              {"app_id": 3, "dir": "/b", "apply": True, CONFIRM_ARG: token})
+
+
 # ------------------------------------------------------------- registry guards
 
 def _registered_names() -> set[str]:
@@ -191,6 +224,11 @@ def test_every_gated_name_is_a_real_tool():
     assert not DESTRUCTIVE.keys() - _registered_names()
 
 
+def test_every_conditional_gate_is_registered():
+    """A condition without an impact statement would gate nothing."""
+    assert not GATED_WHEN.keys() - DESTRUCTIVE.keys()
+
+
 def test_no_destructive_shaped_tool_escapes_the_gate():
     """Tripwire: a new delete/archive tool cannot ship ungated.
 
@@ -200,11 +238,16 @@ def test_no_destructive_shaped_tool_escapes_the_gate():
     reviewed_safe = {
         "presets_delete",            # local preset row, trivially recreated
         "swap_suggest_new_product_id",  # returns advice, writes nothing
+        # These read from Apple or Google and write only the local copy.
+        "analytics_sync", "apps_sync", "asa_sync", "metadata_sync", "play_apps_sync",
+        "pricing_sync_iap_price_points", "pricing_sync_iap_prices",
+        "pricing_sync_subscription_price_points", "pricing_sync_subscription_prices",
+        "creative_assets_sync",  # only adds, a taken place is refused
     }
     shaped = {
         name for name in _registered_names()
         if any(k in name for k in
-               ("delete", "remove", "archive", "detach", "_apply", "bulk_sync"))
+               ("delete", "remove", "archive", "detach", "unassign", "_apply", "sync"))
     }
     assert not shaped - DESTRUCTIVE.keys() - reviewed_safe
 
@@ -282,6 +325,15 @@ def test_iap_deletes_are_gated():
     """Deleting an IAP burns its productId at Apple — never silently."""
     assert "pricing_delete_iap" in DESTRUCTIVE
     assert "pricing_delete_iap_localization" in DESTRUCTIVE
+
+
+def test_overwriting_live_store_copy_is_gated():
+    assert {
+        "metadata_update_locale",
+        "pricing_update_subscription_localization",
+        "pricing_update_subscription_group_localization",
+        "pricing_update_iap_localization",
+    } <= DESTRUCTIVE.keys()
 
 
 def test_status_reads_are_callable_in_plan_mode():

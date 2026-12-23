@@ -27,6 +27,7 @@ import hashlib
 import json
 import secrets
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -49,6 +50,20 @@ _SWAP_REVENUECAT_IMPACT = (
     "can add the new product to RevenueCat entitlements (the old one stays "
     "attached) and re-point offering packages to it once Apple has approved it"
 )
+
+
+def _sync_impact(assets: str, page: str) -> str:
+    return (
+        f"Replaces {assets} on {page} with the files of a directory, for each locale "
+        "and device type it holds: changed ones are overwritten, extra ones deleted, "
+        "and Apple does not return the files. Run it without apply first; the dry run "
+        "lists per locale how many are uploaded and deleted."
+    )
+
+
+_VERSION_PAGE = "the editable App Store version"
+_CPP_PAGE = "a Custom Product Page"
+_TREATMENT_PAGE = "a product page test treatment"
 
 # Tool -> what it destroys, in the caller's words. Membership in this mapping IS
 # the gate: a destructive tool absent from here is ungated, which is what
@@ -93,6 +108,12 @@ DESTRUCTIVE: dict[str, str] = {
         "delete_all, the entire device family goes, and Apple does not return "
         "the binaries."
     ),
+    "screenshots_sync": _sync_impact("screenshots", _VERSION_PAGE),
+    "cpp_screenshots_sync": _sync_impact("screenshots", _CPP_PAGE),
+    "experiment_screenshots_sync": _sync_impact("screenshots", _TREATMENT_PAGE),
+    "previews_sync": _sync_impact("preview videos", _VERSION_PAGE),
+    "cpp_previews_sync": _sync_impact("preview videos", _CPP_PAGE),
+    "experiment_previews_sync": _sync_impact("preview videos", _TREATMENT_PAGE),
     "availability_update": (
         "Changes which territories the app is on sale in. Removing territories "
         "pulls it from those stores."
@@ -120,6 +141,18 @@ DESTRUCTIVE: dict[str, str] = {
     ),
     "pricing_bulk_sync_iap_localizations": (
         "Bulk-overwrites live IAP store copy for every locale passed."
+    ),
+    "pricing_update_subscription_localization": (
+        "Overwrites a subscription's store name and description at Apple in one "
+        "language. The previous text is not kept."
+    ),
+    "pricing_update_subscription_group_localization": (
+        "Overwrites a subscription group's store name, and its custom app name if "
+        "given, at Apple in one language. The previous text is not kept."
+    ),
+    "pricing_update_iap_localization": (
+        "Overwrites an in-app purchase's store name and description at Apple in one "
+        "language. The previous text is not kept."
     ),
     "pricing_delete_subscription": (
         "Deletes a subscription at Apple and drops the local row with it."
@@ -182,6 +215,11 @@ DESTRUCTIVE: dict[str, str] = {
         "Cascades away the Apple Search Ads org, its campaigns, ad groups, "
         "keywords AND all historical performance metrics. Past-date ASA "
         "history cannot be re-synced from Apple."
+    ),
+    "asa_unassign_cpp": (
+        "Deletes the live Apple Search Ads ad that sends an ad group's traffic to "
+        "its Custom Product Page. The ad group falls back to the default page, or to "
+        "another ad if it has one."
     ),
     "asa_remove_negative_keyword": (
         "Removes the negative keyword from live Apple Search Ads first, which "
@@ -355,6 +393,25 @@ READ_ONLY: frozenset[str] = frozenset({
 })
 
 
+def _always(arguments: dict[str, Any]) -> bool:
+    return True
+
+
+def _applies(arguments: dict[str, Any]) -> bool:
+    # Not `is True`: the tool also takes "true", "1" or "yes" for it.
+    return arguments.get("apply", False) is not False
+
+
+# Destructive tools whose dry run changes nothing and so needs no consent.
+GATED_WHEN: dict[str, Callable[[dict[str, Any]], bool]] = dict.fromkeys(
+    (
+        "screenshots_sync", "cpp_screenshots_sync", "experiment_screenshots_sync",
+        "previews_sync", "cpp_previews_sync", "experiment_previews_sync",
+    ),
+    _applies,
+)
+
+
 @dataclass(frozen=True)
 class _Pending:
     tool: str
@@ -472,10 +529,10 @@ class ConsentGate(Middleware):
 
     async def on_call_tool(self, context: MiddlewareContext, call_next):  # type: ignore[override]
         tool = context.message.name
-        if tool not in DESTRUCTIVE:
+        arguments = dict(context.message.arguments or {})
+        if tool not in DESTRUCTIVE or not GATED_WHEN.get(tool, _always)(arguments):
             return await call_next(context)
 
-        arguments = dict(context.message.arguments or {})
         token = arguments.pop(CONFIRM_ARG, None)
         user_id = _user_id()
         fingerprint = _fingerprint(tool, arguments)

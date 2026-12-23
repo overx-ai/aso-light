@@ -152,8 +152,8 @@ Claude Desktop outright; `backend/tests/test_mcp_tool_names.py` enforces this.
 | `visibility`  | 8     | Watches, snapshots, anomalies, share-of-voice                    |
 
 Every tool carries an MCP annotation so a client knows whether to prompt:
-94 are `readOnlyHint` (safe to call unattended, e.g. in plan mode), 41 are
-`destructiveHint` and go through the consent gate below, and the remaining 80
+96 are `readOnlyHint` (safe to call unattended, e.g. in plan mode), 52 are
+`destructiveHint` and go through the consent gate below, and the remaining 72
 are writes that still prompt. The classification lives in
 `backend/app/mcp/consent.py` (`READ_ONLY` / `DESTRUCTIVE`) as an **allowlist**,
 so anything unclassified fails closed — it keeps prompting rather than
@@ -266,7 +266,7 @@ image passes through the agent's context. That replaces ~160 base64
    - a file that is not a PNG or JPEG;
    - a path whose realpath leaves the export directory (a symlink out of it);
    - two device families in one locale directory, unless `display_types` narrows it.
-3. `screenshots_sync(app_id, dir, apply=true)` replaces each type present as a unit,
+3. `screenshots_sync(app_id, dir, apply=true)` asks for [consent](#destructive-tools-and-consent), then replaces each type present as a unit,
    in filename order. Changed slots are replaced in place and trailing extras are
    deleted. Watch, iPad and every other type are never read for deletion. Each file
    is re-read and must still hash to its planned MD5 before its slot is touched.
@@ -527,7 +527,7 @@ never detach the old productId from an entitlement), then iOS can proceed per th
 
 ## Destructive tools and consent
 
-35 of the 173 tools are destructive — they delete data, overwrite live App Store
+52 of the 220 tools are destructive — they delete data, overwrite live App Store
 content, or are otherwise not undoable. They are listed in `DESTRUCTIVE` in
 `app/mcp/consent.py`, and `ConsentGate` middleware refuses the first call to any
 of them:
@@ -552,10 +552,15 @@ so no tool declares it.
 Tools are also stamped with `destructiveHint` on `tools/list`, which is what makes
 MCP clients prompt before calling them.
 
+**Directory syncs are gated only when they write.** The six `*screenshots_sync` and
+`*previews_sync` tools need a token with `apply=true`; their dry run does not
+(`GATED_WHEN`). The token does not name how many files go: the dry run does. Clients
+may still prompt for a dry run, because MCP marks a whole tool, not one call.
+
 **Adding a destructive tool.** Register it in `DESTRUCTIVE` with a sentence saying
 what it destroys. `tests/test_consent.py::test_no_destructive_shaped_tool_escapes_the_gate`
-fails the build if a tool named `*delete*`/`*remove*`/`*archive*`/`*detach*`/`*_apply*`/
-`*bulk_sync*` is neither gated nor listed in `REVIEWED_SAFE`.
+fails the build if a tool named `*delete*`/`*remove*`/`*archive*`/`*detach*`/`*unassign*`/
+`*_apply*`/`*sync*` is neither gated nor listed in `REVIEWED_SAFE`.
 
 **`DELETE /api/v1/credentials/{id}`** has no MCP tool and so is not covered by the
 gate. It deletes every bound app and everything stored for it, and requires
