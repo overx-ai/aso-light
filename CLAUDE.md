@@ -29,6 +29,7 @@ App Store Optimization SaaS — web-based alternative to aso.dev. Focuses on pri
 - **Pricing endpoints**: read from DB cache; ASC sync is explicit via `POST .../sync`
 - **ASC binary uploads**: use `_put_binary()` (no auth headers) for pre-signed S3 URLs — Apple rejects Bearer tokens on those
 - **MCP tool names**: `@mcp.tool(name="module_action")` — **underscores, never dots**. The Anthropic tool-name regex is `^[a-zA-Z0-9_-]{1,64}$`; a dotted name breaks Claude Desktop (Claude Code hides it by rewriting `.`→`_`). Same for the `name=` in `get_tool("…")` test lookups. Enforced by `backend/tests/test_mcp_tool_names.py` (fails on any dotted tool/prompt name). See [docs/007](docs/007-mcp-integration.md#adding-a-new-tool)
+- **Scratch code and the dev DB**: a script that imports `app` uses the database of `.env`. In throwaway tests and probes import `tests` first (it switches to a temporary DB), or set `DATABASE_URL` ([bug 117](docs/bugs/117-a-scratch-test-wiped-the-dev-database.md))
 
 ## Best Practices
 
