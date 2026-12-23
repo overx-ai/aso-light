@@ -7,7 +7,7 @@ created: 2026-12-23
 updated: 2026-12-23
 source: bug 121 review
 repo: aso-light
-files: backend/app/api/v1/pricing.py, backend/app/schemas/pricing.py, frontend/src/components/pricing/PriceMultiplierPanel.tsx, frontend/src/components/pricing/PriceGrid.tsx, frontend/src/types/index.ts
+files: backend/app/api/v1/pricing.py, backend/app/schemas/pricing.py, frontend/src/components/pricing/PriceMultiplierPanel.tsx, frontend/src/components/pricing/PriceGrid.tsx, frontend/src/types/index.ts, frontend/src/lib/resultToasts.ts
 release:
 ---
 
@@ -27,6 +27,8 @@ The preview knows only stored prices, and a sync stores none before the start da
 
 - Show the countries and reasons from `skipped_items` after an apply, for subscriptions and in-app purchases.
 - Offer to send the skipped countries again with `force`, or show the upcoming price and its date in the preview so that the existing force button appears.
+
+- Show the "Not tried" line of [bug 154](154-price-writes-keep-trying-during-an-outage.md) always. The message lists only the first three errors (`MAX_LISTED_ERRORS` in `resultToasts.ts`), so it can be hidden.
 
 ## Regression test
 

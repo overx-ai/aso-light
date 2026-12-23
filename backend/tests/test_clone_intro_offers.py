@@ -12,6 +12,7 @@ from app.models.clone_operation import CloneOperation
 from app.models.subscription import Subscription
 from app.services.asc import clone as clone_module
 from app.services.asc.clone import SubscriptionCloner, offers_to_copy
+from app.services.asc.errors import ASCNetworkError
 from tests.test_clone_archive_gating import (
     ARCHIVE_ONLY_SCOPE,
     SOURCE_ASC_ID,
@@ -181,3 +182,20 @@ async def test_a_retry_knows_the_offers_of_the_target_by_the_country_apple_names
 
     assert pricing.created == []
     assert (step["status"], step["completed"]) == ("done", 1)
+
+
+async def test_an_outage_stops_the_offers(monkeypatch):
+    """Bug 154."""
+    calls = []
+
+    async def no_answer(self, **offer):
+        calls.append(offer["territory_id"])
+        raise ASCNetworkError(TimeoutError("read timed out"))
+
+    monkeypatch.setattr(_OfferPricing, "create_subscription_introductory_offer", no_answer)
+
+    _, result, step = await _clone(_offer("US"), _offer("DE"), _offer("FR"))
+
+    assert calls == ["USA"]
+    assert (step["status"], step["completed"], step["total"]) == ("partial", 0, 3)
+    assert "DEU, FRA" in result["errors"][-1]

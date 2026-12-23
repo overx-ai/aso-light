@@ -29,9 +29,10 @@ from app.services.asc.clone import (
     offer_territory,
     related_offer_territory,
 )
-from app.services.asc.errors import ASCAPIError, ASCNetworkError, asc_error_detail, is_outage
+from app.services.asc.errors import ASCAPIError, asc_error_detail, is_outage
 from app.services.asc.pricing import APPLE_PRICING_TZ, NO_UPFRONT_PRICE, ASCPricingService
 from app.services.pricing.sync import (
+    NOT_TRIED_DETAIL,
     SUBSCRIPTION_PRICE_TERRITORY_MISSING_DETAIL,
     named_territories,
 )
@@ -61,7 +62,6 @@ UNCONFIRMED_DETAIL = (
     "Not confirmed, check in App Store Connect: {territories} ({reason})."
 )
 KEPT_OLD_DETAIL = "Kept the old offer after that failure: {territories}."
-NOT_TRIED_DETAIL = "Not tried after that failure, apply again later: {territories}."
 NOT_CREATED_DETAIL = "Free trial not created: {territories} ({reason})."
 NOT_DELETED_DETAIL = "Existing offer could not be removed: {territories} ({reason})."
 UNTOUCHED_DETAIL = "Left unchanged, check in App Store Connect: {territories}."
@@ -198,11 +198,7 @@ async def _execute(
     ) -> None:
         nonlocal outage
         _log_failure(action, subscription, territory, error)
-        # The client never retries a create that got a 5xx: one says little about the rest.
-        single_5xx = (
-            action == "create" and error.status_code >= 500 and not isinstance(error, ASCNetworkError)
-        )
-        outage |= is_outage(error) and not single_5xx
+        outage |= is_outage(error, create=action == "create")
         result.intro_offer_failed += 1
         # After a timeout, a 5xx or an unreadable answer the write may be live.
         template = unconfirmed if error.status_code >= 500 else refused

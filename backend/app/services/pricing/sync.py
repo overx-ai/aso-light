@@ -77,6 +77,7 @@ SUBSCRIPTION_UNSYNCED_DETAIL = (
 SUBSCRIPTION_PRICE_TERRITORY_MISSING_DETAIL = (
     "App Store Connect returned a subscription price without its territory."
 )
+NOT_TRIED_DETAIL = "Not tried after that failure, try again later: {territories}."
 TERRITORY_CODE_UNKNOWN_DETAIL = (
     "Unknown territory codes: {territories}. Use two-letter codes such as US."
 )
@@ -425,6 +426,10 @@ async def assert_subscription_prices_synced(
             SUBSCRIPTION_UNSYNCED_DETAIL.format(territories=named_territories(unsynced)),
         )
     return {code: (price["customer_price"], price["starts_on"]) for code, price in at_apple.items()}
+
+
+def not_tried(codes: list[str]) -> str:
+    return NOT_TRIED_DETAIL.format(territories=named_territories(codes))
 
 
 def named_territories(codes: list[str]) -> str:

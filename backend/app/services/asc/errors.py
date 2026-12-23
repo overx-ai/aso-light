@@ -130,12 +130,13 @@ class ASCNetworkError(ASCAPIError):
 
 
 class ASCAnswerUnreadableError(ASCAPIError):
-    """A success status whose body is not a JSON object. A write may be live: never re-send it."""
+    """A success status whose body is not what was asked for. A write may be live: never re-send it."""
 
     STATUS = 502
 
-    def __init__(self, method: str):
-        detail = ASC_ANSWER_UNREADABLE_DETAIL if method == "GET" else ASC_WRITE_UNCONFIRMED_DETAIL
+    def __init__(self, method: str, detail: str | None = None):
+        if detail is None:
+            detail = ASC_ANSWER_UNREADABLE_DETAIL if method == "GET" else ASC_WRITE_UNCONFIRMED_DETAIL
         super().__init__(self.STATUS, {"errors": [{"detail": detail}]})
 
 
@@ -148,8 +149,14 @@ def asc_error_detail(exc: ASCAPIError) -> str:
     return exc.message
 
 
-def is_outage(exc: ASCAPIError) -> bool:
-    """Whether the next request will likely fail too, after all its retries."""
+def is_outage(exc: ASCAPIError, *, create: bool = False) -> bool:
+    """Whether the next request will likely fail too, after all its retries.
+
+    ``create`` is for a failed POST: the client never retries one that got a 5xx,
+    so that answer says little about the next.
+    """
     if isinstance(exc, ASCAnswerUnreadableError):
+        return False
+    if create and exc.status_code >= 500 and not isinstance(exc, ASCNetworkError):
         return False
     return exc.status_code == 429 or exc.status_code >= 500

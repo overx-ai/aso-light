@@ -329,7 +329,7 @@ def test_an_outage_during_replacements_finishes_only_the_one_under_way(monkeypat
     assert (result.intro_offer_applied, result.intro_offer_failed) == (1, 1)
     assert result.intro_offer_lost_territories == []
     assert "Kept the old offer after that failure: FR." in result.intro_offer_error
-    assert "Not tried after that failure, apply again later: US." in result.intro_offer_error
+    assert "Not tried after that failure, try again later: US." in result.intro_offer_error
 
 
 @pytest.mark.parametrize("error", [ASCAPIError(409, {}), ASCAPIError(500, {})], ids=["refused", "one-5xx"])

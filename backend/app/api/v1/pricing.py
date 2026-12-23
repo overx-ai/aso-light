@@ -81,6 +81,7 @@ from app.services.asc.errors import (
     ChildResourceNotFoundError,
     IAPScheduleUnsyncedError,
     SubscriptionPricesUnsyncedError,
+    is_outage,
 )
 from app.services.asc.price_point_cache import PricePointCache
 from app.services.asc.pricing import (
@@ -99,6 +100,7 @@ from app.services.pricing.safety import (
 from app.services.pricing.sync import (
     assert_subscription_prices_synced,
     get_territory_map as _get_territory_map,
+    not_tried,
     read_iap_prices,
     refresh_iap_prices_for_apply,
     store_applied_iap_prices,
@@ -831,8 +833,13 @@ async def apply_subscription_prices(
         except ASCAPIError as exc:
             raise asc_http_exception(exc)
 
+        outage = False
+        left: list[str] = []
         for item in body.items:
             tc = item.territory_code
+            if outage:
+                left.append(tc)
+                continue
             current_price = current_price_by_code.get(tc)
             upcoming_price, starts_on = upcoming.get(tc, (None, None))
 
@@ -849,11 +856,12 @@ async def apply_subscription_prices(
                     territory_pps = await cache.get_with_price_point_ids(
                         tc, subscription.asc_subscription_id,
                     ) or []
-                except Exception:
+                except Exception as exc:
                     logger.warning(
                         "Failed to fetch price tiers for %s", tc,
                         exc_info=True,
                     )
+                    outage = isinstance(exc, ASCAPIError) and is_outage(exc)
                     failed += 1
                     errors.append(
                         f"Territory {tc}: failed to fetch price tiers"
@@ -912,6 +920,7 @@ async def apply_subscription_prices(
                 if preserve:
                     kept_price_alpha2.append(tc)
             except ASCAPIError as exc:
+                outage = is_outage(exc, create=True)
                 failed += 1
                 errors.append(
                     f"Territory {tc}: {asc_error_detail(exc)}"
@@ -922,6 +931,10 @@ async def apply_subscription_prices(
                     subscription_id, tc, exc.status_code, exc.message,
                     exc.response_body,
                 )
+
+        if left:
+            failed += len(left)
+            errors.append(not_tried(left))
 
         free_trial = FreeTrialResult()
         if body.intro_offer is not None:

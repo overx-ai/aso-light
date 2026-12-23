@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from app.services.asc.errors import (
+    ASCAnswerUnreadableError,
     ASCAPIError,
     ASCRequestInvalidError,
     ChildResourceNotFoundError,
@@ -386,9 +387,7 @@ class ASCPricingService:
         page: dict | None = first_page
         while page is not None:
             if not isinstance(page, dict) or not isinstance(page.get("data"), list):
-                raise ASCAPIError(
-                    502, {"errors": [{"detail": LISTING_INCOMPLETE_DETAIL}]},
-                )
+                raise ASCAnswerUnreadableError("GET", LISTING_INCOMPLETE_DETAIL)
             data.extend(page["data"])
             included.extend(page.get("included", []))
             next_url = page.get("links", {}).get("next")

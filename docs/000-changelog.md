@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a price apply stops when Apple is down (2026-12-23)
+- Applying or cloning subscription prices stops at the first failure that means an outage and names the countries not tried ([bug 154](bugs/154-price-writes-keep-trying-during-an-outage.md)).
+
 ### Fixed — a clone retry compares prices (2026-12-23)
 - A country where the new subscription has another price than the old one is named, and the old product stays on sale ([bug 152](bugs/152-clone-retry-keeps-a-different-price.md)).
 

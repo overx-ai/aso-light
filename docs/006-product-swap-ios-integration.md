@@ -95,7 +95,10 @@ again with prices off (`price_schedule=false`). Turn off every other part the ne
 already has too: once Apple has approved it, a clone that copies anything is refused. Set the
 archive and RevenueCat options as before; the web window starts with the archive off. The MCP
 swap tools cannot leave prices out, so use the web window or REST. If the prices of either
-product cannot be read, the step fails and no price is sent: retry later. An IAP is copied with its planned
+product cannot be read, the step fails and no price is sent: retry later. If Apple stops answering while a subscription's
+prices or introductory offers are copied, that step stops and names the countries not tried
+([bug 154](bugs/154-price-writes-keep-trying-during-an-outage.md)): retry later. If every retry stops at the same country,
+add its price or offer to the new product in App Store Connect, then retry. An IAP is copied with its planned
 changes and base territory ([bug 087](bugs/087-iap-clone-without-prices-reports-success.md)).
 
 An introductory offer whose country Apple does not name is reported and not copied. If a

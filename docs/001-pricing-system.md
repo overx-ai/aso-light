@@ -247,6 +247,11 @@ An apply also needs that price list before its first price, and reads it if the 
 each price names the upfront plan ([bug 120](bugs/120-price-writes-and-price-points-name-no-plan.md)). If that
 read fails, no price is sent and every territory is reported as failed.
 
+If Apple does not answer, or still limits the rate or fails to list price tiers (5xx) after all retries, a subscription
+apply stops there. The countries not tried count as failed; up to five are named
+([bug 154](bugs/154-price-writes-keep-trying-during-an-outage.md)). The price of the country that got no answer may have
+arrived: check it in App Store Connect, because a sync shows a changed price only from its start date. Then apply the rest.
+
 An apply does not write subscription prices back to the local rows. A second apply to the same new territories
 therefore needs a sync first, and so does the first apply to a subscription created by a clone or swap.
 

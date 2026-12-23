@@ -34,6 +34,7 @@ from app.services.asc.errors import (
     ASCAPIError,
     ASCNetworkError,
     asc_error_detail,
+    is_outage,
 )
 from app.services.asc.price_point_cache import compute_price_point_id, decode_tier_num
 from app.services.asc.pricing import (
@@ -41,7 +42,12 @@ from app.services.asc.pricing import (
     STANDARD_PLAN_TYPES,
     ASCPricingService,
 )
-from app.services.pricing.sync import _one_price_per_start, _prices_in_effect, named_territories
+from app.services.pricing.sync import (
+    _one_price_per_start,
+    _prices_in_effect,
+    named_territories,
+    not_tried,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -414,6 +420,8 @@ class SubscriptionCloner:
 
         step.update(completed=0, total=len(prices))
         different = []
+        outage = False
+        left = []
         for price in prices:
             code = price["territory_code"]
             held = target.get(code)
@@ -426,12 +434,21 @@ class SubscriptionCloner:
                 continue
             if starts_on:
                 problem = PRICE_STARTS_LATER_DETAIL.format(date=starts_on)
+            elif outage and code:
+                left.append(code)
+                continue
             else:
-                problem = await self._copy_price(new_asc_id, code, price["customer_price"])
+                try:
+                    problem = await self._copy_price(new_asc_id, code, price["customer_price"])
+                except ASCAPIError as exc:
+                    outage = True
+                    problem = asc_error_detail(exc)
             if problem:
                 errors.append(f"prices[{code}]: {problem}")
             else:
                 step["completed"] += 1
+        if left:
+            errors.append(f"prices: {not_tried(left)}")
         if different:
             errors.append(f"prices: {PRICE_DIFFERS_DETAIL.format(countries=named_territories(different))}")
         step["status"] = "done" if step["completed"] == step["total"] else "partial"
@@ -439,15 +456,17 @@ class SubscriptionCloner:
     async def _copy_price(
         self, new_asc_id: str, alpha3: str | None, customer_price: float,
     ) -> str | None:
-        """Set one price on the target; why it failed, or None."""
+        """Set one price on the target; why it failed, or None. Raises when Apple is down."""
         if alpha3 is None:
             return PRICE_TERRITORY_MISSING_DETAIL
+        writing = False
         try:
             price_point_id = await _find_target_price_point_id(
                 self.pricing, new_asc_id, alpha3, customer_price,
             )
             if price_point_id is None:
                 return f"no price point for {customer_price} on target sub"
+            writing = True
             try:
                 await self.pricing.create_subscription_price(
                     subscription_id=new_asc_id, price_point_id=price_point_id,
@@ -460,6 +479,8 @@ class SubscriptionCloner:
                     subscription_id=new_asc_id, price_point_id=price_point_id,
                 )
         except ASCAPIError as exc:
+            if is_outage(exc, create=writing):
+                raise
             return asc_error_detail(exc)
         return None
 
@@ -720,6 +741,8 @@ class SubscriptionCloner:
                     completed=0, total=len(offers),
                     **({"detail": left_out} if left_out else {}),
                 ))
+                outage = False
+                left = []
                 for entry in offers:
                     res = entry["resource"]
                     a = res.get("attributes", {})
@@ -744,6 +767,10 @@ class SubscriptionCloner:
                         steps[-1]["completed"] += 1
                         continue
 
+                    if outage:
+                        left.append(territory_alpha3)
+                        continue
+
                     target_pp_id: str | None = None
                     if offer_mode != "FREE_TRIAL":
                         # Paid offers need a price point on the new sub.
@@ -760,6 +787,7 @@ class SubscriptionCloner:
                                 source_price,
                             )
                         except ASCAPIError as exc:
+                            outage = is_outage(exc)
                             errors.append(
                                 f"intro_offers[{territory_alpha3}]: {asc_error_detail(exc)}"
                             )
@@ -789,9 +817,12 @@ class SubscriptionCloner:
                         )
                         steps[-1]["completed"] += 1
                     except ASCAPIError as exc:
+                        outage = is_outage(exc, create=True)
                         errors.append(
                             f"intro_offers[{territory_alpha3}]: {asc_error_detail(exc)}"
                         )
+                if left:
+                    errors.append(f"intro_offers: {not_tried(list(dict.fromkeys(left)))}")
                 steps[-1]["status"] = (
                     "done"
                     if steps[-1]["completed"] == steps[-1]["total"]
