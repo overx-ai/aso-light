@@ -76,6 +76,8 @@ from app.services.asc.asset_sync import (  # noqa: F401
 from app.services.metadata.client import (
     EDITABLE_VERSION_STATES,
     ASCMetadataService,
+    newest_version,
+    version_state,
 )
 
 if TYPE_CHECKING:
@@ -360,29 +362,6 @@ class VersionNotEditableError(NotEditableError):
         super().__init__(message)
 
 
-def _version_state(resource: dict) -> str | None:
-    """Read a version's lifecycle state across Apple's three attribute names.
-
-    Apple has shipped ``appStoreState``, ``appVersionState`` and plain
-    ``state`` for the same concept across API revisions/tenants.
-    """
-    attrs = resource.get("attributes", {}) or {}
-    return (
-        attrs.get("appStoreState") or attrs.get("appVersionState") or attrs.get("state")
-    )
-
-
-def _most_recent(versions: list[dict]) -> dict | None:
-    """Newest version by ``createdDate`` (missing dates sort last)."""
-    if not versions:
-        return None
-    return sorted(
-        versions,
-        key=lambda v: (v.get("attributes", {}) or {}).get("createdDate", "") or "",
-        reverse=True,
-    )[0]
-
-
 class LocalizationScreenshotService(LocalizationAssetService):
     """The asset-sync engine bound to screenshots, plus the screenshot-named
     set/asset operations the upload and delete tools use."""
@@ -466,25 +445,21 @@ class MainListingSource(LocalizationAssetService):
                 (or says there is none), so the operator knows to cut a new
                 version rather than retry.
         """
-        editable = _most_recent(
-            await self.metadata.list_app_store_versions(
-                asc_app_id,
-                filter_states=sorted(EDITABLE_VERSION_STATES),
-            )
-        )
+        versions = await self.metadata.list_main_versions(asc_app_id)
+        editable = newest_version(versions, EDITABLE_VERSION_STATES)
         if editable is not None:
             attrs = editable.get("attributes", {}) or {}
             return EditableVersion(
                 id=editable["id"],
-                state=_version_state(editable),
+                state=version_state(editable),
                 version_string=attrs.get("versionString"),
             )
 
-        newest = _most_recent(await self.metadata.list_app_store_versions(asc_app_id))
+        newest = newest_version(versions)
         if newest is None:
             raise VersionNotEditableError(None, noun=self.kind.noun)
         raise VersionNotEditableError(
-            _version_state(newest),
+            version_state(newest),
             (newest.get("attributes", {}) or {}).get("versionString"),
             noun=self.kind.noun,
         )
@@ -494,7 +469,7 @@ class MainListingSource(LocalizationAssetService):
 
     async def app_locales(self, asc_app_id: str) -> frozenset[str]:
         """The locales of the app's newest App Store version, whatever its state."""
-        newest = _most_recent(await self.metadata.list_app_store_versions(asc_app_id))
+        newest = newest_version(await self.metadata.list_main_versions(asc_app_id))
         if newest is None:
             return frozenset()
         return frozenset(await self.localizations_by_locale(newest["id"]))

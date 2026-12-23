@@ -21,6 +21,8 @@ from app.services.metadata.client import (
     EDITABLE_VERSION_STATES,
     READ_ONLY_VERSION_STATES_PROMO_ONLY,
     ASCMetadataService,
+    newest_version,
+    version_state,
 )
 
 # Field tuples — exported for the route layer + tests.
@@ -98,34 +100,16 @@ class MetadataSnapshotService:
             )
 
         # ---- Step B: editable AppStoreVersion + locales ----------------
-        versions = await self.asc.list_app_store_versions(
-            app.asc_app_id,
-            filter_states=list(EDITABLE_VERSION_STATES),
+        versions = await self.asc.list_main_versions(app.asc_app_id)
+        chosen_version = newest_version(versions, EDITABLE_VERSION_STATES) or newest_version(
+            versions, READ_ONLY_VERSION_STATES_PROMO_ONLY,
         )
-        if not versions:
-            versions = await self.asc.list_app_store_versions(
-                app.asc_app_id,
-                filter_states=list(READ_ONLY_VERSION_STATES_PROMO_ONLY),
-            )
-
-        chosen_version = self._pick_editable_version(versions)
         version_id: str | None = None
-        version_state: str | None = None
+        chosen_state: str | None = None
         version_locs: list[dict] = []
         if chosen_version is not None:
             version_id = chosen_version["id"]
-            # Three names for one thing across ASC API versions: newer
-            # responses carry ``appVersionState`` (and that is where
-            # ``READY_FOR_DISTRIBUTION`` shows up), older ones
-            # ``appStoreState``, some just ``state``. Reading only the first
-            # yields None on a live app, which silently drops
-            # ``promotional_text`` from editable_fields.
-            _version_attrs = chosen_version.get("attributes", {}) or {}
-            version_state = (
-                _version_attrs.get("appStoreState")
-                or _version_attrs.get("appVersionState")
-                or _version_attrs.get("state")
-            )
+            chosen_state = version_state(chosen_version)
             version_locs = await self.asc.list_version_localizations(
                 version_id,
             )
@@ -134,9 +118,9 @@ class MetadataSnapshotService:
         editable_fields: list[str] = []
         if app_info_id is not None:
             editable_fields.extend(ALL_APP_INFO_FIELDS_FOR_EDITABILITY)
-        if version_state in EDITABLE_VERSION_STATES:
+        if chosen_state in EDITABLE_VERSION_STATES:
             editable_fields.extend(ALL_VERSION_FIELDS_FOR_EDITABILITY)
-        elif version_state in READ_ONLY_VERSION_STATES_PROMO_ONLY:
+        elif chosen_state in READ_ONLY_VERSION_STATES_PROMO_ONLY:
             editable_fields.append("promotional_text")
 
         # ---- Step D: upsert localization rows --------------------------
@@ -166,7 +150,7 @@ class MetadataSnapshotService:
             state_row = AppMetadataState(app_id=app.id)
             self.session.add(state_row)
         state_row.editable_version_id = version_id
-        state_row.editable_version_state = version_state
+        state_row.editable_version_state = chosen_state
         state_row.app_info_id = app_info_id
         state_row.editable_fields_json = editable_fields
         state_row.last_synced_at = now
@@ -177,7 +161,7 @@ class MetadataSnapshotService:
             app_id=app.id,
             app_info_localizations=len(app_info_locs),
             version_localizations=len(version_locs) if version_id else 0,
-            editable_version_state=version_state,
+            editable_version_state=chosen_state,
             editable_fields=editable_fields,
         )
 
@@ -264,17 +248,3 @@ class MetadataSnapshotService:
             if state == "PREPARE_FOR_SUBMISSION":
                 return info
         return app_infos[0]
-
-    @staticmethod
-    def _pick_editable_version(versions: list[dict]) -> dict | None:
-        """Return the most-recent version from the list, or ``None``.
-
-        Sort by ``attributes.createdDate`` desc; missing dates sort last.
-        """
-        if not versions:
-            return None
-
-        def _sort_key(v: dict) -> str:
-            return (v.get("attributes", {}) or {}).get("createdDate", "") or ""
-
-        return sorted(versions, key=_sort_key, reverse=True)[0]

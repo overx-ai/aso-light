@@ -30,6 +30,7 @@ from app.services.asc.errors import (
     ASCRequestInvalidError,
     ChildResourceNotFoundError,
 )
+from app.services.metadata.client import LIVE_VERSION_STATES, ASCMetadataService, newest_version
 
 if TYPE_CHECKING:
     from app.services.asc.client import ASCClient
@@ -684,22 +685,10 @@ class ASCCustomProductPageService:
         :meth:`get_default_screenshots`, or ``None`` when no matching
         version/locale exists.
         """
-        versions = await self.client._get_all_pages(
-            f"/apps/{asc_app_id}/appStoreVersions",
-            params={
-                "fields[appStoreVersions]": "appStoreState,versionString",
-                "limit": 200,
-            },
-        )
-        if not versions:
+        versions = await ASCMetadataService(self.client).list_main_versions(asc_app_id)
+        version = newest_version(versions, LIVE_VERSION_STATES) or newest_version(versions)
+        if version is None:
             return None
-
-        live = [
-            v
-            for v in versions
-            if v.get("attributes", {}).get("appStoreState") == "READY_FOR_SALE"
-        ]
-        version = (live or versions)[0]
         version_id = version["id"]
 
         localizations = await self.client._get_all_pages(
