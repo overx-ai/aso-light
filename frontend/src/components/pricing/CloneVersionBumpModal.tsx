@@ -58,6 +58,8 @@ interface Props {
   onClose: () => void;
 }
 
+const REFERENCE_NAME_MAX_LENGTH = 64;
+
 const DEFAULT_SCOPE: CloneScope = {
   localizations: true,
   price_schedule: true,
@@ -176,6 +178,9 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
   const earlier = busy
     ? undefined
     : earlierClone(operations, target.kind, sourceId, productId, operation?.id);
+  // Apple allows longer product ids than names, so a long id cannot stand in for the name.
+  const nameRequired =
+    !operation && !newName.trim() && productId.length > REFERENCE_NAME_MAX_LENGTH;
   const cannotStart = operationsQuery.isFetching || earlier?.status === "done";
 
   const copyPart = (part: keyof CloneScope, checked: boolean) =>
@@ -362,6 +367,12 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
           placeholder={productId}
           value={newName}
           onChange={(e) => setNewName(e.currentTarget.value)}
+          maxLength={REFERENCE_NAME_MAX_LENGTH}
+          error={
+            nameRequired
+              ? `Enter a name: the product ID is longer than the ${REFERENCE_NAME_MAX_LENGTH} characters Apple allows for a name.`
+              : undefined
+          }
           disabled={locked}
         />
 
@@ -502,7 +513,7 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
             <Button
               onClick={handleSubmit}
               loading={cloneMutation.isPending}
-              disabled={!productId || cannotStart}
+              disabled={!productId || nameRequired || cannotStart}
               leftSection={<IconCheck size={16} />}
             >
               Run clone

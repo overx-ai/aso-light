@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a clone gets its own name (2026-12-23)
+- The clone dialog sent the name of the old product to Apple, which wants a different one for each product. The field is empty now and the new product id is used ([bug 122](bugs/122-clone-dialog-sends-a-name-apple-already-has.md)).
+
 ### Fixed — App Store reviews (2026-12-23)
 - All review requests went to an address with a doubled version, "Update reply" used a request Apple does not document, and existing replies were not requested. All three follow Apple's documentation now; not tried against Apple yet ([bug 113](bugs/113-update-reply-uses-a-request-apple-does-not-document.md), [bug 114](bugs/114-review-calls-use-a-doubled-version-in-the-address.md)).
 

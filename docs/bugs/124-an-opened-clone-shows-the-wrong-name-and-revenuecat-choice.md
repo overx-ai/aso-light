@@ -13,11 +13,11 @@ release:
 
 # BUG 124 - An opened clone shows the wrong name and RevenueCat choice
 
-> **TL;DR** — When you open an unfinished clone, the dialog shows a default name and a ticked "Update RevenueCat", not what you chose then. A retry still uses your original choices.
+> **TL;DR** — When you open an unfinished clone, the dialog shows an empty name field and a ticked "Update RevenueCat", not what you chose then. A retry still uses your original choices.
 
 ## Symptom
 
-Clone with another name and without RevenueCat, then open the unfinished clone. Expected: the name and the unticked box. Actual: the name of the old product and a ticked box.
+Clone with another name and without RevenueCat, then open the unfinished clone. Expected: the name and the unticked box. Actual: an empty name field, which suggests that the product id was used, and a ticked box.
 
 ## Root cause
 

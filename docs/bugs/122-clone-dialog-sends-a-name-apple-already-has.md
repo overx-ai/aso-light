@@ -1,7 +1,7 @@
 ---
 id: 122
 title: "The clone dialog sends a name that Apple already has"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23
@@ -27,6 +27,7 @@ The dialog starts with `target.name` and sends it. A comment in `services/asc/cl
 
 - The field starts empty and shows the new product id as its placeholder. Spaces alone count as empty.
 - It is called "Reference name", as in App Store Connect, and says that each product needs a different one. The names customers see come from the localizations.
+- Apple allows 64 characters for a name and 100 for a product id. The field takes no more than 64, and a longer product id needs a typed name before the clone can start.
 
 ## Regression test
 
