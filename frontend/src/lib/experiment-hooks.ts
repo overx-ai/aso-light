@@ -19,6 +19,7 @@ import {
 } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
 import api, { apiErrorMessage } from "@/lib/api";
+import { type SettableExperimentState, lifecycleToast } from "@/lib/experimentLifecycle";
 
 // ---- Types ----
 
@@ -46,7 +47,7 @@ export interface ExperimentCreateIn {
 export interface ExperimentUpdateIn {
   name?: string;
   traffic_proportion?: number;
-  state?: string;
+  state?: SettableExperimentState;
 }
 
 export interface Treatment {
@@ -148,11 +149,16 @@ export function useUpdateExperiment(appId: number) {
       );
       return response.data;
     },
-    onSuccess: () => {
+    onSuccess: (experiment, { body }) => {
+      const toast = lifecycleToast(body.state, experiment.name ?? experiment.id);
+      if (toast) notifications.show({ ...toast, color: "green" });
+    },
+    // Awaited, so the old step cannot be pressed again before the list is reloaded. After an
+    // error too: Apple may have done the step although its answer was lost.
+    onSettled: () =>
       queryClient.invalidateQueries({
         queryKey: experimentQueryKeys.experiments(appId),
-      });
-    },
+      }),
     onError: (error: unknown) => {
       notifications.show({
         title: "Update failed",

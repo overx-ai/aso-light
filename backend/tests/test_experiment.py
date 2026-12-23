@@ -578,11 +578,12 @@ def test_rest_patch_state_waiting_for_review_goes_through_a_review_submission(mo
     assert experiment_patch["data"]["attributes"] == {"name": "1.6 shots"}
 
 
-def test_rest_patch_state_stopped_sets_started_false(monkeypatch):
-    client = _patch_route(monkeypatch, {"state": "STOPPED"})
+@pytest.mark.parametrize(("state", "started"), [("STARTED", True), ("STOPPED", False)])
+def test_rest_patch_start_and_stop_send_started(monkeypatch, state, started):
+    client = _patch_route(monkeypatch, {"state": state})
 
     assert _writes(client) == [("PATCH", _EXP_PATH)]
-    assert client.calls[-1][2]["data"]["attributes"] == {"started": False}
+    assert client.calls[-1][2]["data"]["attributes"] == {"started": started}
 
 
 def test_rest_patch_with_nothing_to_update_is_a_400(monkeypatch):

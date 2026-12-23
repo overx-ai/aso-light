@@ -32,12 +32,13 @@ from app.schemas.screenshots import (  # noqa: F401
 )
 
 # The only experiment states a client may PATCH the resource into (lifecycle
-# transitions): submit-for-review (``WAITING_FOR_REVIEW``) and stop
-# (``STOPPED``). Every other state Apple exposes is server-assigned and
-# read-only. Apple's per-experiment treatment cap lives on the service
+# transitions): submit-for-review (``WAITING_FOR_REVIEW``), start (``STARTED``,
+# our name: Apple keeps a running test in ``APPROVED``) and stop (``STOPPED``).
+# Every other state Apple exposes is server-assigned and read-only. Apple's
+# per-experiment treatment cap lives on the service
 # (``app.services.asc.experiment.MAX_TREATMENTS``) where it is enforced.
 SETTABLE_EXPERIMENT_STATES: frozenset[str] = frozenset(
-    {"WAITING_FOR_REVIEW", "STOPPED"}
+    {"WAITING_FOR_REVIEW", "STARTED", "STOPPED"}
 )
 
 
@@ -60,7 +61,8 @@ class ExperimentUpdateIn(BaseModel):
     """Request body for updating an experiment (only provided fields are sent).
 
     ``state`` drives lifecycle transitions: ``WAITING_FOR_REVIEW`` submits the
-    experiment for review, ``STOPPED`` stops a running experiment.
+    experiment for review, ``STARTED`` starts an approved experiment, ``STOPPED``
+    stops a running one.
     """
 
     name: str | None = Field(None, min_length=1, max_length=64)

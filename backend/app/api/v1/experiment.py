@@ -183,8 +183,8 @@ async def update_experiment(
     """Update an experiment's name, traffic proportion, and/or lifecycle state.
 
     ``state`` may only be ``WAITING_FOR_REVIEW`` (submit, through a review
-    submission) or ``STOPPED`` (``started = false``); Apple never accepts
-    ``state`` itself in a PATCH.
+    submission), ``STARTED`` or ``STOPPED`` (``started`` true or false); Apple never
+    accepts ``state`` itself in a PATCH.
     """
     if body.state is not None and body.state not in SETTABLE_EXPERIMENT_STATES:
         raise HTTPException(
@@ -212,6 +212,8 @@ async def update_experiment(
             )
         if body.state == "WAITING_FOR_REVIEW":
             resource = await service.submit_experiment_for_review(asc_app_id, experiment_id)
+        elif body.state == "STARTED":
+            resource = await service.start_experiment(experiment_id)
         elif body.state == "STOPPED":
             resource = await service.stop_experiment(experiment_id)
     return shape_experiment(resource)

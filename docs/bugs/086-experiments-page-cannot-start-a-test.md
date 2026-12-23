@@ -1,19 +1,19 @@
 ---
 id: 086
 title: "The Experiments page has no Start button and offers Stop too early"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-22
 updated: 2026-12-23
 source: bug 054 review
 repo: aso-light
-files: frontend/src/pages/Experiments.tsx, frontend/src/lib/experiment-hooks.ts, backend/app/api/v1/experiment.py, backend/app/schemas/experiment.py, backend/tests/test_experiment.py
+files: frontend/src/pages/Experiments.tsx, frontend/src/lib/experiment-hooks.ts, frontend/src/lib/experimentLifecycle.ts, backend/app/api/v1/experiment.py, backend/app/schemas/experiment.py, backend/tests/test_experiment.py
 release:
 ---
 
 # BUG 086 - The Experiments page has no Start button and offers Stop too early
 
-> **TL;DR** — An approved experiment must be started before it runs, but the page only shows Stop. Stopping one that never started ends it for good. Until fixed: start it in App Store Connect or with the MCP tool `experiment_start`.
+> **TL;DR** — An approved experiment showed only Stop, although it must be started first, and stopping one that never ran could end it for good. The page now offers the one step that fits: Submit, Start or Stop, each with a question before and a message after. Nothing to do.
 
 ## Symptom
 
@@ -25,10 +25,13 @@ The page treats `APPROVED` as running (`isRunning`). The REST `PATCH {state}` ro
 
 ## Fix
 
-- REST: accept a start the way stop is accepted, through the existing service method.
-- Page: `APPROVED` without a start date shows Start, with a confirm that says real visitors will see the test; with one it shows Stop.
-- Show a message after submit, start and stop.
+- `PATCH /experiments/{id}` accepts the state `STARTED` and calls `start_experiment`. The name is ours: Apple keeps a running test in `APPROVED`.
+- `lifecycleStep` in `lib/experimentLifecycle.ts` picks the step: a draft is submitted, an approved test without a start date is started, one with a start date is stopped. Other states offer nothing.
+- The question before a start says which share of visitors sees a treatment. Submit, start and stop show a message, and the button stays busy until the list is reloaded.
+
+Not tried against Apple.
 
 ## Regression test
 
-Backend: a start through REST sends `started: true`. Frontend: a pure function maps state and start date to the action offered.
+- `backend/tests/test_experiment.py`: a start through REST sends `started: true`.
+- `frontend/src/lib/experimentLifecycle.test.ts`: the step for each state and start date, and the messages.

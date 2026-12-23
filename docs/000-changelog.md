@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — experiments can be started from the app (2026-12-23)
+- An approved experiment shows Start instead of Stop, and Stop only while it runs. Submit, start and stop confirm what happened ([bug 086](bugs/086-experiments-page-cannot-start-a-test.md)).
+
 ### Fixed — a metadata sync keeps what you save meanwhile (2026-12-23)
 - A text or language saved while a sync is running no longer goes back to the old state in the editor ([bug 082](bugs/082-metadata-sync-can-restore-old-text.md)).
 

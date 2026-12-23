@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-07-21
-updated: 2026-10-17
+updated: 2026-12-23
 ---
 
 # 015 — Product Page Optimization (PPO / App Store Version Experiments)
@@ -25,7 +25,7 @@ infrastructure.
 
 ## Decisions (confirmed)
 - **Surface:** MCP tools (`experiment_*`) **+** REST (`/apps/{id}/experiments…`) **+** a React "Experiments" page — same three layers as CPP.
-- **Scope:** experiment CRUD + lifecycle (submit for review / stop), treatment CRUD (≤3), treatment-localization + **screenshot upload** (reserve→PUT→commit).
+- **Scope:** experiment CRUD + lifecycle (submit for review / start / stop), treatment CRUD (≤3), treatment-localization + **screenshot upload** (reserve→PUT→commit).
 - **Results:** **not available via Apple's API** — impressions, conversion rate, and confidence live only in the ASC Analytics UI. The page shows config/state and **deep-links to App Store Connect** for results; there is deliberately no results-reading method/tool.
 - **No DB:** like CPP, everything is live ASC calls — no SQLAlchemy models, no migration.
 
@@ -50,7 +50,7 @@ Resource hierarchy:
 
 **Lifecycle** ([bug 010](bugs/010-experiment-submit-patches-read-only-state.md)): `state` is read-only. Apple's update takes only `name`, `trafficProportion` and `started`.
 - **Submit:** add the experiment as a `reviewSubmissionItems` item (`appStoreVersionExperimentV2`) to the app's open review submission, or a new one, then `PATCH reviewSubmissions/{id} {submitted: true}`. A submission already holding other items is refused with a 409. One whose only item is this experiment is a retry and is just submitted.
-- **Start an approved test:** `started: true`. **Stop it:** `started: false`.
+- **Start an approved test:** `started: true`. **Stop it:** `started: false`. REST takes these as `state: STARTED` and `STOPPED` ([bug 086](bugs/086-experiments-page-cannot-start-a-test.md)).
 - A live experiment shows `APPROVED` with a populated `startDate`.
 
 **Constraints enforced/handled:** ≤3 treatments (checked up-front in `create_treatment`, raises `ExperimentLimitError`); one draft experiment per app (Apple returns **409** on a second draft → surfaced as a clean error); delete only **before** start (Apple rejects otherwise → clean error). Locales are App Store locales (`en-US`), **not** alpha-2 territory codes.
@@ -70,14 +70,14 @@ unchanged — `tests/test_cpp.py` still green).
 ## Implementation map
 
 **Backend**
-- `backend/app/services/asc/experiment.py` — `ASCExperimentService(client)`: `list_experiments`, `get_experiment`, `create_experiment`, `update_experiment` (+ `submit_experiment_for_review`, `stop_experiment`), `delete_experiment`; `list_treatments`, `create_treatment` (≤3 guard), `update_treatment`, `delete_treatment`; `list_treatment_localizations`, `find_or_create_localization_id`, `delete_treatment_localization`; `get_treatment_screenshots`, `upload_screenshot_to_treatment`, `populate_treatment_from_upload` (ensure loc + upload set, cleans up a *created* localization on failure).
+- `backend/app/services/asc/experiment.py` — `ASCExperimentService(client)`: `list_experiments`, `get_experiment`, `create_experiment`, `update_experiment` (+ `submit_experiment_for_review`, `start_experiment`, `stop_experiment`), `delete_experiment`; `list_treatments`, `create_treatment` (≤3 guard), `update_treatment`, `delete_treatment`; `list_treatment_localizations`, `find_or_create_localization_id`, `delete_treatment_localization`; `get_treatment_screenshots`, `upload_screenshot_to_treatment`, `populate_treatment_from_upload` (ensure loc + upload set, cleans up a *created* localization on failure).
 - `backend/app/schemas/experiment.py` — request/response models + `shape_experiment` / `shape_treatment` helpers (shared by MCP + REST), `MAX_TREATMENTS`, `SETTABLE_EXPERIMENT_STATES`.
-- `backend/app/mcp/tools/experiment.py` — `experiment_list/get/create/update/submit_for_review/stop/delete`, `experiment_list_treatments/create_treatment/update_treatment/delete_treatment`, `experiment_ensure_treatment_localization`, `experiment_list_treatment_screenshots`, `experiment_upload_treatment_screenshot` (MCP tool names use underscores, not dots — the Anthropic tool-name regex rejects `.`). Registered in `backend/app/mcp/server.py`.
+- `backend/app/mcp/tools/experiment.py` — `experiment_list/get/create/update/submit_for_review/start/stop/delete`, `experiment_list_treatments/create_treatment/update_treatment/delete_treatment`, `experiment_ensure_treatment_localization`, `experiment_list_treatment_screenshots`, `experiment_upload_treatment_screenshot` (MCP tool names use underscores, not dots — the Anthropic tool-name regex rejects `.`). Registered in `backend/app/mcp/server.py`.
 - `backend/app/api/v1/experiment.py` — per-app REST routes under `/apps` (registered in `backend/app/api/v1/__init__.py`). Reuses `_read_upload_payload` from `cpp.py` for the multipart `from-upload` route.
 
 **Frontend**
 - `frontend/src/lib/experiment-hooks.ts` — TanStack Query hooks (shared `api` client, namespaced keys, Mantine notifications).
-- `frontend/src/pages/Experiments.tsx` — experiments table (name / state badge / traffic %), create-experiment modal, submit/stop/delete actions, a "Treatments" modal (create ≤3, delete, per-treatment locale+device screenshot upload), and a **results-not-available callout deep-linking to App Store Connect**.
+- `frontend/src/pages/Experiments.tsx` — experiments table (name / state badge / traffic %), create-experiment modal, the step that fits the state (submit, start or stop, from `lib/experimentLifecycle.ts`), delete, a "Treatments" modal (create ≤3, delete, per-treatment locale+device screenshot upload), and a **results-not-available callout deep-linking to App Store Connect**.
 - Route `apps/:id/experiments` in `frontend/src/App.tsx`; nav entry in `frontend/src/components/AppNavItem.tsx`.
 
 ## Tests & verification

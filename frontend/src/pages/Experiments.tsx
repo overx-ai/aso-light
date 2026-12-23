@@ -3,7 +3,7 @@
  *
  * Manage A/B tests of the app's product page: create experiments, add up to 3
  * treatments (variants), upload localized screenshot sets per treatment, and
- * drive the lifecycle (submit for review / stop). Apple's API exposes no
+ * drive the lifecycle (submit for review / start / stop). Apple's API exposes no
  * experiment *results* (impressions, conversion, confidence) — those live only
  * in App Store Connect's Analytics UI — so this page deep-links there for
  * results rather than showing numbers it cannot fetch.
@@ -53,6 +53,7 @@ import {
   useUpdateExperiment,
   useUploadTreatmentScreenshots,
 } from "@/lib/experiment-hooks";
+import { isDraft, lifecycleStep } from "@/lib/experimentLifecycle";
 import { LOCALE_OPTIONS } from "@/components/metadata/localeLabel";
 
 // App Store Connect ``screenshotDisplayType`` values keyed by device family.
@@ -67,13 +68,6 @@ const DISPLAY_TYPES = [
 
 // Apple allows at most this many treatments (variants) per experiment.
 const MAX_TREATMENTS = 3;
-
-/** States from which an experiment can still be edited/deleted (pre-review). */
-const DRAFT_STATES = new Set([
-  "PREPARE_FOR_SUBMISSION",
-  "READY_FOR_REVIEW",
-  "REJECTED",
-]);
 
 /** Map an experiment state to a Mantine badge color. */
 function stateColor(state: string | null): string {
@@ -188,7 +182,7 @@ function ManageTreatments({
   const [appIconName, setAppIconName] = useState("");
 
   const atLimit = (treatments?.length ?? 0) >= MAX_TREATMENTS;
-  const editable = DRAFT_STATES.has(experiment.state ?? "");
+  const editable = isDraft(experiment);
 
   const addTreatment = () => {
     if (!name.trim()) return;
@@ -405,8 +399,7 @@ export default function ExperimentsPage() {
           </Table.Thead>
           <Table.Tbody>
             {(experiments ?? []).map((exp) => {
-              const isDraft = DRAFT_STATES.has(exp.state ?? "");
-              const isRunning = exp.state === "APPROVED";
+              const step = lifecycleStep(exp);
               return (
                 <Table.Tr key={exp.id}>
                   <Table.Td>{exp.name ?? exp.id}</Table.Td>
@@ -429,50 +422,29 @@ export default function ExperimentsPage() {
                       >
                         Treatments
                       </Button>
-                      {isDraft && (
+                      {step && (
                         <Button
                           size="xs"
                           variant="light"
-                          color="yellow"
+                          color={step.color}
                           loading={updateExperiment.isPending}
                           onClick={() =>
                             confirmAction({
-                              title: "Submit experiment",
-                              message: `Submit "${exp.name ?? exp.id}" to App Review? Its treatments cannot be changed while Apple reviews it.`,
-                              confirmLabel: "Submit for review",
+                              title: step.title,
+                              message: step.message,
+                              confirmLabel: step.confirmLabel,
                               onConfirm: () =>
                                 updateExperiment.mutate({
                                   experimentId: exp.id,
-                                  body: { state: "WAITING_FOR_REVIEW" },
+                                  body: { state: step.state },
                                 }),
                             })
                           }
                         >
-                          Submit
+                          {step.label}
                         </Button>
                       )}
-                      {isRunning && (
-                        <Button
-                          size="xs"
-                          variant="light"
-                          color="gray"
-                          loading={updateExperiment.isPending}
-                          onClick={() =>
-                            confirmAction({
-                              title: "Stop experiment",
-                              message: `Stop "${exp.name ?? exp.id}"? If the test is running, it ends for all App Store visitors. A stopped test cannot be resumed.`,
-                              onConfirm: () =>
-                                updateExperiment.mutate({
-                                  experimentId: exp.id,
-                                  body: { state: "STOPPED" },
-                                }),
-                            })
-                          }
-                        >
-                          Stop
-                        </Button>
-                      )}
-                      {isDraft && (
+                      {isDraft(exp) && (
                         <Button
                           size="xs"
                           variant="subtle"
