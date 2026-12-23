@@ -3029,7 +3029,13 @@ export function useCreateReply(appId: number) {
       });
       return storeReply(queryClient, appId, reviewId, response);
     },
-    onError: errorToast("Post failed", "Could not post the reply."),
+    onError: (error, { reviewId }) => {
+      errorToast("Post failed", "Could not post the reply.")(error);
+      // The review may have a reply by now: written elsewhere, or this one with its answer lost.
+      return queryClient.invalidateQueries({
+        queryKey: queryKeys.review(appId, reviewId),
+      });
+    },
   });
 }
 

@@ -52,6 +52,18 @@ class SubscriptionPricesUnsyncedError(Exception):
     """
 
 
+class ReviewAnsweredError(Exception):
+    """Posting to a review that has a reply, which Apple would overwrite.
+
+    REST maps this to 409; MCP maps it to ``ToolError``.
+    """
+
+    def __init__(self, response_id: str, text: str):
+        self.response_id = response_id
+        self.text = text
+        super().__init__("This review already has a reply, so nothing was posted.")
+
+
 class ChildResourceNotFoundError(Exception):
     """A child resource id does not belong to its verified parent.
 

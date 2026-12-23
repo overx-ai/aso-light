@@ -14,6 +14,16 @@ RESPONSE_BODY_MAX_LEN = 5970
 _REVIEW_FIELDS = "rating,title,body,reviewerNickname,createdDate,territory,response"
 
 
+def reply_in(payload: dict[str, Any]) -> tuple[str, str] | None:
+    """Id and text of the reply in a ``get_review`` answer, pending ones too."""
+    for resource in payload.get("included") or []:
+        if resource.get("type") == "customerReviewResponses":
+            return resource["id"], (resource.get("attributes") or {}).get("responseBody") or ""
+    relationships = (payload.get("data") or {}).get("relationships") or {}
+    linked = (relationships.get("response") or {}).get("data")
+    return (linked["id"], "") if linked else None
+
+
 class ASCReviewService:
     """Customer Reviews + customerReviewResponses CRUD against ASC.
 

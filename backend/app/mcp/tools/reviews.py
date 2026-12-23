@@ -25,7 +25,11 @@ from app.schemas.review import (
     ReviewResponseOut,
     TranslateReviewOut,
 )
-from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError
+from app.services.asc.errors import (
+    ASCAPIError,
+    ChildResourceNotFoundError,
+    ReviewAnsweredError,
+)
 from app.services.asc.reviews import RESPONSE_BODY_MAX_LEN, ASCReviewService
 from app.services.metadata.translate import (
     REVIEW_BODY_FIELD_KIND,
@@ -37,6 +41,7 @@ from app.services.reviews.draft import draft_reply, reserve_draft_call
 from app.services.reviews.ownership import (
     assert_response_belongs_to_app,
     assert_review_belongs_to_app,
+    assert_review_unanswered,
     forget_response_mapping,
     record_response_mapping,
     record_review_app_mapping,
@@ -258,9 +263,10 @@ async def draft_review_reply(
 ) -> DraftOut:
     """Generate a suggested reply to a review using Claude.
 
-    Returns the suggestion + the locale it was drafted in (derived from the
-    review's territory). Suggestion only — caller must explicitly post via
-    ``reviews_respond``.
+    Returns the suggestion, the locale it was drafted in (derived from the
+    review's territory) and the ``existing_reply``, if any. Suggestion only —
+    caller must explicitly post via ``reviews_respond``, or via
+    ``reviews_update_response`` if there is a reply.
     """
     if not settings.ANTHROPIC_API_KEY:
         raise ToolError("AI drafting not configured. Set ANTHROPIC_API_KEY.")
@@ -279,7 +285,7 @@ async def draft_review_reply(
         raw = payload.get("data") or {}
         await record_review_app_mapping(session, app.id, raw)
 
-        review = _serialize_review(raw)
+        review = _serialize_review(raw, payload.get("included"))
         if not review.body:
             raise ToolError("Review has no body to reply to.")
 
@@ -305,7 +311,10 @@ async def draft_review_reply(
             app_id, review_id, exc,
         )
         raise ToolError("AI drafting service unavailable") from exc
-    return DraftOut(suggestion=suggestion, locale=locale, theme=selected_theme)
+    return DraftOut(
+        suggestion=suggestion, locale=locale, theme=selected_theme,
+        existing_reply=review.response,
+    )
 
 
 @mcp.tool(name="reviews_translate")
@@ -392,7 +401,10 @@ async def create_reply(
     review_id: str,
     body: str,
 ) -> ReviewResponseOut:
-    """Post the public reply to a review. It overwrites the reply that is there, if any."""
+    """Post the public reply to a review.
+
+    Refused if the review has a reply; the error names it and how to replace it.
+    """
     _validate_reply_body(body)
     async with session_scope() as session:
         app = await resolve_app(app_id, session)
@@ -401,7 +413,13 @@ async def create_reply(
         async with client:
             svc = ASCReviewService(client)
             try:
+                await assert_review_unanswered(session, svc, review_id)
                 data = await svc.create_response(review_id, body)
+            except ReviewAnsweredError as exc:
+                raise ToolError(
+                    f"{exc} To replace it, call reviews_update_response with response_id "
+                    f"{exc.response_id!r}. Current reply: {exc.text!r}"
+                ) from exc
             except ASCAPIError as exc:
                 raise _wrap_asc(
                     f"create reply for review {review_id}", exc,

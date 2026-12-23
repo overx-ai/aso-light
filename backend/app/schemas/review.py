@@ -44,6 +44,7 @@ class DraftOut(BaseModel):
     suggestion: str
     locale: str
     theme: ReviewTheme
+    existing_reply: ReviewResponseOut | None = None
 
 
 class TranslateReviewIn(BaseModel):

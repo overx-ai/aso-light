@@ -374,6 +374,12 @@ function ReviewContent({
           size="sm"
         />
 
+        {existingResponse && dirty && (
+          <Text size="xs" c="dimmed" style={{ whiteSpace: "pre-wrap" }}>
+            Your current reply: {savedReply}
+          </Text>
+        )}
+
         <Group justify="space-between" gap="xs">
           <Badge size="xs" variant="light" color={counterColor}>
             {reply.length}/{RESPONSE_BODY_MAX_LEN}{" "}

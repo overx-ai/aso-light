@@ -565,6 +565,7 @@ def test_rest_same_app_access_still_works(monkeypatch: pytest.MonkeyPatch):
             )
         assert translated.translation
 
+        world["client"].seed_review("rev-A1", response_id=None)
         async with _request_session() as session:
             created = await rest_reviews.create_reply(
                 app_id=world["app_a_id"],
@@ -734,6 +735,7 @@ def test_mcp_same_app_access_still_works(monkeypatch: pytest.MonkeyPatch):
         )
         assert translated.translation
 
+        world["client"].seed_review("rev-A1", response_id=None)
         created = await mcp_reviews.create_reply(
             app_id=world["app_a_id"], review_id="rev-A1", body="Thanks!",
         )
@@ -753,5 +755,54 @@ def test_mcp_same_app_access_still_works(monkeypatch: pytest.MonkeyPatch):
 
         with pytest.raises(ToolError):
             await mcp_reviews.delete_reply(app_id=world["app_a_id"], response_id=created.id)
+
+    run_async(go())
+
+
+# ----------------------------------------------------------------------
+# Bug 130: Apple overwrites a reply when another one is posted
+# ----------------------------------------------------------------------
+
+ELSEWHERE = "resp-written-in-app-store-connect"
+
+
+@pytest.mark.parametrize("surface", ["rest", "mcp"])
+def test_a_review_answered_elsewhere_is_not_answered_again(monkeypatch: pytest.MonkeyPatch, surface: str):
+    async def rest(world: dict, call, **kwargs):
+        async with _request_session() as session:
+            return await call(
+                app_id=world["app_a_id"], review_id="rev-A1", body=ReplyIn(body="Mine"),
+                current_user={"user_id": world["user_a_id"]}, session=session, **kwargs,
+            )
+
+    async def go():
+        world = await (_rest_world if surface == "rest" else _mcp_world)(monkeypatch)
+        client = world["client"]
+        client.seed_review("rev-A1", response_id=ELSEWHERE)
+
+        with pytest.raises((HTTPException, ToolError)) as refused:
+            if surface == "rest":
+                await rest(world, rest_reviews.create_reply)
+            else:
+                await mcp_reviews.create_reply(app_id=world["app_a_id"], review_id="rev-A1", body="Mine")
+        assert client.created == []
+
+        if surface == "rest":
+            assert refused.value.status_code == 409
+            await rest(world, rest_reviews.update_reply, response_id=ELSEWHERE)
+        else:
+            assert ELSEWHERE in str(refused.value)
+            assert f"Existing reply for {ELSEWHERE}" in str(refused.value)
+            await mcp_reviews.update_reply(app_id=world["app_a_id"], response_id=ELSEWHERE, body="Mine")
+        assert client.created == [("rev-A1", "Mine")]
+
+    run_async(go())
+
+
+def test_a_draft_names_the_reply_that_is_public(monkeypatch: pytest.MonkeyPatch):
+    async def go():
+        world = await _mcp_world(monkeypatch, with_ai=True)
+        drafted = await mcp_reviews.draft_review_reply(app_id=world["app_a_id"], review_id="rev-A1")
+        assert drafted.existing_reply.id == "resp-A1"
 
     run_async(go())

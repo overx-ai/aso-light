@@ -23,7 +23,11 @@ from app.schemas.review import (
     TranslateReviewIn,
     TranslateReviewOut,
 )
-from app.services.asc.errors import ASCAPIError, ChildResourceNotFoundError
+from app.services.asc.errors import (
+    ASCAPIError,
+    ChildResourceNotFoundError,
+    ReviewAnsweredError,
+)
 from app.services.asc.reviews import ASCReviewService
 from app.services.metadata.translate import (
     REVIEW_BODY_FIELD_KIND,
@@ -35,6 +39,7 @@ from app.services.reviews.draft import draft_reply, reserve_draft_call
 from app.services.reviews.ownership import (
     assert_response_belongs_to_app,
     assert_review_belongs_to_app,
+    assert_review_unanswered,
     forget_response_mapping,
     record_response_mapping,
     record_review_app_mapping,
@@ -289,7 +294,7 @@ async def draft_review_reply(
 
     raw = payload.get("data") or {}
     await record_review_app_mapping(session, app.id, raw)
-    review = _serialize_review(raw)
+    review = _serialize_review(raw, payload.get("included"))
     if not review.body:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -321,7 +326,9 @@ async def draft_review_reply(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="AI drafting service unavailable",
         ) from exc
-    return DraftOut(suggestion=suggestion, locale=locale, theme=theme)
+    return DraftOut(
+        suggestion=suggestion, locale=locale, theme=theme, existing_reply=review.response,
+    )
 
 
 @router.post(
@@ -418,6 +425,12 @@ async def create_reply(
     async with await _get_asc_client_for_app(app, session) as client:
         svc = ASCReviewService(client)
         with _asc_to_502(f"create reply for review {review_id}"):
+            try:
+                await assert_review_unanswered(session, svc, review_id)
+            except ReviewAnsweredError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=str(exc),
+                ) from exc
             data = await svc.create_response(review_id, body.body)
 
     response_id = data.get("id", "")

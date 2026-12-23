@@ -17,7 +17,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.review_app_map import ReviewAppMap, ReviewResponseMap
-from app.services.asc.errors import ChildResourceNotFoundError
+from app.services.asc.errors import ChildResourceNotFoundError, ReviewAnsweredError
+from app.services.asc.reviews import ASCReviewService, reply_in
 
 # ----------------------------------------------------------------------
 # Population — called from list_reviews and every other read that returns
@@ -113,6 +114,23 @@ async def record_response_mapping(
         )
     )
     await session.flush()
+
+
+async def assert_review_unanswered(
+    session: AsyncSession, service: ASCReviewService, review_id: str,
+) -> None:
+    """Ask Apple right before posting: the reply may be newer than anything we have listed.
+
+    Its id is committed, because the error rolls the request back and an update
+    with an id we do not know is refused.
+    """
+    reply = reply_in(await service.get_review(review_id))
+    if reply is None:
+        return
+    response_id, text = reply
+    await record_response_mapping(session, response_id, review_id)
+    await session.commit()
+    raise ReviewAnsweredError(response_id, text)
 
 
 async def forget_response_mapping(session: AsyncSession, response_id: str) -> None:
