@@ -1,10 +1,10 @@
 ---
 id: 037
 title: "One price sync service behind REST, MCP and the daily job"
-status: approved
+status: done
 priority: p1
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 repo: aso-light
 source: owner decision 2026-12-22
 release:
@@ -16,7 +16,7 @@ tasks: []
 
 # 037 - One price sync service behind REST, MCP and the daily job
 
-> **TL;DR** — Will move the "sync prices from Apple" code, written twice today, into one service with unchanged behaviour. The daily sync job (spec 027) needs it, and it is the low-risk first step before spec 028. Nothing to do.
+> **TL;DR** — Every read of Apple's current prices goes through `services/pricing/sync.py`, for REST, MCP and the coming daily job (spec 027). Most of it had come with bugs 044 and 077; this moved the last two reads and fixed bug 073 on the way.
 
 ## Requirements
 
@@ -45,14 +45,14 @@ tasks: []
 
 | ID | Description | Agent | Depends On | Status | Files |
 |----|-------------|-------|------------|--------|-------|
-| T1 | Service with the shared upsert; REST and MCP call it | dev | - | pending | backend/app/services/pricing/sync.py, backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py |
-| T2 | Test the service directly: insert, update, unknown territory, failed read stores nothing | test-writer | T1 | pending | backend/tests/test_price_sync_service.py, backend/tests/test_iap_price_read_failures.py |
+| T1 | Service with the shared upsert; REST and MCP call it | dev | - | done | backend/app/services/pricing/sync.py, backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py |
+| T2 | Test the service directly: insert, update, unknown territory, failed read stores nothing | test-writer | T1 | done | backend/tests/test_price_sync_service.py, backend/tests/test_iap_price_read_failures.py |
 
 ## Acceptance Criteria
 
-- [ ] The upsert loop exists once
-- [ ] The service runs in a test with no FastAPI request and no MCP context
-- [ ] A failed Apple read leaves the stored prices unchanged
-- [ ] No existing assertion is edited
-- [ ] All tests passing
-- [ ] Code review clean
+- [x] The upsert loop exists once
+- [x] The service runs in a test with no FastAPI request and no MCP context
+- [x] A failed Apple read leaves the stored prices unchanged
+- [x] No existing assertion is edited
+- [x] All tests passing
+- [x] Code review clean

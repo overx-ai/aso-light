@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a planned price showed as today's (2026-12-23)
+- Opening the prices of an in-app purchase shows and stores only the prices in effect today, and removes stored prices Apple no longer lists ([bug 073](bugs/073-iap-price-read-caches-scheduled-prices.md), [spec 037](specs/037-shared-price-sync-service.md)). The MCP tool `pricing_get_iap_prices` is no longer marked read-only, so clients may ask before running it.
+
 ### Added — audit score per country (2026-12-23)
 - ASO Check scores each country 0-100 from rankings, listing and competition, and names the fixes that gain most, with a complete keyword field to copy. New checks: spaces next to commas, filler words, words that a store reads twice. Hints can be hidden. The Growth page shows the best fixes ([spec 035](specs/035-audit-score-per-country.md)).
 - The check "tracked keyword not placed" is gone: it compared every keyword with every language. The fixes per country replace it.

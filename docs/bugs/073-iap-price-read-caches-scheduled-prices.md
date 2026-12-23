@@ -1,10 +1,10 @@
 ---
 id: 073
 title: "Reading IAP prices can store a future price as the current one"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 source: bug 044 review
 repo: aso-light
 files: backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/app/services/pricing/sync.py, backend/tests/test_iap_price_read_failures.py
@@ -13,7 +13,7 @@ release:
 
 # BUG 073 - Reading IAP prices can store a future price as the current one
 
-> **TL;DR** — `GET /iaps/{id}/prices` and its MCP twin store every entry of Apple's schedule, dated or not, so a scheduled future price can show as current in the UI and preview until the next sync or apply.
+> **TL;DR** — Opening the prices of an in-app purchase stored every entry of Apple's schedule, so a price planned for later could show as today's. The read now stores and shows only the prices in effect today, like a sync.
 
 ## Symptom
 
@@ -25,8 +25,9 @@ The two read paths kept their own upsert loop when bug 044 moved sync and apply 
 
 ## Fix
 
-Have both call `sync_iap_prices`. Spec 037 touches the same code; whichever lands first does it.
+`GET /iaps/{id}/prices` and `pricing_get_iap_prices` call `read_iap_prices`, which shares the reading with `sync_iap_prices`. A read
+therefore also deletes the rows of territories that Apple no longer lists, and the MCP tool is no longer marked read-only.
 
 ## Regression test
 
-`backend/tests/test_iap_price_read_failures.py`: a schedule with a current and a future entry returns and stores the current one, in REST and MCP.
+`tests/test_iap_price_read.py::test_a_scheduled_price_is_neither_shown_nor_stored`, for REST and MCP.
