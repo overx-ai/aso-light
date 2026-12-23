@@ -186,7 +186,7 @@ the existing `bulk/apply`.
 | Step | REST (`/api/v1/apps/{id}/…`) | What it does |
 |---|---|---|
 | Brainstorm | `GET`/`POST listing/brainstorm` | `using` (own listing n-grams) vs `missing` (scored, not in listing), per-locale native variants. A term with a failed lookup has `null` popularity or difficulty and `null` value, is never `missing` or proposed, and counts in `unscored`; if no term could be scored, the run is an error and the stored result stays. Runs in the background after apps sync for apps without one |
-| Gaps | `GET listing/gaps`, `POST listing/rankings/refresh` | Keyword × market grid; `missing_localized` when the term ranks poorly and its variant is absent. Refresh covers live storefronts, capped by `MAX_TRACKED_TERRITORIES` |
+| Gaps | `GET listing/gaps`, `POST listing/rankings/refresh` | Keyword × market grid; `missing_localized` when the term ranks poorly and its variant is absent, never for a rank that was not checked (`checked`). Refresh covers live storefronts, capped by `MAX_TRACKED_TERRITORIES` |
 | Propose | `POST listing/proposals` | LLM → 3 name/subtitle/keyword sets, invalid ones dropped, Σ popularity vs current; counts against the monthly AI cap |
 | Localize | `POST listing/localize` | Chosen set → live locales in batches of 4 (`remaining_locales`); respects `editable_fields`; saves a `listing_drafts` row |
 | Export | `GET metadata/export?source=current\|proposal` | Per-locale JSON download |

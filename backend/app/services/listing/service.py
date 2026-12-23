@@ -487,12 +487,14 @@ class ListingOptimizerService:
             folded = keyword.casefold()
             for locale in locales:
                 storefront = storefront_for_locale(locale)
+                checked = (folded, storefront) in ranks
                 rank = ranks.get((folded, storefront))
                 variant = variants.get((folded, locale))
                 cells.append(GapCell(
                     keyword=keyword,
                     locale=locale,
                     storefront=storefront,
+                    checked=checked,
                     rank=rank,
                     variant=variant,
                     placement=classify_keyword(
@@ -502,6 +504,7 @@ class ListingOptimizerService:
                         await self._field(locale, KEYWORDS_FIELD),
                         variant=variant,
                         source_rank=rank,
+                        source_checked=checked,
                     ),
                 ))
         return GapsOut(

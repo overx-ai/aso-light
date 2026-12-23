@@ -293,7 +293,10 @@ def test_missing_localized_fires_when_source_ranks_low_and_variant_absent():
     ) == "none"
 
 
-def test_gaps_board_flags_de_market_from_stored_variant_and_rank():
+@pytest.mark.parametrize(
+    ("checked", "placement"), [(True, "missing_localized"), (False, "none")], ids=["not-found", "never-checked"],
+)
+def test_gaps_board_flags_a_market_only_after_a_rank_check(checked, placement):
     async def go():
         app_id = await _seed()
         async with async_session_factory() as session:
@@ -311,8 +314,9 @@ def test_gaps_board_flags_de_market_from_stored_variant_and_rank():
             tracking = KeywordTracking(app_id=app.id, keyword_id=keyword.id)
             session.add(tracking)
             await session.flush()
-            session.add(KeywordRanking(tracking_id=tracking.id, territory_id=territory.id, rank=None))
-            await session.flush()
+            if checked:
+                session.add(KeywordRanking(tracking_id=tracking.id, territory_id=territory.id, rank=None))
+                await session.flush()
 
             service = _service(session, app)
             await service.store_variants([VariantPickOut(
@@ -321,7 +325,7 @@ def test_gaps_board_flags_de_market_from_stored_variant_and_rank():
             )])
             board = await service.gaps()
         de = next(c for c in board.cells if c.keyword == keyword.text and c.locale == "de-DE")
-        assert de.placement == "missing_localized"
+        assert (de.checked, de.rank, de.placement) == (checked, None, placement)
         assert de.variant == "makrozähler"
     run_async(go())
 

@@ -22,6 +22,7 @@ def classify_keyword(
     *,
     variant: str | None = None,
     source_rank: int | None = None,
+    source_checked: bool = True,
 ) -> KeywordPlacement:
     """Determine where (if anywhere) `keyword` appears in the metadata.
 
@@ -31,7 +32,8 @@ def classify_keyword(
 
     With ``variant`` (the locale's chosen native term) the variant is matched
     too; ``missing_localized`` means neither is present while the source term
-    ranks poorly there (``source_rank`` None = unranked).
+    ranks poorly there (``source_rank`` None = unranked). A term whose rank was
+    never checked there is not called poor.
     """
     placement = _placement(keyword, name, subtitle, keywords_field)
     if placement != "none" or not variant:
@@ -39,7 +41,7 @@ def classify_keyword(
     placement = _placement(variant, name, subtitle, keywords_field)
     if placement != "none":
         return placement
-    if source_rank is None or source_rank > POOR_RANK_THRESHOLD:
+    if source_checked and (source_rank is None or source_rank > POOR_RANK_THRESHOLD):
         return "missing_localized"
     return "none"
 

@@ -51,6 +51,8 @@ class GapCell(BaseModel):
     keyword: str
     locale: str
     storefront: str
+    # Without a rank: whether the app was looked for there and not found.
+    checked: bool
     rank: int | None = None
     variant: str | None = None
     placement: KeywordPlacement

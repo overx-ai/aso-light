@@ -9,6 +9,7 @@ import {
   Container,
   Group,
   Loader,
+  Pagination,
   ScrollArea,
   SimpleGrid,
   Stack,
@@ -40,6 +41,7 @@ import {
   useRefreshListingRankings,
   useRunListingBrainstorm,
 } from "@/lib/hooks";
+import { gapRank } from "@/lib/gapRank";
 import { popularitySourceLabel } from "@/components/keywords/keywordIntel";
 import type {
   BrainstormOut,
@@ -148,6 +150,9 @@ function TermTable({
   );
 }
 
+// Every keyword has a badge per locale: a thousand keywords at once block the page for seconds.
+const GAP_KEYWORDS_PER_PAGE = 50;
+
 function GapBoard({ cells, locales, keywords }: {
   cells: GapCell[];
   locales: string[];
@@ -158,6 +163,9 @@ function GapBoard({ cells, locales, keywords }: {
     for (const cell of cells) map.set(gapKey(cell.keyword, cell.locale), cell);
     return map;
   }, [cells]);
+  const [chosenPage, setPage] = useState(1);
+  const pages = Math.ceil(keywords.length / GAP_KEYWORDS_PER_PAGE);
+  const page = Math.min(chosenPage, pages);
 
   if (keywords.length === 0 || locales.length === 0) {
     return (
@@ -167,43 +175,59 @@ function GapBoard({ cells, locales, keywords }: {
     );
   }
   return (
-    <ScrollArea>
-      <Table fz="xs" withColumnBorders>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Keyword</Table.Th>
-            {locales.map((locale) => (
-              <Table.Th key={locale}>{locale}</Table.Th>
-            ))}
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {keywords.map((keyword) => (
-            <Table.Tr key={keyword}>
-              <Table.Td>{keyword}</Table.Td>
-              {locales.map((locale) => {
-                const cell = byKey.get(gapKey(keyword, locale));
-                if (!cell) return <Table.Td key={locale} />;
-                return (
-                  <Table.Td key={locale}>
-                    <Tooltip
-                      label={`${cell.storefront} rank: ${cell.rank ?? "unranked"}${
-                        cell.variant ? ` / variant: ${cell.variant}` : ""
-                      }`}
-                    >
-                      <Badge color={PLACEMENT_COLOR[cell.placement]} variant="light" size="sm">
-                        {PLACEMENT_LABEL[cell.placement]}
-                        {cell.rank !== null ? ` #${cell.rank}` : ""}
-                      </Badge>
-                    </Tooltip>
-                  </Table.Td>
-                );
-              })}
+    <Stack gap="sm">
+      <ScrollArea>
+        <Table fz="xs" withColumnBorders>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Keyword</Table.Th>
+              {locales.map((locale) => (
+                <Table.Th key={locale}>{locale}</Table.Th>
+              ))}
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </ScrollArea>
+          </Table.Thead>
+          <Table.Tbody>
+            {keywords.slice((page - 1) * GAP_KEYWORDS_PER_PAGE, page * GAP_KEYWORDS_PER_PAGE).map((keyword) => (
+              <Table.Tr key={keyword}>
+                <Table.Td>{keyword}</Table.Td>
+                {locales.map((locale) => {
+                  const cell = byKey.get(gapKey(keyword, locale));
+                  if (!cell) return <Table.Td key={locale} />;
+                  return (
+                    <Table.Td key={locale}>
+                      <Tooltip
+                        label={`${cell.storefront} rank: ${gapRank(cell)}${
+                          cell.variant ? ` / variant: ${cell.variant}` : ""
+                        }`}
+                      >
+                        <Badge color={PLACEMENT_COLOR[cell.placement]} variant="light" size="sm">
+                          {PLACEMENT_LABEL[cell.placement]}
+                          {cell.rank !== null || !cell.checked ? ` · ${gapRank(cell)}` : ""}
+                        </Badge>
+                      </Tooltip>
+                    </Table.Td>
+                  );
+                })}
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </ScrollArea>
+      {pages > 1 && (
+        <Group justify="space-between">
+          <Text size="xs" c="dimmed">
+            {keywords.length} keywords
+          </Text>
+          <Pagination
+            size="sm"
+            total={pages}
+            value={page}
+            onChange={setPage}
+            getControlProps={(control) => ({ "aria-label": `Go to ${control} page` })}
+          />
+        </Group>
+      )}
+    </Stack>
   );
 }
 
@@ -457,7 +481,7 @@ export default function ListingOptimizerPage() {
           {gaps.isLoading ? (
             <Loader size="sm" />
           ) : gaps.data ? (
-            <GapBoard {...gaps.data} />
+            <GapBoard key={appId} {...gaps.data} />
           ) : null}
         </Card>
 

@@ -74,7 +74,9 @@ async def listing_gaps(app_id: int, limit: int = GAPS_PAGE, offset: int = 0) -> 
     """Tracked keyword x live locale grid: latest rank in the locale's storefront,
     the brainstormed native variant, and placement. ``missing_localized`` = neither
     the term nor its variant is in that locale's listing and the term ranks poorly
-    (or is unranked) there. Read-only; ranks come from the stored rankings.
+    (or is unranked) there. Read-only; ranks come from the stored rankings, and
+    ``checked`` false means that the rank was never looked up there: such a cell is
+    never ``missing_localized``.
     ``limit`` and ``offset`` count keywords, each with one cell per locale; ``total_keywords``
     is the number of all."""
     require_page(limit, offset)

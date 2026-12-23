@@ -820,6 +820,8 @@ export interface GapCell {
   keyword: string;
   locale: string;
   storefront: string;
+  /** False: the rank was never looked up there. True without a rank: not found. */
+  checked: boolean;
   rank: number | null;
   variant: string | null;
   placement: GapPlacement;

@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — the gaps grid tells "not checked" from "unranked" (2026-12-23)
+- A keyword whose rank was never checked in a country is no longer marked as missing there, and the grid has pages, so that many keywords no longer slow it down ([bug 092](bugs/092-gaps-grid-shows-unchecked-as-unranked.md)).
+
 ### Fixed — organic ranks beside Search Ads results name their country (2026-12-23)
 - The rank is the one of the campaign's country instead of the newest from any country ([bug 091](bugs/091-paid-organic-join-mixes-countries.md), [bug 139](bugs/139-paid-organic-table-mixes-countries.md)).
 
