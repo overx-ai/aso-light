@@ -43,21 +43,25 @@ export default function SubscriptionFormModal({
   const isPending = createMutation.isPending || updateMutation.isPending;
 
   const [productId, setProductId] = useState("");
-  const [name, setName] = useState("");
+  // Null until the user types, so a refetch shows a new name but never replaces a typed one.
+  const [typedName, setTypedName] = useState<string | null>(null);
   const [period, setPeriod] = useState<SubscriptionPeriod>("ONE_MONTH");
   const [familySharable, setFamilySharable] = useState(false);
   const [groupLevel, setGroupLevel] = useState<number>(1);
   const [reviewNote, setReviewNote] = useState("");
 
+  const name = typedName ?? subscription?.name ?? "";
+  const subscriptionId = subscription?.id;
+
   useEffect(() => {
     if (!opened) return;
-    setProductId(subscription?.product_id ?? "");
-    setName(subscription?.name ?? "");
+    setProductId("");
+    setTypedName(null);
     setPeriod("ONE_MONTH");
     setFamilySharable(false);
     setGroupLevel(1);
     setReviewNote("");
-  }, [opened, subscription]);
+  }, [opened, subscriptionId]);
 
   const handleSubmit = () => {
     if (!name.trim()) return;
@@ -106,7 +110,7 @@ export default function SubscriptionFormModal({
           label="Product ID"
           description="Reverse-DNS, immutable after creation."
           placeholder="com.example.app.monthly"
-          value={productId}
+          value={subscription?.product_id ?? productId}
           onChange={(e) => setProductId(e.currentTarget.value)}
           disabled={isEdit}
           maxLength={255}
@@ -116,7 +120,7 @@ export default function SubscriptionFormModal({
           label="Reference name"
           description="Internal ASC name."
           value={name}
-          onChange={(e) => setName(e.currentTarget.value)}
+          onChange={(e) => setTypedName(e.currentTarget.value)}
           maxLength={64}
           required
         />

@@ -25,6 +25,7 @@ import {
 import { notifications } from "@mantine/notifications";
 import api, { apiErrorMessage } from "@/lib/api";
 import { queryKeys, useTranslateMetadata } from "@/lib/hooks";
+import { chosenLocales } from "@/lib/unsavedEdits";
 import type {
   AppMetadataLocalization,
   AppMetadataSnapshot,
@@ -104,7 +105,7 @@ export default function FixMissingLocalesModal({
     if (typeof window === "undefined") return null;
     return window.localStorage.getItem(SOURCE_LOCALE_STORAGE_KEY);
   });
-  const [targets, setTargets] = useState<string[]>([]);
+  const [targetChoice, setTargetChoice] = useState<string[] | null>(null);
   const [selectedFields, setSelectedFields] = useState<string[]>(
     TRANSLATABLE_FIELDS.map((f) => f.key),
   );
@@ -127,18 +128,14 @@ export default function FixMissingLocalesModal({
     [missingLocales],
   );
 
-  // Auto-pre-select all missing on open / when missing list changes.
-  useEffect(() => {
-    if (opened && step === "configure") {
-      setTargets(missingLocales.slice(0, MAX_TARGETS));
-    }
-  }, [opened, step, missingLocales]);
+  const targets = chosenLocales(missingLocales, targetChoice, MAX_TARGETS);
 
   // Reset to configure step on close (preserves source locale + field choices).
   useEffect(() => {
     if (!opened) {
       setStep("configure");
       setResults([]);
+      setTargetChoice(null);
     }
   }, [opened]);
 
@@ -366,7 +363,7 @@ export default function FixMissingLocalesModal({
             description={`Supported locales without metadata. Capped at ${MAX_TARGETS} per run.`}
             data={targetOptions}
             value={targets}
-            onChange={setTargets}
+            onChange={setTargetChoice}
             searchable
             clearable
           />

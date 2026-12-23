@@ -19,15 +19,18 @@ export default function SubscriptionGroupFormModal({
   opened,
   onClose,
 }: Props) {
-  const [referenceName, setReferenceName] = useState("");
+  // Null until the user types, so a refetch shows a new name but never replaces a typed one.
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const referenceName = typedName ?? group?.name ?? "";
+  const groupId = group?.id;
   const createMutation = useCreateSubscriptionGroup(appId);
   const updateMutation = useUpdateSubscriptionGroup(appId);
   const isEdit = group !== null;
   const isPending = createMutation.isPending || updateMutation.isPending;
 
   useEffect(() => {
-    if (opened) setReferenceName(group?.name ?? "");
-  }, [opened, group]);
+    if (opened) setTypedName(null);
+  }, [opened, groupId]);
 
   const handleSubmit = () => {
     const name = referenceName.trim();
@@ -58,7 +61,7 @@ export default function SubscriptionGroupFormModal({
           description="Internal name shown only inside App Store Connect."
           placeholder="My Subscription Group"
           value={referenceName}
-          onChange={(e) => setReferenceName(e.currentTarget.value)}
+          onChange={(e) => setTypedName(e.currentTarget.value)}
           maxLength={64}
           autoFocus
           required

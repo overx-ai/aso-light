@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — three more dialogs keep what you typed (2026-12-23)
+- Renaming a subscription or a group, and choosing languages in "Fix missing locales", are no longer reset by a refresh in the background ([bug 105](bugs/105-four-more-dialogs-lose-typed-text.md)).
+
 ### Fixed — a cloned free trial keeps its country (2026-12-23)
 - A clone takes an offer's country from Apple's own field and reports an offer without a readable one instead of creating it without a country ([bug 103](bugs/103-clone-sends-free-trial-without-its-country.md)).
 

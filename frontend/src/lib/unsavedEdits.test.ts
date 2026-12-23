@@ -2,6 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 
 import {
+  chosenLocales,
   disabledCodes,
   dropSaved,
   storeSaved,
@@ -77,5 +78,20 @@ describe("storeSaved", () => {
     await refetch;
 
     expect(queryClient.getQueryData(queryKey)).toEqual({ name: "saved" });
+  });
+});
+
+describe("chosenLocales", () => {
+  it("offers the first missing locales until the user chooses", () => {
+    expect(chosenLocales(["de-DE", "fr-FR", "it"], null, 2)).toEqual(["de-DE", "fr-FR"]);
+  });
+
+  it("keeps the choice when the list of missing locales changes", () => {
+    expect(chosenLocales(["de-DE", "es-ES", "fr-FR"], ["fr-FR"], 30)).toEqual(["fr-FR"]);
+    expect(chosenLocales(["de-DE", "fr-FR"], [], 30)).toEqual([]);
+  });
+
+  it("drops a chosen locale that is no longer missing", () => {
+    expect(chosenLocales(["fr-FR"], ["de-DE", "fr-FR"], 30)).toEqual(["fr-FR"]);
   });
 });

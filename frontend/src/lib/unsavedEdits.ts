@@ -58,3 +58,13 @@ export function unsavedSwitches(
       .map((t) => [t.territory_code, !t.available]),
   );
 }
+
+/** The user's choice among the locales still missing; the first `max` until they choose. */
+export function chosenLocales(
+  missing: string[],
+  choice: string[] | null,
+  max: number,
+): string[] {
+  if (choice === null) return missing.slice(0, max);
+  return choice.filter((locale) => missing.includes(locale));
+}
