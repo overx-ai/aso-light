@@ -2926,12 +2926,16 @@ export function useReview(appId: number, reviewId: string | null) {
   });
 }
 
-function invalidateReviews(
+async function storeReply(
   queryClient: ReturnType<typeof useQueryClient>,
   appId: number,
-): void {
+  reviewId: string,
+  response: ReviewResponseOut | null,
+): Promise<void> {
   queryClient.invalidateQueries({ queryKey: ["reviews", appId] });
-  queryClient.invalidateQueries({ queryKey: ["review", appId] });
+  const key = queryKeys.review(appId, reviewId);
+  const review = queryClient.getQueryData<ReviewOut>(key);
+  if (review) await storeSaved(queryClient, key, { ...review, response });
 }
 
 export function useDraftReply(appId: number) {
@@ -2996,13 +3000,13 @@ export function useCreateReply(appId: number) {
       );
       return response.data;
     },
-    onSuccess: () => {
-      invalidateReviews(queryClient, appId);
+    onSuccess: (response, { reviewId }) => {
       notifications.show({
         title: "Reply posted",
         message: "Your reply is live in App Store Connect.",
         color: "green",
       });
+      return storeReply(queryClient, appId, reviewId, response);
     },
     onError: errorToast("Post failed", "Could not post the reply."),
   });
@@ -3027,13 +3031,13 @@ export function useUpdateReply(appId: number) {
       );
       return response.data;
     },
-    onSuccess: () => {
-      invalidateReviews(queryClient, appId);
+    onSuccess: (response, { reviewId }) => {
       notifications.show({
         title: "Reply updated",
         message: "Your edit is live.",
         color: "green",
       });
+      return storeReply(queryClient, appId, reviewId, response);
     },
     onError: errorToast("Update failed", "Could not update the reply."),
   });
@@ -3053,13 +3057,13 @@ export function useDeleteReply(appId: number) {
         `/apps/${appId}/reviews/${reviewId}/respond/${responseId}`,
       );
     },
-    onSuccess: () => {
-      invalidateReviews(queryClient, appId);
+    onSuccess: (_data, { reviewId }) => {
       notifications.show({
         title: "Reply removed",
         message: "Reply deleted from App Store Connect.",
         color: "green",
       });
+      return storeReply(queryClient, appId, reviewId, null);
     },
     onError: errorToast("Delete failed", "Could not delete the reply."),
   });

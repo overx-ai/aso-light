@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActionIcon,
   Alert,
@@ -37,7 +37,7 @@ import {
   REVIEW_THEME_DEFAULT_TONE,
   REVIEW_THEME_OPTIONS,
 } from "@/lib/reviewThemes";
-import type { ReplyTone, ReviewTheme } from "@/types";
+import type { ReplyTone, ReviewOut, ReviewTheme } from "@/types";
 
 const RESPONSE_BODY_MAX_LEN = 5970;
 const SOURCE_LOCALE_STORAGE_KEY = "metadata-source-locale";
@@ -79,64 +79,84 @@ export default function ReviewDrawer({
   opened,
   onClose,
 }: ReviewDrawerProps) {
-  const reviewQuery = useReview(appId, reviewId);
+  const { data: review, isLoading } = useReview(appId, reviewId);
+
+  return (
+    <Drawer
+      opened={opened}
+      onClose={onClose}
+      position="right"
+      size="lg"
+      title={
+        review ? (
+          <Group gap="xs">
+            <StarRow rating={review.rating} />
+            {review.territory && (
+              <Badge size="sm" variant="light" color="gray">
+                {review.territory}
+              </Badge>
+            )}
+            {review.reviewer_nickname && (
+              <Text size="sm" fw={500}>
+                {review.reviewer_nickname}
+              </Text>
+            )}
+          </Group>
+        ) : (
+          "Review"
+        )
+      }
+    >
+      {review ? (
+        // The key drops the answer to a request that was started for another review.
+        <ReviewContent key={review.id} appId={appId} review={review} />
+      ) : isLoading ? (
+        <Group justify="center" py="xl">
+          <Loader />
+        </Group>
+      ) : (
+        <Text c="dimmed" size="sm">
+          Pick a review to view.
+        </Text>
+      )}
+    </Drawer>
+  );
+}
+
+function ReviewContent({
+  appId,
+  review,
+}: {
+  appId: number;
+  review: ReviewOut;
+}) {
   const draftMutation = useDraftReply(appId);
   const translateMutation = useTranslateReview(appId);
   const createReply = useCreateReply(appId);
   const updateReply = useUpdateReply(appId);
   const deleteReply = useDeleteReply(appId);
 
-  const [tone, setTone] = useState<ReplyTone>("neutral");
-  const [theme, setTheme] = useState<ReviewTheme>("other");
-  const [reply, setReply] = useState("");
+  const existingResponse = review.response;
+  const savedReply = existingResponse?.body ?? "";
+
+  const [chosenTheme, setChosenTheme] = useState<ReviewTheme | null>(null);
+  const [chosenTone, setChosenTone] = useState<ReplyTone | null>(null);
+  const [typed, setTyped] = useState<string | null>(null);
   const [translation, setTranslation] = useState<string | null>(null);
   const [translationCached, setTranslationCached] = useState(false);
 
-  const review = reviewQuery.data;
-  const existingResponse = review?.response ?? null;
-
-  const targetLocale = useMemo(() => {
-    if (typeof window === "undefined") return "en-US";
-    return window.localStorage.getItem(SOURCE_LOCALE_STORAGE_KEY) ?? "en-US";
-  }, [opened]);
-
-  // Reset draft & translation when switching reviews / reopening
-  useEffect(() => {
-    if (!opened) return;
-    const nextTheme = review?.theme ?? "other";
-    setTheme(nextTheme);
-    setTone(REVIEW_THEME_DEFAULT_TONE[nextTheme]);
-    setReply(existingResponse?.body ?? "");
-    setTranslation(null);
-    setTranslationCached(false);
-  }, [opened, reviewId, review?.theme, existingResponse?.body]);
+  const theme = chosenTheme ?? review.theme;
+  const tone = chosenTone ?? REVIEW_THEME_DEFAULT_TONE[theme];
+  const reply = typed ?? savedReply;
+  const targetLocale =
+    window.localStorage.getItem(SOURCE_LOCALE_STORAGE_KEY) ?? "en-US";
 
   // A refetch or a late AI draft can change the reply under an open question, whose action still
   // holds the old text and response id. Posting over a reply that has just appeared replaces it.
   useEffect(
     () => () => answerConfirm(false),
-    [opened, reviewId, reply, existingResponse?.id, existingResponse?.body],
+    [reply, existingResponse?.id, savedReply],
   );
-
-  if (!review && reviewQuery.isLoading) {
-    return (
-      <Drawer opened={opened} onClose={onClose} position="right" size="lg" title="Review">
-        <Group justify="center" py="xl">
-          <Loader />
-        </Group>
-      </Drawer>
-    );
-  }
-
-  if (!review) {
-    return (
-      <Drawer opened={opened} onClose={onClose} position="right" size="lg" title="Review">
-        <Text c="dimmed" size="sm">
-          Pick a review to view.
-        </Text>
-      </Drawer>
-    );
-  }
 
   const onTranslate = () => {
     translateMutation.mutate(
@@ -154,23 +174,26 @@ export default function ReviewDrawer({
     draftMutation.mutate(
       { reviewId: review.id, tone, theme },
       {
-        onSuccess: (out) => setReply(out.suggestion),
+        onSuccess: (out) =>
+          setTyped((current) => (current === typed ? out.suggestion : current)),
       },
     );
   };
 
   const onThemeChange = (value: string | null) => {
-    const nextTheme = (value as ReviewTheme | null) ?? "other";
-    setTheme(nextTheme);
-    setTone(REVIEW_THEME_DEFAULT_TONE[nextTheme]);
+    setChosenTheme((value as ReviewTheme | null) ?? "other");
+    setChosenTone(null);
   };
 
   const overLimit = reply.length > RESPONSE_BODY_MAX_LEN;
-  const dirty = (existingResponse?.body ?? "") !== reply;
+  const dirty = savedReply !== reply;
 
   const reviewLabel = review.reviewer_nickname
     ? `the review by ${review.reviewer_nickname}`
     : "this review";
+
+  const onSaved = () =>
+    setTyped((current) => (current === typed ? null : current));
 
   const onSave = () => {
     if (!dirty || overLimit || reply.length === 0) return;
@@ -179,18 +202,24 @@ export default function ReviewDrawer({
         title: "Update reply",
         message: `Replace your reply to ${reviewLabel}? The new text is public on the App Store.`,
         onConfirm: () =>
-          updateReply.mutate({
-            reviewId: review.id,
-            responseId: existingResponse.id,
-            body: reply,
-          }),
+          updateReply.mutate(
+            {
+              reviewId: review.id,
+              responseId: existingResponse.id,
+              body: reply,
+            },
+            { onSuccess: onSaved },
+          ),
       });
     } else {
       confirmAction({
         title: "Post reply",
         message: `Post your reply to ${reviewLabel}? It is public on the App Store.`,
         onConfirm: () =>
-          createReply.mutate({ reviewId: review.id, body: reply }),
+          createReply.mutate(
+            { reviewId: review.id, body: reply },
+            { onSuccess: onSaved },
+          ),
       });
     }
   };
@@ -215,180 +244,158 @@ export default function ReviewDrawer({
   else if (reply.length > RESPONSE_BODY_MAX_LEN * 0.9) counterColor = "yellow";
 
   return (
-    <Drawer
-      opened={opened}
-      onClose={onClose}
-      position="right"
-      size="lg"
-      title={
-        <Group gap="xs">
-          <StarRow rating={review.rating} />
-          {review.territory && (
-            <Badge size="sm" variant="light" color="gray">
-              {review.territory}
-            </Badge>
-          )}
-          {review.reviewer_nickname && (
-            <Text size="sm" fw={500}>
-              {review.reviewer_nickname}
-            </Text>
-          )}
-        </Group>
-      }
-    >
-      <Stack gap="md">
-        <Stack gap={4}>
-          {review.title && (
-            <Text fw={600} size="sm">
-              {review.title}
-            </Text>
-          )}
-          {review.body ? (
-            <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>
-              {review.body}
-            </Text>
-          ) : (
-            <Text size="sm" c="dimmed">
-              (no review text)
-            </Text>
-          )}
-          {review.created_date && (
-            <Text size="xs" c="dimmed">
-              {new Date(review.created_date).toLocaleString()}
-            </Text>
-          )}
-        </Stack>
-
-        {review.body && (
-          <>
-            <Divider />
-            <Group justify="space-between">
-              <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-                Translate
-              </Text>
-              <Group gap="xs">
-                <Text size="xs" c="dimmed">
-                  → {targetLocale}
-                </Text>
-                <Tooltip label="Translate to your locale" withArrow>
-                  <ActionIcon
-                    size="sm"
-                    variant="subtle"
-                    onClick={onTranslate}
-                    loading={translateMutation.isPending}
-                  >
-                    <IconLanguage size={14} />
-                  </ActionIcon>
-                </Tooltip>
-              </Group>
-            </Group>
-            {translation && (
-              <Paper withBorder p="xs">
-                <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>
-                  {translation}
-                </Text>
-                <Text size="xs" c="dimmed" mt={4}>
-                  {translationCached ? "from cache" : "fresh"}
-                </Text>
-              </Paper>
-            )}
-          </>
+    <Stack gap="md">
+      <Stack gap={4}>
+        {review.title && (
+          <Text fw={600} size="sm">
+            {review.title}
+          </Text>
         )}
+        {review.body ? (
+          <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>
+            {review.body}
+          </Text>
+        ) : (
+          <Text size="sm" c="dimmed">
+            (no review text)
+          </Text>
+        )}
+        {review.created_date && (
+          <Text size="xs" c="dimmed">
+            {new Date(review.created_date).toLocaleString()}
+          </Text>
+        )}
+      </Stack>
 
-        <Divider />
-
-        <Stack gap="xs">
+      {review.body && (
+        <>
+          <Divider />
           <Group justify="space-between">
             <Text size="xs" fw={600} c="dimmed" tt="uppercase">
-              Reply
+              Translate
             </Text>
-            {existingResponse && (
-              <Badge size="xs" color="green" variant="light">
-                Already replied
-              </Badge>
-            )}
-          </Group>
-
-          <Group gap="xs">
-            <Select
-              data={REVIEW_THEME_OPTIONS}
-              value={theme}
-              onChange={onThemeChange}
-              size="xs"
-              style={{ flex: 1.2 }}
-              label="Theme"
-            />
-            <Select
-              data={TONE_OPTIONS}
-              value={tone}
-              onChange={(v) => setTone((v as ReplyTone) ?? "neutral")}
-              size="xs"
-              style={{ flex: 1 }}
-              label="Tone"
-            />
-            <Tooltip label="Suggest reply (Claude)" withArrow>
-              <Button
-                size="xs"
-                variant="light"
-                leftSection={<IconSparkles size={12} />}
-                onClick={onDraft}
-                loading={draftMutation.isPending}
-                disabled={!review.body}
-              >
-                Suggest
-              </Button>
-            </Tooltip>
-          </Group>
-
-          <Textarea
-            value={reply}
-            onChange={(e) => setReply(e.currentTarget.value)}
-            autosize
-            minRows={4}
-            maxRows={16}
-            placeholder="Type your reply here…"
-            size="sm"
-          />
-
-          <Group justify="space-between" gap="xs">
-            <Badge size="xs" variant="light" color={counterColor}>
-              {reply.length}/{RESPONSE_BODY_MAX_LEN}{" "}
-              {overLimit ? "(over)" : `· ${charsLeft} left`}
-            </Badge>
             <Group gap="xs">
-              {existingResponse && (
-                <Tooltip label="Delete reply" withArrow>
-                  <ActionIcon
-                    size="md"
-                    color="red"
-                    variant="subtle"
-                    onClick={onDelete}
-                    loading={deleteReply.isPending}
-                    aria-label="Delete reply"
-                  >
-                    <IconTrash size={16} />
-                  </ActionIcon>
-                </Tooltip>
-              )}
-              <Button
-                size="xs"
-                onClick={onSave}
-                loading={createReply.isPending || updateReply.isPending}
-                disabled={!dirty || overLimit || reply.length === 0}
-                leftSection={<IconRefresh size={12} />}
-              >
-                {existingResponse ? "Update reply" : "Post reply"}
-              </Button>
+              <Text size="xs" c="dimmed">
+                → {targetLocale}
+              </Text>
+              <Tooltip label="Translate to your locale" withArrow>
+                <ActionIcon
+                  size="sm"
+                  variant="subtle"
+                  onClick={onTranslate}
+                  loading={translateMutation.isPending}
+                >
+                  <IconLanguage size={14} />
+                </ActionIcon>
+              </Tooltip>
             </Group>
           </Group>
-
-          {overLimit && (
-            <Alert color="red" icon={<IconAlertCircle size={14} />} variant="light">
-              Reply exceeds Apple's {RESPONSE_BODY_MAX_LEN}-character limit.
-            </Alert>
+          {translation && (
+            <Paper withBorder p="xs">
+              <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>
+                {translation}
+              </Text>
+              <Text size="xs" c="dimmed" mt={4}>
+                {translationCached ? "from cache" : "fresh"}
+              </Text>
+            </Paper>
           )}
-        </Stack>
+        </>
+      )}
+
+      <Divider />
+
+      <Stack gap="xs">
+        <Group justify="space-between">
+          <Text size="xs" fw={600} c="dimmed" tt="uppercase">
+            Reply
+          </Text>
+          {existingResponse && (
+            <Badge size="xs" color="green" variant="light">
+              Already replied
+            </Badge>
+          )}
+        </Group>
+
+        <Group gap="xs">
+          <Select
+            data={REVIEW_THEME_OPTIONS}
+            value={theme}
+            onChange={onThemeChange}
+            size="xs"
+            style={{ flex: 1.2 }}
+            label="Theme"
+          />
+          <Select
+            data={TONE_OPTIONS}
+            value={tone}
+            onChange={(v) => setChosenTone((v as ReplyTone) ?? "neutral")}
+            size="xs"
+            style={{ flex: 1 }}
+            label="Tone"
+          />
+          <Tooltip label="Suggest reply (Claude)" withArrow>
+            <Button
+              size="xs"
+              variant="light"
+              leftSection={<IconSparkles size={12} />}
+              onClick={onDraft}
+              loading={draftMutation.isPending}
+              disabled={!review.body}
+            >
+              Suggest
+            </Button>
+          </Tooltip>
+        </Group>
+
+        <Textarea
+          value={reply}
+          onChange={(e) => setTyped(e.currentTarget.value)}
+          autosize
+          minRows={4}
+          maxRows={16}
+          placeholder="Type your reply here…"
+          size="sm"
+        />
+
+        <Group justify="space-between" gap="xs">
+          <Badge size="xs" variant="light" color={counterColor}>
+            {reply.length}/{RESPONSE_BODY_MAX_LEN}{" "}
+            {overLimit ? "(over)" : `· ${charsLeft} left`}
+          </Badge>
+          <Group gap="xs">
+            {existingResponse && (
+              <Tooltip label="Delete reply" withArrow>
+                <ActionIcon
+                  size="md"
+                  color="red"
+                  variant="subtle"
+                  onClick={onDelete}
+                  loading={deleteReply.isPending}
+                  aria-label="Delete reply"
+                >
+                  <IconTrash size={16} />
+                </ActionIcon>
+              </Tooltip>
+            )}
+            <Button
+              size="xs"
+              onClick={onSave}
+              loading={createReply.isPending || updateReply.isPending}
+              disabled={!dirty || overLimit || reply.length === 0}
+              leftSection={<IconRefresh size={12} />}
+            >
+              {existingResponse ? "Update reply" : "Post reply"}
+            </Button>
+          </Group>
+        </Group>
+
+        {overLimit && (
+          <Alert color="red" icon={<IconAlertCircle size={14} />} variant="light">
+            Reply exceeds Apple's {RESPONSE_BODY_MAX_LEN}-character limit.
+          </Alert>
+        )}
       </Stack>
-    </Drawer>
+    </Stack>
   );
 }

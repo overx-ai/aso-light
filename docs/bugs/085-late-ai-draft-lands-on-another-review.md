@@ -7,17 +7,17 @@ created: 2026-12-22
 updated: 2026-12-22
 source: bug 054 review
 repo: aso-light
-files: frontend/src/pages/ReviewsPage.tsx, frontend/src/components/reviews/ReviewDrawer.tsx
+files: frontend/src/components/reviews/ReviewDrawer.tsx, frontend/src/lib/hooks.ts
 release:
 ---
 
 # BUG 085 - A late AI reply draft can land on another review
 
-> **TL;DR** — If you ask for a reply draft, close the review and open another one before the draft arrives, the draft can fill the reply box of the second review. Until fixed: wait for the draft, and read the text before you post.
+> **TL;DR** — A reply draft or a translation that arrived late could land on the review you opened next. It is dropped now, and a draft no longer replaces text you typed while it ran.
 
 ## Symptom
 
-From reading the code, not reproduced. Reviews → open A → Suggest → close → open B before the answer. Expected: B is untouched. Actual: the draft for A replaces the text for B. A translation of A can appear under B in the same way, and a draft also replaces text typed while it ran.
+Reproduced in a browser with a fake backend. Reviews → open A → Suggest → close → open B before the answer. Expected: B is untouched. Actual: the draft for A replaces the text for B. A translation of A can appear under B in the same way, and a draft also replaces text typed while it ran.
 
 ## Root cause
 
@@ -25,8 +25,11 @@ From reading the code, not reproduced. Reviews → open A → Suggest → close 
 
 ## Fix
 
-Give the drawer `key={selected}` in `ReviewsPage.tsx`, so that late answers are dropped with the old instance. Check that the closing animation still works. Apply a draft only if the text has not changed since the click, as `LocaleEditor` does since bug 051.
+- The content of the drawer is its own component with `key={review.id}`. A late answer for another review, or after the drawer was closed, is dropped with it. The key is not on the drawer, because that would lose the opening animation.
+- A draft is used only if the text has not changed since the click.
+- The form holds only what the user typed or chose, over the stored reply. A refetch no longer replaces typed text, theme or tone (the review part of [bug 105](105-four-more-dialogs-lose-typed-text.md)).
+- After posting, updating or deleting, the drawer shows the reply that the server returned. It does not ask Apple again, whose answer can be late.
 
 ## Regression test
 
-None beyond `tsc` if the key alone fixes it (no DOM test library). If the text check becomes a pure function, test that.
+None in the suite: the project has no DOM test library. Checked in a browser with a fake backend, before and after: a draft and a translation of A arriving under B, typing while a draft runs, a normal draft, posting, deleting, and a refetch while typing.

@@ -1,19 +1,19 @@
 ---
 id: 105
-title: "Four more dialogs lose typed text when data is refreshed"
+title: "Three more dialogs lose typed text when data is refreshed"
 status: open
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
 source: bug 081 review
 repo: aso-light
-files: frontend/src/components/pricing/SubscriptionFormModal.tsx, frontend/src/components/pricing/SubscriptionGroupFormModal.tsx, frontend/src/components/reviews/ReviewDrawer.tsx, frontend/src/components/metadata/FixMissingLocalesModal.tsx
+files: frontend/src/components/pricing/SubscriptionFormModal.tsx, frontend/src/components/pricing/SubscriptionGroupFormModal.tsx, frontend/src/components/metadata/FixMissingLocalesModal.tsx
 release:
 ---
 
-# BUG 105 - Four more dialogs lose typed text when data is refreshed
+# BUG 105 - Three more dialogs lose typed text when data is refreshed
 
-> **TL;DR** — Editing a subscription or a group, writing a review reply, and choosing languages in "Fix missing locales" can still be reset by a refresh in the background. Finish these dialogs before you start a sync.
+> **TL;DR** — Editing a subscription or a group, and choosing languages in "Fix missing locales" can still be reset by a refresh in the background. Finish these dialogs before you start a sync.
 
 ## Symptom
 
@@ -21,7 +21,7 @@ From reading the code, not reproduced. While the dialog is open, a refetch with 
 
 - `SubscriptionFormModal.tsx:52`: typed name and review note are replaced.
 - `SubscriptionGroupFormModal.tsx:28`: any change to a subscription in the group resets the typed group name.
-- `ReviewDrawer.tsx:104`: a changed theme or response replaces a typed reply. Bug 085 covers only a late AI draft.
+- `ReviewDrawer.tsx`: fixed with [bug 085](085-late-ai-draft-lands-on-another-review.md).
 - `FixMissingLocalesModal.tsx:131`: deselected locales are selected again.
 
 ## Root cause
