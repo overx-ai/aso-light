@@ -9,7 +9,7 @@ from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import _get_verified_app
@@ -35,7 +35,11 @@ from app.schemas.asa import (
     PaidOrganicJoinRow,
 )
 from app.services.asa import campaigns as asa_campaigns
-from app.services.asa.analytics import performance_rows, search_term_report_rows
+from app.services.asa.analytics import (
+    owned_credential_ids,
+    performance_rows,
+    search_term_report_rows,
+)
 from app.services.asa.client import ASAClient
 from app.services.asa.errors import ASAAPIError
 from app.services.asa.joins import (
@@ -46,62 +50,57 @@ from app.services.asa.joins import (
 
 router = APIRouter()
 
+# One text for all: a different one would tell that someone else's id exists.
+NOT_FOUND_DETAIL = "Not found in your Apple Ads data for this app"
 
-async def _verify_campaign_for_app(
-    campaign_id: int, app: Any, session: AsyncSession,
+
+def _owned_campaigns(app: Any, user_id: int) -> Select[tuple[ASACampaign]]:
+    """Campaigns of the app behind the user's own Apple Ads keys.
+
+    The app alone is not enough: another user can have the same Apple app.
+    """
+    return (
+        select(ASACampaign)
+        .join(ASAOrg, ASAOrg.id == ASACampaign.org_id)
+        .where(
+            ASACampaign.app_adam_id == app.asc_app_id,
+            ASAOrg.credential_id.in_(owned_credential_ids(user_id)),
+        )
+    )
+
+
+async def _owned_campaign(
+    campaign_id: int, app: Any, user_id: int, session: AsyncSession,
 ) -> ASACampaign:
-    """Resolve a campaign and verify it belongs to ``app`` (404 otherwise)."""
-    camp = (await session.execute(
-        select(ASACampaign).where(ASACampaign.id == campaign_id)
-    )).scalar_one_or_none()
-    if camp is None or camp.app_adam_id != app.asc_app_id:
-        raise HTTPException(404, "Campaign not found for this app")
+    camp = await session.scalar(
+        _owned_campaigns(app, user_id).where(ASACampaign.id == campaign_id)
+    )
+    if camp is None:
+        raise HTTPException(404, NOT_FOUND_DETAIL)
     return camp
 
 
-async def _verify_ad_group_for_app(
-    ad_group_id: int, app: Any, session: AsyncSession,
-) -> ASAAdGroup:
-    """Resolve an ad group and verify it belongs to ``app`` (404 otherwise).
-
-    Mirrors the campaign/ad-group ownership pattern used elsewhere in this
-    router: ad group -> campaign -> app_adam_id must equal the verified app's
-    ``asc_app_id``.
-    """
-    ag = (await session.execute(
-        select(ASAAdGroup).where(ASAAdGroup.id == ad_group_id)
-    )).scalar_one_or_none()
-    if ag is None:
-        raise HTTPException(404, "Ad group not found for this app")
-    camp = (await session.execute(
-        select(ASACampaign).where(ASACampaign.id == ag.campaign_id)
-    )).scalar_one_or_none()
-    if camp is None or camp.app_adam_id != app.asc_app_id:
-        raise HTTPException(404, "Ad group not found for this app")
-    return ag
+async def _owned_ad_group(
+    ad_group_id: int, app: Any, user_id: int, session: AsyncSession,
+) -> tuple[ASAAdGroup, ASACampaign]:
+    row = (await session.execute(
+        _owned_campaigns(app, user_id)
+        .join(ASAAdGroup, ASAAdGroup.campaign_id == ASACampaign.id)
+        .where(ASAAdGroup.id == ad_group_id)
+        .add_columns(ASAAdGroup)
+    )).one_or_none()
+    if row is None:
+        raise HTTPException(404, NOT_FOUND_DETAIL)
+    camp, ag = row
+    return ag, camp
 
 
-async def _owned_org_credential_for_campaign(
-    camp: ASACampaign, user_id: int, session: AsyncSession,
+async def _org_and_credential(
+    camp: ASACampaign, session: AsyncSession,
 ) -> tuple[ASAOrg, ASACredential]:
-    """Resolve the (org, credential) behind a campaign, owned by ``user_id``.
-
-    Mirrors the mutation auth chain (campaign -> org -> credential) shared by
-    the negative-keyword add/remove routes. Raises 403 if the org's credential
-    is not owned by the caller.
-    """
-    org = (await session.execute(
-        select(ASAOrg).where(ASAOrg.id == camp.org_id)
-    )).scalar_one()
-    cred = (await session.execute(
-        select(ASACredential).where(
-            ASACredential.id == org.credential_id,
-            ASACredential.user_id == user_id,
-        )
-    )).scalar_one_or_none()
-    if cred is None:
-        raise HTTPException(403, "Org not owned by user")
-    return org, cred
+    """The org and key to change a campaign with; ``camp`` must be owned by the caller."""
+    org = await session.get_one(ASAOrg, camp.org_id)
+    return org, await session.get_one(ASACredential, org.credential_id)
 
 
 # ---------------------------------------------------------------------------
@@ -121,7 +120,7 @@ async def list_campaigns_for_app(
 ) -> list[ASACampaignOut]:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
-    stmt = select(ASACampaign).where(ASACampaign.app_adam_id == app.asc_app_id)
+    stmt = _owned_campaigns(app, user_id)
     if status_filter:
         stmt = stmt.where(ASACampaign.status == status_filter)
     stmt = stmt.order_by(ASACampaign.name)
@@ -141,7 +140,7 @@ async def list_ad_groups_for_campaign(
 ) -> list[ASAAdGroupOut]:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
-    await _verify_campaign_for_app(campaign_id, app, session)
+    await _owned_campaign(campaign_id, app, user_id, session)
     rows = (await session.execute(
         select(ASAAdGroup).where(ASAAdGroup.campaign_id == campaign_id)
         .order_by(ASAAdGroup.name)
@@ -161,16 +160,7 @@ async def list_keywords_for_ad_group(
 ) -> list[ASAKeywordOut]:
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
-    ag = (await session.execute(
-        select(ASAAdGroup).where(ASAAdGroup.id == ad_group_id)
-    )).scalar_one_or_none()
-    if ag is None:
-        raise HTTPException(404, "Ad group not found")
-    camp = (await session.execute(
-        select(ASACampaign).where(ASACampaign.id == ag.campaign_id)
-    )).scalar_one()
-    if camp.app_adam_id != app.asc_app_id:
-        raise HTTPException(403, "Ad group does not belong to this app")
+    await _owned_ad_group(ad_group_id, app, user_id, session)
     rows = (await session.execute(
         select(ASAKeyword).where(ASAKeyword.ad_group_id == ad_group_id)
         .order_by(ASAKeyword.text)
@@ -194,21 +184,12 @@ async def list_negative_keywords(
     if (campaign_id is None) == (ad_group_id is None):
         raise HTTPException(400, "Provide exactly one of campaign_id or ad_group_id")
     if campaign_id is not None:
-        await _verify_campaign_for_app(campaign_id, app, session)
+        await _owned_campaign(campaign_id, app, user_id, session)
         stmt = select(ASANegativeKeyword).where(
             ASANegativeKeyword.campaign_id == campaign_id,
         )
     else:
-        ag = (await session.execute(
-            select(ASAAdGroup).where(ASAAdGroup.id == ad_group_id)
-        )).scalar_one_or_none()
-        if ag is None:
-            raise HTTPException(404, "Ad group not found")
-        camp = (await session.execute(
-            select(ASACampaign).where(ASACampaign.id == ag.campaign_id)
-        )).scalar_one()
-        if camp.app_adam_id != app.asc_app_id:
-            raise HTTPException(403, "Ad group does not belong to this app")
+        await _owned_ad_group(ad_group_id, app, user_id, session)
         stmt = select(ASANegativeKeyword).where(
             ASANegativeKeyword.ad_group_id == ad_group_id,
         )
@@ -255,7 +236,7 @@ async def search_term_report_route(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     if ad_group_id is not None:
-        await _verify_ad_group_for_app(ad_group_id, app, session)
+        await _owned_ad_group(ad_group_id, app, user_id, session)
     cutoff, rows = await search_term_report_rows(
         session=session,
         user_id=user_id,
@@ -366,25 +347,12 @@ async def add_negative_keywords(
     app = await _get_verified_app(app_id, user_id, session)
 
     if body.scope == "AD_GROUP":
-        ag = (await session.execute(
-            select(ASAAdGroup).where(ASAAdGroup.id == body.scope_id)
-        )).scalar_one_or_none()
-        if ag is None:
-            raise HTTPException(404, "Ad group not found")
-        camp = (await session.execute(
-            select(ASACampaign).where(ASACampaign.id == ag.campaign_id)
-        )).scalar_one()
+        ag, camp = await _owned_ad_group(body.scope_id, app, user_id, session)
     else:
-        camp = (await session.execute(
-            select(ASACampaign).where(ASACampaign.id == body.scope_id)
-        )).scalar_one_or_none()
-        if camp is None:
-            raise HTTPException(404, "Campaign not found")
+        camp = await _owned_campaign(body.scope_id, app, user_id, session)
         ag = None
-    if camp.app_adam_id != app.asc_app_id:
-        raise HTTPException(403, "Campaign does not belong to this app")
 
-    org, cred = await _owned_org_credential_for_campaign(camp, user_id, session)
+    org, cred = await _org_and_credential(camp, session)
 
     client = await ASAClient.from_credential(cred)
     try:
@@ -441,24 +409,15 @@ async def remove_negative_keyword(
         select(ASANegativeKeyword).where(ASANegativeKeyword.id == negative_keyword_id)
     )).scalar_one_or_none()
     if n is None:
-        raise HTTPException(404, "Negative keyword not found")
+        raise HTTPException(404, NOT_FOUND_DETAIL)
 
     if n.campaign_id is not None:
-        camp = (await session.execute(
-            select(ASACampaign).where(ASACampaign.id == n.campaign_id)
-        )).scalar_one()
+        camp = await _owned_campaign(n.campaign_id, app, user_id, session)
         ag = None
     else:
-        ag = (await session.execute(
-            select(ASAAdGroup).where(ASAAdGroup.id == n.ad_group_id)
-        )).scalar_one()
-        camp = (await session.execute(
-            select(ASACampaign).where(ASACampaign.id == ag.campaign_id)
-        )).scalar_one()
-    if camp.app_adam_id != app.asc_app_id:
-        raise HTTPException(403, "Negative does not belong to this app")
+        ag, camp = await _owned_ad_group(n.ad_group_id, app, user_id, session)
 
-    org, cred = await _owned_org_credential_for_campaign(camp, user_id, session)
+    org, cred = await _org_and_credential(camp, session)
 
     client = await ASAClient.from_credential(cred)
     try:
