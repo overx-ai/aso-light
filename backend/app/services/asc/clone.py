@@ -86,6 +86,16 @@ OFFERS_OTHER_PLAN_NOTE = (
     "Offers for the monthly plan are not copied; create them in App Store Connect: "
     "{territories}."
 )
+MONTHLY_PLAN_STEP = "monthly_plan"
+ARCHIVE_WAITS_FOR_PLAN_DETAIL = "the monthly plan of the old product is not on the new one"
+MONTHLY_PLAN_NOT_COPIED_DETAIL = (
+    "The old product also sells a monthly plan with a 12-month commitment, and the new one "
+    "does not. Create that plan and its offers for the new product in App Store Connect."
+)
+MONTHLY_PLAN_UNKNOWN_DETAIL = (
+    "Could not read whether the old product also sells a monthly plan. Check it in App Store "
+    "Connect: a clone does not copy that plan."
+)
 IAP_PRICES_NOT_CACHED_DETAIL = "source has no priced territories"
 IAP_PRICES_UNREADABLE_DETAIL = (
     "The saved price of the source cannot be read for: {territories}. "
@@ -93,9 +103,10 @@ IAP_PRICES_UNREADABLE_DETAIL = (
 )
 IAP_SCREENSHOT_NOT_COPIED_DETAIL = "no downloadable URL on source"
 # Skips that a later run can turn into a copy. Every other skip is final: there was
-# nothing to copy, or Apple cannot do it.
+# nothing to copy, or it has to be done in App Store Connect.
 REPAIRABLE_SKIP_DETAILS = frozenset({
     ARCHIVE_SKIPPED_DETAIL,
+    ARCHIVE_WAITS_FOR_PLAN_DETAIL,
     IAP_PRICES_NOT_CACHED_DETAIL,
     IAP_SCREENSHOT_NOT_COPIED_DETAIL,
 })
@@ -265,6 +276,18 @@ class SubscriptionCloner:
         except ASCAPIError as exc:
             return asc_error_detail(exc)
         return PRICES_UNSYNCED_DETAIL if apple_prices else None
+
+    async def _missing_plan_detail(self, source_asc_id: str, new_asc_id: str) -> str | None:
+        try:
+            if (
+                not await self.pricing.has_monthly_plan(source_asc_id)
+                or await self.pricing.has_monthly_plan(new_asc_id)
+            ):
+                return None
+        except ASCAPIError as exc:
+            logger.warning("Monthly plan of %s could not be read: %s", source_asc_id, exc)
+            return MONTHLY_PLAN_UNKNOWN_DETAIL
+        return MONTHLY_PLAN_NOT_COPIED_DETAIL
 
     async def clone(
         self,
@@ -752,7 +775,12 @@ class SubscriptionCloner:
                 steps[-1] = _step("screenshot", "failed", detail=asc_error_detail(exc))
                 errors.append(f"screenshot: {asc_error_detail(exc)}")
 
-        # Step 8: archive source by removing all territories
+        # Step 8: the monthly plan is not copied, only reported
+        missing_plan = await self._missing_plan_detail(source.asc_subscription_id, new_asc_id)
+        if missing_plan:
+            steps.append(_step(MONTHLY_PLAN_STEP, "skipped", detail=missing_plan))
+
+        # Step 9: archive source by removing all territories
         # ``subscriptionAvailabilities`` does not allow PATCH — Apple only
         # accepts CREATE / GET_INSTANCE. Posting a fresh record with an
         # empty territory list replaces the existing availability,
@@ -762,6 +790,10 @@ class SubscriptionCloner:
             # The new product is incomplete, so the old one must stay on sale.
             steps.append(_step(
                 "archive_source", "skipped", detail=ARCHIVE_SKIPPED_DETAIL,
+            ))
+        elif scope.get("auto_archive", False) and missing_plan:
+            steps.append(_step(
+                "archive_source", "skipped", detail=ARCHIVE_WAITS_FOR_PLAN_DETAIL,
             ))
         elif scope.get("auto_archive", False):
             steps.append(_step("archive_source", "running"))

@@ -37,7 +37,9 @@ from app.schemas.clone import (
     CloneStepStatus,
 )
 from app.services.asc.clone import (
+    ARCHIVE_WAITS_FOR_PLAN_DETAIL,
     ASC_PRODUCT_APPROVED,
+    MONTHLY_PLAN_STEP,
     REPAIRABLE_SKIP_DETAILS,
     IAPCloner,
     SubscriptionCloner,
@@ -151,10 +153,10 @@ def _normalize_steps(raw: Any) -> list[dict]:
 
 
 def _overall_status(
-    asc_errs: list[str], rc_errs: list[str], packages_waiting: int,
+    asc_errs: list[str], rc_errs: list[str], packages_waiting: int, archive_waits: bool,
 ) -> str:
     """``partial`` while a retry still has something to do, else ``done``."""
-    if asc_errs or rc_errs or packages_waiting:
+    if asc_errs or rc_errs or packages_waiting or archive_waits:
         return "partial"
     return "done"
 
@@ -166,6 +168,10 @@ ARCHIVE_INCOMPLETE_WARNING = (
 ARCHIVE_GATED_WARNING = (
     "Old product left on sale — the archive was skipped because earlier "
     "steps failed. Fix them and retry the operation."
+)
+ARCHIVE_WAITS_FOR_PLAN_WARNING = (
+    "Old product left on sale. Retry the operation once the new product has the monthly "
+    "plan, or take the old one off sale in App Store Connect."
 )
 IAP_STILL_LIVE_WARNING = (
     "Old IAP is still live in the App Store — remove it from your next App "
@@ -336,10 +342,18 @@ async def finalize_swap(
                     {"name": "swap", "status": "failed", "detail": str(exc)},
                 ]
 
-    warnings = _swap_warnings(
+    archive_waits = any(map(_waits_for_plan, op.asc_steps_json or []))
+    warnings = [
+        step["detail"] for step in op.asc_steps_json or [] if step["name"] == MONTHLY_PLAN_STEP
+    ]
+    if archive_waits:
+        warnings.append(ARCHIVE_WAITS_FOR_PLAN_WARNING)
+    warnings += _swap_warnings(
         source_kind,
         archive_status,
-        archive_requested=CloneScope(**(op.scope_json or {})).auto_archive,
+        archive_requested=(
+            not archive_waits and CloneScope(**(op.scope_json or {})).auto_archive
+        ),
     )
     if rc_swap_gated:
         warnings.append(RC_SWAP_GATED_WARNING)
@@ -355,7 +369,7 @@ async def finalize_swap(
     if op.target_asc_id is None:
         op.status = "failed"
     else:
-        op.status = _overall_status(asc_errs, rc_errs, packages_waiting)
+        op.status = _overall_status(asc_errs, rc_errs, packages_waiting, archive_waits)
     op.error_log_json = (
         asc_errs + [f"revenuecat: {e}" for e in rc_errs] + warnings
     )
@@ -752,6 +766,13 @@ async def list_clone_operations(
     return [_row_to_out(r) for r in rows]
 
 
+ARCHIVE_ONLY = CloneScope(**{**dict.fromkeys(CloneScope.model_fields, False), "auto_archive": True})
+
+
+def _waits_for_plan(step: dict) -> bool:
+    return step.get("detail") == ARCHIVE_WAITS_FOR_PLAN_DETAIL
+
+
 def _incomplete_apple_steps(op: CloneOperation) -> list[dict]:
     return [
         step for step in op.asc_steps_json or []
@@ -773,6 +794,8 @@ async def _retry_scope(
     incomplete = _incomplete_apple_steps(op)
     if not incomplete:
         return None
+    if all(map(_waits_for_plan, incomplete)):
+        return ARCHIVE_ONLY
     if not await _is_new_product_approved(
         app, op.source_kind, op.target_asc_id, session,
     ):
@@ -783,8 +806,7 @@ async def _retry_scope(
     if not unfinished:
         return None
     if unfinished == ["archive_source"]:
-        nothing = dict.fromkeys(CloneScope.model_fields, False)
-        return CloneScope(**{**nothing, "auto_archive": True})
+        return ARCHIVE_ONLY
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail=APPROVED_CLONE_NOT_RERUN_DETAIL.format(steps=", ".join(unfinished)),

@@ -240,6 +240,14 @@ class ASCPricingService:
 
         return result
 
+    async def has_monthly_plan(self, subscription_id: str) -> bool:
+        """Whether Apple holds a price for the monthly plan with a 12-month commitment."""
+        response = await self.client._get(
+            f"/subscriptions/{subscription_id}/prices",
+            params={"filter[planType]": "MONTHLY", "limit": 1},
+        )
+        return bool(response.get("data"))
+
     async def get_subscription_price_territories(
         self, subscription_id: str,
     ) -> dict[str | None, str]:

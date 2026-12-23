@@ -73,6 +73,9 @@ class _Pricing:
     async def get_subscription_prices(self, asc_id: str) -> list[dict]:
         return [{"territory_code": "USA"}] if asc_id == SOURCE_ASC_ID else []
 
+    async def has_monthly_plan(self, asc_id: str) -> bool:
+        return False
+
     async def get_subscription_review_screenshot(self, asc_id: str) -> dict:
         return {"attributes": {}}
 

@@ -76,6 +76,13 @@ call `clone_retry_operation`; a retry that completes archives the source. A
 source whose prices were never synced locally fails the price step with a
 "sync its prices and retry" detail rather than cloning unpriced.
 
+A subscription that also sells the monthly plan with a 12-month commitment is not
+archived either, because a clone does not copy that plan. The result has a skipped
+`monthly_plan` step and a warning, and the operation is `partial`. Create the plan and
+its offers on the new product in App Store Connect, then call `clone_retry_operation`:
+it runs only the archive. Do this before Apple approves the new product, because the
+RevenueCat packages move after the approval with or without the plan.
+
 RevenueCat follows the same rule: after any failed App Store Connect step the
 operation records one RevenueCat step, `swap` / `skipped`, and nothing changes in
 RevenueCat. A retry that completes the clone runs the RevenueCat swap.

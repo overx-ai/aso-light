@@ -7,17 +7,17 @@ created: 2026-12-23
 updated: 2026-12-23
 source: bug 078 review
 repo: aso-light
-files: backend/app/services/asc/clone.py, backend/app/api/v1/clone.py, backend/app/mcp/tools/clone.py, backend/tests/test_clone_monthly_plan.py
+files: backend/app/services/asc/clone.py, backend/app/services/asc/pricing.py, backend/app/api/v1/clone.py, backend/tests/test_clone_monthly_plan.py
 release:
 ---
 
 # BUG 102 - A swap can take a product off sale although its monthly plan was not copied
 
-> **TL;DR** — If a yearly subscription also offers the monthly plan with a commitment, a clone does not copy that plan, and only its introductory offers are mentioned in a step detail. A swap still takes the old product off sale. Do not use "archive the old product" for such a subscription.
+> **TL;DR** — A yearly subscription can also sell a monthly plan with a 12-month commitment, and a clone does not copy that plan. A swap now says so and leaves the old product on sale. Create the plan on the new product in App Store Connect, then retry the operation to take the old one off sale.
 
 ## Symptom
 
-From reading the code, not reproduced. The source sells both plans. Swap it with auto-archive. Expected: the plan is copied, or the old product stays on sale with a clear warning. Actual: the swap ends as "done", the old product is off sale, and the new one has only the standard plan. MCP callers see nothing in `warnings` or `ios_checklist`.
+Reproduced with a fake Apple. The source sells both plans. Swap it with auto-archive. Expected: the plan is copied, or the old product stays on sale with a clear warning. Actual: the swap ends as "done", the old product is off sale, and the new one has only the standard plan. MCP callers see nothing in `warnings` or `ios_checklist`.
 
 ## Root cause
 
@@ -25,11 +25,13 @@ Nothing in the backend handles `planType`: the clone copies the prices of one pl
 
 ## Fix
 
-- Read the source's plans first. Check a real response or Apple's current docs for how a plan is listed and created.
-- When the source has the monthly plan, do not archive it on its own: skip that step with a reason, and let the user archive after creating the plan.
-- Put the plan and its left-out offers into the warnings of the clone result, so the page alert and `ios_checklist` show them.
-- Bug 080 covers the price sync that mixes the two plans; share the plan check.
+- The clone asks Apple for a price of the monthly plan (`filter[planType]=MONTHLY`, documented, not tried against the real Apple). If the source has one and the new product does not, the result gets a skipped `monthly_plan` step and a warning, in the clone dialog and in the MCP `ios_checklist`.
+- The old product is then not archived. The operation is `partial`, and a retry runs only the archive, which goes through once the new product has the plan.
+- If the plan cannot be read, the old product stays on sale as well.
+- The plan itself is still not copied. [Bug 080](080-price-sync-ignores-plan-type.md) covers the price sync that mixes the plans.
+
+**Limit.** RevenueCat packages still move to the new product after its approval, with or without the plan. Create the plan before that.
 
 ## Regression test
 
-`backend/tests/test_clone_monthly_plan.py`: a source with both plans stays on sale and the warning names the plan, by REST and MCP; a source with one plan is archived as today.
+`backend/tests/test_clone_monthly_plan.py`: a source with both plans stays on sale and is warned about by REST and MCP; it is archived once the new product has the plan; an unreadable answer archives nothing; a retry runs the archive alone. `test_clone_archive_gating.py`: a source with one plan is archived as before.
