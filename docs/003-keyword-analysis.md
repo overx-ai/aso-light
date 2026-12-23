@@ -124,7 +124,7 @@ keyword_tracking (app_id FK, keyword_id FK)
     ↑ unique on (app_id, keyword_id) — tracks which keywords a user monitors for an app
 
 keyword_ranking (tracking_id FK, territory_id FK, rank, recorded_at)
-    ↑ historical rank records (one per tracking check)
+    ↑ historical rank records (one per tracking check, one per imported day); the newest recorded_at is current
 
 keyword_locale_index (locale, territory_code, is_indexed)
     ↑ the cross-localization map
@@ -141,6 +141,7 @@ competitor_app (app_id FK, asc_app_id, name, bundle_id)
 | `GET` | `/api/v1/keywords/cross-localization` | Full cross-locale matrix (public) |
 | `GET` | `/api/v1/apps/{id}/keywords` | List tracked keywords |
 | `POST` | `/api/v1/apps/{id}/keywords` | Add keyword to track |
+| `POST` | `/api/v1/apps/{id}/keywords/import` | Add up to 500 keywords with popularity, difficulty and ranks, see [010](010-keyword-intelligence.md#import-from-astro-and-other-tools-spec-033) |
 | `DELETE` | `/api/v1/apps/{id}/keywords/{tracking_id}` | Stop tracking |
 | `GET` | `/api/v1/apps/{id}/keywords/{tracking_id}/rankings` | Rank history |
 | `POST` | `/api/v1/apps/{id}/keywords/refresh` | Refresh all rankings |

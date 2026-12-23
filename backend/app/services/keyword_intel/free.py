@@ -34,9 +34,11 @@ from app.schemas.keyword_intel import (
 from app.services.keyword_intel.base import (
     ASA_RECOMMENDATIONS_SOURCE,
     AUDIENCE_SOURCE,
+    IMPORT_SOURCE,
     KeywordIntel,
     KeywordIntelProvider,
     pick_popularity,
+    pick_popularity_row,
 )
 from app.services.keyword_intel.packer import (
     PackCandidate,
@@ -111,7 +113,7 @@ class _Search(Protocol):
 
 
 # Read once per storefront and passed to ``pick_popularity`` together with the live audience.
-STORED_POPULARITY_SOURCES = (ASA_RECOMMENDATIONS_SOURCE,)
+STORED_POPULARITY_SOURCES = (ASA_RECOMMENDATIONS_SOURCE, IMPORT_SOURCE)
 
 VariantSource = Callable[[str, str], Awaitable[list[str]]]
 
@@ -524,6 +526,34 @@ async def cached_popularity(session: AsyncSession, app_id: int, storefront: str)
     return by_term
 
 
+async def tracked_popularity(
+    session: AsyncSession, app_id: int, trackings: Iterable[KeywordTracking],
+) -> dict[int, KeywordIntel | KeywordIntelCache]:
+    """The cached row to believe for each tracking of the app, by tracking id."""
+    by_term: dict[tuple[str, str], list[KeywordIntel | KeywordIntelCache]] = {}
+    for row in (await session.execute(select(KeywordIntelCache).where(
+        KeywordIntelCache.app_id == app_id,
+        KeywordIntelCache.source.in_((*STORED_POPULARITY_SOURCES, SOURCE_NAME)),
+    ))).scalars():
+        rows = by_term.setdefault((row.keyword.casefold(), row.locale), [])
+        if row.source == SOURCE_NAME:
+            # The row's own score may be Apple's at the time; the audience is kept beside it.
+            rows.append(KeywordIntel(
+                row.keyword, row.locale, AUDIENCE_SOURCE,
+                volume_score=(row.extra or {}).get("audience"), fetched_at=row.fetched_at,
+            ))
+        else:
+            rows.append(row)
+    now = datetime.now(timezone.utc)
+    picked: dict[int, KeywordIntel | KeywordIntelCache] = {}
+    for tracking in trackings:
+        key = (tracking.keyword.text.casefold(), storefront_for_locale(tracking.keyword.locale))
+        row = pick_popularity_row(by_term.get(key, ()), now)
+        if row is not None:
+            picked[tracking.id] = row
+    return picked
+
+
 async def listing_terms_from_lookup(
     track_id: str,
     storefront: str,
@@ -577,6 +607,7 @@ def _keep_last_known(row: KeywordIntel, stored: KeywordIntelCache | None) -> Non
         return
     if row.volume_score is None:
         row.volume_score, row.popularity_source = stored.volume_score, stored.popularity_source
+        row.fetched_at = stored.fetched_at
     if row.raw_score is None:
         row.raw_score = stored.raw_score
     if row.difficulty_score is None:

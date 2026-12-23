@@ -16,12 +16,15 @@ import KeywordIntelBadge, {
   type KeywordIntelState,
 } from "./keywordIntel";
 
+const SHOWN_CHIPS = 50;
+
 export interface TrackedKeywordIntelItem {
   id: number;
   text: string;
   locale: string;
   popularity: number | null;
   updatedAt: string | null;
+  source: string | null;
   intel: KeywordIntelState;
 }
 
@@ -36,6 +39,7 @@ export function buildTrackedKeywordIntelItems(
       locale: tracking.keyword.locale,
       popularity: tracking.keyword.popularity,
       updatedAt: tracking.keyword.popularity_updated_at,
+      source: tracking.keyword.popularity_source,
       intel: getKeywordIntelState(
         tracking.keyword.popularity,
         tracking.keyword.popularity_updated_at,
@@ -84,6 +88,7 @@ function TrackedKeywordIntelChip({
       <KeywordIntelBadge
         popularity={item.popularity}
         updatedAt={item.updatedAt}
+        source={item.source}
       />
     </Group>
   );
@@ -137,9 +142,14 @@ export default function TrackedKeywordIntelPanel({
           </Text>
         ) : (
           <Group gap="xs">
-            {items.map((item) => (
+            {items.slice(0, SHOWN_CHIPS).map((item) => (
               <TrackedKeywordIntelChip key={item.id} item={item} />
             ))}
+            {items.length > SHOWN_CHIPS && (
+              <Text size="xs" c="dimmed">
+                and {items.length - SHOWN_CHIPS} more
+              </Text>
+            )}
           </Group>
         )}
       </Stack>

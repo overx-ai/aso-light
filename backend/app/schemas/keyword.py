@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+MAX_IMPORT_ROWS = 500
 
 
 # ---- Keyword Core ----
@@ -21,8 +23,43 @@ class KeywordResponse(BaseModel):
     locale: str
     popularity: int | None = None
     popularity_updated_at: datetime | None = None
+    #: Set where the score is the app's own; the stored one is shared by all apps.
+    popularity_source: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# ---- Import ----
+
+
+class KeywordImportRow(BaseModel):
+    """``store`` is an alpha-2 country code. ``rank``: leave out if unknown, 1000 for "not ranked"."""
+
+    keyword: str
+    store: str
+    popularity: int | None = None
+    difficulty: int | None = None
+    rank: int | None = None
+    recorded_at: datetime | None = None
+
+
+class KeywordImportIn(BaseModel):
+    rows: list[KeywordImportRow] = Field(min_length=1, max_length=MAX_IMPORT_ROWS)
+
+
+class SkippedImportRow(BaseModel):
+    row: int
+    keyword: str
+    reason: str
+
+
+class KeywordImportOut(BaseModel):
+    """``added``, ``updated`` and ``unchanged`` count keywords, ``skipped`` lists rows."""
+
+    added: int
+    updated: int
+    unchanged: int
+    skipped: list[SkippedImportRow] = Field(default_factory=list)
 
 
 # ---- Keyword Tracking ----

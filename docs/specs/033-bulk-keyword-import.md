@@ -1,7 +1,7 @@
 ---
 id: 033
 title: "Bulk keyword add and import, with Astro popularity and ranks"
-status: approved
+status: in-progress
 priority: p1
 created: 2026-12-22
 updated: 2026-12-23
@@ -51,17 +51,17 @@ tasks: []
 
 | ID | Description | Agent | Depends On | Status | Files |
 |---|---|---|---|---|---|
-| T1 | Import service, schema, REST route, latest-rank and rank-change fixes | dev | - | pending | backend/app/services/keywords/importer.py, backend/app/schemas/keyword.py, backend/app/api/v1/keywords.py, backend/app/services/listing/service.py |
-| T2 | MCP tool with its consent classification | dev | T1 | pending | backend/app/mcp/tools/keywords.py, backend/app/mcp/consent.py |
-| T3 | Import dialog on the Keywords page | dev | T1 | pending | frontend/src/pages/KeywordsPage.tsx, frontend/src/components/keywords/KeywordImportModal.tsx, frontend/src/lib/hooks.ts |
-| T4 | `import` in `pick_popularity`, `fetched_at` on update; tests; docs/007 and docs/010 | dev | T1 | pending | backend/app/services/keyword_intel/free.py, backend/app/services/keyword_intel/base.py, backend/tests/test_keyword_import.py, docs/007-mcp-integration.md, docs/010-keyword-intelligence.md |
+| T1 | Import service, schema, REST route, latest-rank and rank-change fixes | dev | - | done | backend/app/services/keywords/importer.py, backend/app/schemas/keyword.py, backend/app/api/v1/keywords.py, backend/app/services/listing/service.py |
+| T2 | MCP tool with its consent classification | dev | T1 | done | backend/app/mcp/tools/keywords.py, backend/app/mcp/consent.py |
+| T3 | Import dialog on the Keywords page | dev | T1 | done | frontend/src/pages/KeywordsPage.tsx, frontend/src/components/keywords/KeywordImportModal.tsx, frontend/src/lib/hooks.ts |
+| T4 | `import` in `pick_popularity`, `fetched_at` on update; tests; docs/007 and docs/010 | dev | T1 | done | backend/app/services/keyword_intel/free.py, backend/app/services/keyword_intel/base.py, backend/tests/test_keyword_import.py, docs/007-mcp-integration.md, docs/010-keyword-intelligence.md |
 
 ## Acceptance Criteria
 
-- [ ] Importing the same file twice changes nothing the second time
-- [ ] The same import without `recorded_at`, run twice in a day, adds no row
-- [ ] Importing last month's rank after a live check leaves the live rank current
-- [ ] Another user's app is refused
-- [ ] An Astro row with rank 1000 is stored as not ranked
+- [x] Importing the same file twice changes nothing the second time
+- [x] The same import without `recorded_at`, run twice in a day, adds no row
+- [x] Importing last month's rank after a live check leaves the live rank current
+- [x] Another user's app is refused
+- [x] An Astro row with rank 1000 is stored as not ranked
 - [ ] All tests passing
 - [ ] Code review clean

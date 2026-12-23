@@ -24,17 +24,23 @@ from app.schemas.keyword import (
     CompetitorResponse,
     CrossLocalizationEntry,
     KeywordCreate,
+    KeywordImportIn,
+    KeywordImportOut,
     KeywordRankingHistory,
+    KeywordResponse,
     KeywordSuggestion,
     KeywordTrackingResponse,
     RankDataPoint,
     SearchResult,
 )
+from app.services.keyword_intel.base import PopularityRow, popularity_label
+from app.services.keyword_intel.free import tracked_popularity
 from app.services.keywords.cross_localization import (
     canonical_locale,
     get_cross_localization_table,
     locale_spellings,
 )
+from app.services.keywords.importer import import_keywords
 from app.services.keywords.itunes_search import (
     ITunesSearchError,
     ITunesSearchService,
@@ -59,27 +65,36 @@ router = APIRouter()
 
 def _build_tracking_response(
     tracking: KeywordTracking,
+    popularity: PopularityRow | None = None,
 ) -> KeywordTrackingResponse:
     """Build a KeywordTrackingResponse from a tracking ORM object.
 
-    Computes latest_rank and rank_change from the loaded rankings.
+    Computes latest_rank and rank_change from the loaded rankings. ``popularity`` is the app's own
+    row from ``tracked_popularity``; without it the score that all apps share is shown.
     """
-    rankings = sorted(tracking.rankings, key=lambda r: r.recorded_at)
+    rankings = sorted(tracking.rankings, key=lambda r: (r.recorded_at, r.id))
+    keyword = KeywordResponse.model_validate(tracking.keyword)
+    if popularity is not None:
+        keyword.popularity = popularity.volume_score
+        keyword.popularity_updated_at = popularity.fetched_at
+        keyword.popularity_source = popularity_label(popularity)
 
     latest_rank: int | None = None
     rank_change: int | None = None
 
     if rankings:
-        latest_rank = rankings[-1].rank
-        if len(rankings) >= 2:
-            prev_rank = rankings[-2].rank
+        latest = rankings[-1]
+        latest_rank = latest.rank
+        same_country = [r for r in rankings if r.territory_id == latest.territory_id]
+        if len(same_country) >= 2:
+            prev_rank = same_country[-2].rank
             if latest_rank is not None and prev_rank is not None:
                 # Positive = improved (rank went down numerically)
                 rank_change = prev_rank - latest_rank
 
     return KeywordTrackingResponse(
         id=tracking.id,
-        keyword=tracking.keyword,
+        keyword=keyword,
         app_id=tracking.app_id,
         latest_rank=latest_rank,
         rank_change=rank_change,
@@ -179,8 +194,9 @@ async def list_tracked_keywords(
         .order_by(KeywordTracking.created_at.desc())
     )
     trackings = result.scalars().all()
+    popularity = await tracked_popularity(session, app_id, trackings)
 
-    return [_build_tracking_response(t) for t in trackings]
+    return [_build_tracking_response(t, popularity.get(t.id)) for t in trackings]
 
 
 @router.post(
@@ -244,6 +260,21 @@ async def add_tracked_keyword(
     tracking = reload_result.scalar_one()
 
     return _build_tracking_response(tracking)
+
+
+@router.post("/apps/{app_id}/keywords/import", response_model=KeywordImportOut)
+async def import_tracked_keywords(
+    app_id: int,
+    body: KeywordImportIn,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> KeywordImportOut:
+    """Track many keywords at once, with popularity, difficulty and ranks measured elsewhere.
+
+    Repeating an import changes nothing. A row that cannot be used is skipped with a reason.
+    """
+    await _get_verified_app(app_id, int(current_user["user_id"]), session)
+    return await import_keywords(session, app_id, body.rows)
 
 
 @router.delete(

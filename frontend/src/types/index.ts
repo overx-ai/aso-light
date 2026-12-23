@@ -464,6 +464,23 @@ export interface KeywordResponse {
   locale: string;
   popularity: number | null;
   popularity_updated_at: string | null;
+  popularity_source: string | null;
+}
+
+export interface KeywordImportRow {
+  keyword: string;
+  store: string;
+  popularity?: number;
+  difficulty?: number;
+  rank?: number;
+  recorded_at?: string;
+}
+
+export interface KeywordImportOut {
+  added: number;
+  updated: number;
+  unchanged: number;
+  skipped: { row: number; keyword: string; reason: string }[];
 }
 
 export interface KeywordTrackingResponse {

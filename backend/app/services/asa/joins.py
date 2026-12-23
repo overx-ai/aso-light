@@ -23,30 +23,7 @@ from app.models.app import App
 from app.models.asa import ASAKeyword, ASAMetricDaily, ASASearchTerm
 from app.models.keyword import Keyword, KeywordRanking, KeywordTracking
 from app.services.asa.analytics import owned_credential_ids, window_cutoff
-
-
-def _latest_rank_subquery():
-    """Per-tracking latest rank — max(recorded_at) from KeywordRanking."""
-    latest_at = (
-        select(
-            KeywordRanking.tracking_id.label("tid"),
-            func.max(KeywordRanking.recorded_at).label("max_at"),
-        )
-        .group_by(KeywordRanking.tracking_id)
-        .subquery()
-    )
-    return (
-        select(
-            KeywordRanking.tracking_id.label("tracking_id"),
-            KeywordRanking.rank.label("rank"),
-        )
-        .join(
-            latest_at,
-            (KeywordRanking.tracking_id == latest_at.c.tid)
-            & (KeywordRanking.recorded_at == latest_at.c.max_at),
-        )
-        .subquery()
-    )
+from app.services.keywords.tracker import latest_rankings
 
 
 async def paid_organic_join(
@@ -91,7 +68,7 @@ async def paid_organic_join(
         .subquery()
     )
 
-    latest_rank = _latest_rank_subquery()
+    latest_rank = latest_rankings(app_id, KeywordRanking.tracking_id)
 
     stmt = (
         select(

@@ -7,9 +7,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import Subquery, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import InstrumentedAttribute, selectinload
 
 from app.models.app import App
 from app.models.keyword import KeywordRanking, KeywordTracking
@@ -28,6 +28,21 @@ MAX_TRACKED_TERRITORIES = 10
 # better home for this fan-out than an in-request loop.
 MAX_RANKING_CHECKS = 250
 REFRESH_CONCURRENCY = 5
+
+
+def latest_rankings(app_id: int, *per: InstrumentedAttribute) -> Subquery:
+    """``tracking_id``, ``territory_id`` and ``rank`` of an app's newest row per group. By date,
+    because an import can add old rows after new ones."""
+    place = func.row_number().over(
+        partition_by=per, order_by=(KeywordRanking.recorded_at.desc(), KeywordRanking.id.desc()),
+    )
+    rows = select(
+        KeywordRanking.tracking_id, KeywordRanking.territory_id, KeywordRanking.rank,
+        place.label("place"),
+    ).where(KeywordRanking.tracking_id.in_(
+        select(KeywordTracking.id).where(KeywordTracking.app_id == app_id)
+    )).subquery()
+    return select(rows.c.tracking_id, rows.c.territory_id, rows.c.rank).where(rows.c.place == 1).subquery()
 
 
 @dataclass(frozen=True, slots=True)

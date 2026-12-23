@@ -23,6 +23,7 @@ function makeTracking(
       locale,
       popularity,
       popularity_updated_at: updatedAt,
+      popularity_source: null,
     },
   };
 }

@@ -28,11 +28,14 @@ from app.models.keyword import Keyword, KeywordRanking, KeywordTracking
 from app.models.metadata import AppMetadataLocalization
 from app.models.territory import Territory
 from app.schemas.keyword import (
+    MAX_IMPORT_ROWS,
     CompetitorCreate,
     CompetitorKeywordResult,
     CompetitorResponse,
     CrossLocalizationEntry,
     KeywordCreate,
+    KeywordImportOut,
+    KeywordImportRow,
     KeywordPaidMetrics30d,
     KeywordRankingHistory,
     KeywordSuggestion,
@@ -57,6 +60,7 @@ from app.services.keyword_intel.free import (
     brand_token,
     cached_popularity,
     default_pack_locales,
+    tracked_popularity,
 )
 from app.services.keyword_intel.niche import NicheFinder
 from app.services.keyword_intel.service import (
@@ -74,6 +78,7 @@ from app.services.keywords.cross_localization import (
     get_indexed_locales_for_territory,
     locale_spellings,
 )
+from app.services.keywords.importer import import_keywords
 from app.services.keywords.itunes_search import (
     ITunesSearchService,
     is_valid_track_id,
@@ -147,6 +152,8 @@ async def list_tracked_keywords(
 ) -> list[KeywordTrackingResponse]:
     """List every tracked keyword for an app.
 
+    ``keyword.popularity_source`` says where the popularity comes from: ``asa`` or ``import``
+    (Apple's own value) or ``audience`` (estimated from the ratings of matching apps).
     When ``with_paid=True``, joins each row with the 30-day ASA paid
     metrics from :func:`paid_organic_join`. The ``paid_metrics_30d`` field
     is populated only for terms with a matching ASA keyword and non-zero
@@ -164,7 +171,9 @@ async def list_tracked_keywords(
             .where(KeywordTracking.app_id == app_id)
             .order_by(KeywordTracking.created_at.desc())
         )
-        rows = [_build_tracking_response(t) for t in result.scalars().all()]
+        trackings = result.scalars().all()
+        popularity = await tracked_popularity(session, app_id, trackings)
+        rows = [_build_tracking_response(t, popularity.get(t.id)) for t in trackings]
 
         if with_paid:
             from app.services.asa.joins import paid_organic_join
@@ -235,6 +244,28 @@ async def add_tracked_keyword(
         )
         tracking = reload_result.scalar_one()
         return _build_tracking_response(tracking)
+
+
+@mcp.tool(name="keywords_import")
+async def import_tracked_keywords(
+    app_id: int, rows: list[KeywordImportRow],
+) -> KeywordImportOut:
+    """Track up to 500 keywords per call, with values measured by another tool such as Astro.
+
+    Each row has ``keyword`` and ``store`` (country code; "uk" and "gb" both mean the United
+    Kingdom, "ua" is Ukraine) and optionally ``popularity``, ``difficulty`` (0-100), ``rank``
+    and ``recorded_at`` (the date of the measurement, today if left out). Leave ``rank`` out if
+    it is unknown; 1000 means "not ranked". From Astro pass ``popularity``, ``difficulty``,
+    ``currentRanking`` as ``rank`` and ``lastUpdate`` as ``recorded_at``. Popularity above 5
+    counts as Apple's own value until it is 30 days old. One imported rank is kept per keyword,
+    country and day, so repeating an import is safe; a rank checked here on the same day or
+    later stays the current one. Writes nothing to App Store Connect.
+    """
+    if not 1 <= len(rows) <= MAX_IMPORT_ROWS:
+        raise ToolError(f"rows must hold between 1 and {MAX_IMPORT_ROWS} keywords")
+    async with session_scope() as session:
+        await resolve_app(app_id, session)
+        return await import_keywords(session, app_id, rows)
 
 
 @mcp.tool(name="keywords_remove")

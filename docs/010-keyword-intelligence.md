@@ -219,7 +219,7 @@ providers so it can read their fresh rows.
 
 | Signal | How |
 |---|---|
-| Popularity | `pick_popularity` (`base.py`) is the only place that orders the sources: ASA above its floor (5), else `audience`. `popularity_source` = `asa` \| `audience` |
+| Popularity | `pick_popularity` (`base.py`) is the only place that orders the sources: ASA above its floor (5), then a fresh import above the same floor, else `audience`. `popularity_source` = `asa` \| `import` \| `audience`. The Keywords page and `keywords_list_for_app` show the app's own value this way; the shared `Keyword.popularity` is only the fallback |
 | Audience | Ratings of the top 50 search results whose title has all of the term's words (as part of a longer run in Japanese, Chinese and Thai), without the app itself, on a log scale up to `AUDIENCE_CEILING`. One app counts with no more than all the others together, or 100,000. `null` when the search failed. The shared `Keyword.popularity` gets the score that leaves out no app. Comes from the search that difficulty makes anyway |
 | Underserved | Hints ≥ 50 and audience ≤ 20: people type it, hardly any used app serves it. Always listed under `missing` in a brainstorm |
 | Hints score | Second signal (`hints_popularity`, `raw_score` in the cache); picks native terms, seeds and niches. Shortest search-hint prefix that returns the term, or a hint that extends it by whole words (Apple lists "breathing app", never bare "breathing"), ≤`MAX_PREFIX_PROBES` probes; position in the list → 0–100. `null` when a lookup failed |
@@ -234,6 +234,20 @@ answered, the provider is in `skipped_sources` ([bug 090](bugs/090-failed-hints-
 
 A walk that saw no hints at all (Apple throttles with empty answers) scores 0 but is not cached, so it never
 marks terms as unsearched for the hint-cache TTL.
+
+### Import from Astro and other tools (spec 033)
+
+`services/keywords/importer.py`, behind `POST /apps/{id}/keywords/import`, the MCP tool `keywords_import` and the Import button
+on the Keywords page. Up to 500 rows per call: `keyword`, `store`, and optionally `popularity`, `difficulty`, `rank`,
+`recorded_at`.
+
+| Rule | Why |
+|---|---|
+| Popularity and difficulty are cache rows with source `import`; the newest measurement stays | They belong to one app, so they never reach the shared `Keyword.popularity` |
+| Popularity counts as Apple's while it is under 30 days old, measured from `recorded_at` | `fetched_at` is the time of the measurement, for every source |
+| An imported rank gets the start of its UTC day as its time | No marker column needed: one row per keyword, country and day, and a live check of the same day stays the current rank |
+| The keyword is tracked in the store's main language (`main_locale`), the rank keeps the store | Austria and Germany share the `de-DE` keyword |
+| `uk` means the United Kingdom, `ua` Ukraine; rank 1000 is Astro's "not ranked" | Bad rows are skipped with a reason, the rest is imported |
 
 ### How good the audience score is
 
@@ -316,6 +330,7 @@ Ballpark pricing per vendor (2026):
 | Service ABC | `backend/app/services/keyword_intel/base.py` |
 | Path A provider | `backend/app/services/keyword_intel/asa_recommendations.py` |
 | Path B provider | `backend/app/services/keyword_intel/asa_search_terms.py` |
+| Import | `backend/app/services/keywords/importer.py`, `frontend/src/components/keywords/KeywordImportModal.tsx`, `keywordImport.ts` |
 | Path C provider + packer | `backend/app/services/keyword_intel/free.py`, `packer.py`, `tokenize.py`, `backend/app/data/stopwords.py` |
 | Schema | `backend/app/schemas/keyword_intel.py` |
 | Shared read/refresh | `backend/app/services/keyword_intel/service.py` (`PROVIDER_FACTORIES`, `run_providers`, `list_intel`) |

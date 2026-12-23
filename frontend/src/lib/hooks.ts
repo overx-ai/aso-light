@@ -56,6 +56,8 @@ import type {
   PresetUpdate,
   PriceExportItem,
   PriceImportResponse,
+  KeywordImportOut,
+  KeywordImportRow,
   KeywordTrackingResponse,
   KeywordSuggestion,
   KeywordSearchResult,
@@ -1278,6 +1280,33 @@ export function useAddKeyword() {
         color: "red",
       });
     },
+  });
+}
+
+export function useImportKeywords() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({
+      appId,
+      rows,
+    }: {
+      appId: string;
+      rows: KeywordImportRow[];
+    }) => {
+      const response = await api.post<KeywordImportOut>(
+        `/apps/${appId}/keywords/import`,
+        { rows },
+      );
+      return response.data;
+    },
+    onSuccess: (_data, { appId }) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.keywords(appId) });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.keywordCoverage(appId),
+      });
+    },
+    onError: errorToast("Import failed", "Could not import the keywords."),
   });
 }
 

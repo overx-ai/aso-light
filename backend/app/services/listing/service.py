@@ -11,7 +11,7 @@ import json
 import logging
 from collections.abc import Sequence
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -61,7 +61,11 @@ from app.services.keywords.cross_localization import (
     storefront_for_locale,
 )
 from app.services.keywords.itunes_search import ITunesSearchError
-from app.services.keywords.tracker import REFRESH_CONCURRENCY, KeywordRankingTracker
+from app.services.keywords.tracker import (
+    REFRESH_CONCURRENCY,
+    KeywordRankingTracker,
+    latest_rankings,
+)
 from app.services.listing.errors import (
     InvalidProposalError,
     ListingNotBrainstormedError,
@@ -451,18 +455,14 @@ class ListingOptimizerService:
 
     async def _latest_ranks(self) -> dict[tuple[str, str], int | None]:
         """(keyword casefold, storefront) -> best latest rank across the keyword's trackings."""
-        latest = (
-            select(func.max(KeywordRanking.id).label("id"))
-            .join(KeywordTracking, KeywordTracking.id == KeywordRanking.tracking_id)
-            .where(KeywordTracking.app_id == self.app.id)
-            .group_by(KeywordRanking.tracking_id, KeywordRanking.territory_id)
+        latest = latest_rankings(
+            self.app.id, KeywordRanking.tracking_id, KeywordRanking.territory_id,
         )
         rows = (await self.session.execute(
-            select(KeywordRanking.rank, Territory.code, Keyword.text)
-            .join(Territory, Territory.id == KeywordRanking.territory_id)
-            .join(KeywordTracking, KeywordTracking.id == KeywordRanking.tracking_id)
+            select(latest.c.rank, Territory.code, Keyword.text)
+            .join(Territory, Territory.id == latest.c.territory_id)
+            .join(KeywordTracking, KeywordTracking.id == latest.c.tracking_id)
             .join(Keyword, Keyword.id == KeywordTracking.keyword_id)
-            .where(KeywordRanking.id.in_(latest))
         )).all()
         ranks: dict[tuple[str, str], int | None] = {}
         for rank, code, text in rows:

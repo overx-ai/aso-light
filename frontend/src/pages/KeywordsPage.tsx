@@ -29,6 +29,7 @@ import {
   IconTrash,
   IconChevronDown,
   IconChevronRight,
+  IconUpload,
 } from "@tabler/icons-react";
 import { DataTable } from "mantine-datatable";
 import {
@@ -49,6 +50,7 @@ import {
   usePaidOrganicJoin,
 } from "@/lib/hooks";
 import { confirmAction } from "@/lib/confirm";
+import KeywordImportModal from "@/components/keywords/KeywordImportModal";
 import RankHistoryChart from "@/components/keywords/RankHistoryChart";
 import CrossLocalizationMatrix from "@/components/keywords/CrossLocalizationMatrix";
 import KeywordIntelBadge from "@/components/keywords/keywordIntel";
@@ -65,12 +67,21 @@ import type {
 
 // ---- Tracked Keywords Tab ----
 
+const KEYWORDS_PER_PAGE = 100;
+
 function TrackedKeywordsTab({ appId }: { appId: string }) {
   const { data: trackings, isLoading } = useTrackedKeywords(appId);
   const coverage = useKeywordCoverage(Number(appId));
   const addKeywordMutation = useAddKeyword();
   const removeKeywordMutation = useRemoveKeyword();
   const refreshMutation = useRefreshKeywordRankings();
+  const [importOpened, importHandlers] = useDisclosure(false);
+  const [chosenPage, setChosenPage] = useState(1);
+  const total = trackings?.length ?? 0;
+  const page = Math.min(
+    chosenPage,
+    Math.max(1, Math.ceil(total / KEYWORDS_PER_PAGE)),
+  );
   const [addModalOpened, addModalHandlers] = useDisclosure(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
@@ -175,7 +186,7 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
       <Stack gap="md">
         <Group justify="space-between">
           <Text size="sm" c="dimmed">
-            {trackings?.length ?? 0} tracked keyword(s)
+            {total} tracked keyword(s)
           </Text>
           <Group gap="xs">
             <Switch
@@ -195,6 +206,14 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
             </Button>
             <Button
               size="xs"
+              variant="light"
+              leftSection={<IconUpload size={14} />}
+              onClick={importHandlers.open}
+            >
+              Import
+            </Button>
+            <Button
+              size="xs"
               leftSection={<IconPlus size={14} />}
               onClick={addModalHandlers.open}
             >
@@ -207,9 +226,16 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
           <DataTable
             minHeight={150}
             fetching={isLoading}
-            records={trackings ?? []}
+            records={(trackings ?? []).slice(
+              (page - 1) * KEYWORDS_PER_PAGE,
+              page * KEYWORDS_PER_PAGE,
+            )}
             idAccessor="id"
             noRecordsText="No keywords tracked yet"
+            totalRecords={total}
+            recordsPerPage={KEYWORDS_PER_PAGE}
+            page={page}
+            onPageChange={setChosenPage}
             columns={[
               {
                 accessor: "expand",
@@ -250,12 +276,13 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
               },
               {
                 accessor: "keyword.popularity",
-                title: "Intel",
-                width: 110,
+                title: "Popularity",
+                width: 150,
                 render: (row: KeywordTrackingResponse) => (
                   <KeywordIntelBadge
                     popularity={row.keyword.popularity}
                     updatedAt={row.keyword.popularity_updated_at}
+                    source={row.keyword.popularity_source}
                   />
                 ),
               },
@@ -460,6 +487,12 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
           />
         </Paper>
       </Stack>
+
+      <KeywordImportModal
+        appId={appId}
+        opened={importOpened}
+        onClose={importHandlers.close}
+      />
 
       <Modal
         opened={addModalOpened}

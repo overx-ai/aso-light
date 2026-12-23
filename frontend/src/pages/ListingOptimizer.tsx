@@ -39,6 +39,7 @@ import {
   useRefreshListingRankings,
   useRunListingBrainstorm,
 } from "@/lib/hooks";
+import { POPULARITY_SOURCE_LABELS } from "@/components/keywords/keywordIntel";
 import type {
   BrainstormOut,
   BrainstormTerm,
@@ -121,7 +122,8 @@ function TermTable({
               {t.popularity ?? "Unknown"}
               {t.popularity_source && (
                 <Text span size="xs" c="dimmed" ml={4}>
-                  {t.popularity_source}
+                  {POPULARITY_SOURCE_LABELS[t.popularity_source] ??
+                    t.popularity_source}
                 </Text>
               )}
             </Table.Td>

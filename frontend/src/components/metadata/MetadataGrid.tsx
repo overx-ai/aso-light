@@ -209,6 +209,7 @@ function TrackableChips({
               <KeywordIntelBadge
                 popularity={trackedKeyword.keyword.popularity}
                 updatedAt={trackedKeyword.keyword.popularity_updated_at}
+                source={trackedKeyword.keyword.popularity_source}
               />
             )}
           </Group>

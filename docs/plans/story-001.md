@@ -40,3 +40,7 @@ gives null; one search per term; the niche scan is the same with 50 results.
 - 032: a searched term without a matching app still goes into a pack, last, instead of being dropped with value 0.
 - 032: a brainstorm no longer fails when only the hints are down, because the score does not need them.
 - 032: underserved terms are always listed as missing; their low value would have hidden them.
+- 033: the tracked list shows the app's own popularity with its source, or an import would not be visible anywhere.
+- 033: the keyword table has pages and the chips above it are capped, because 1,760 rows took one to two seconds per click.
+- 033: the stylesheet of the table library was never loaded. It is now, for all ten pages and dialogs that use it.
+- 033: `asa/joins.py` uses the same "newest rank" query; it returned a keyword twice when two countries shared a time.

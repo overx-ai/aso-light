@@ -10,7 +10,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -19,11 +19,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.keyword_intel import KeywordIntelCache
 
 ASA_RECOMMENDATIONS_SOURCE = "asa_recommendations"
+IMPORT_SOURCE = "import"
 AUDIENCE_SOURCE = "audience"
 
 POPULARITY_SOURCE_ASA = "asa"
-# ASA pins "no estimate" to 5, so a value at or below it says nothing.
+# Apple pins "no estimate" to 5, so a value at or below it says nothing.
 ASA_POPULARITY_FLOOR = 5
+# Imported values are Apple's too, read by another tool at a known time.
+IMPORT_MAX_AGE = timedelta(days=30)
 
 
 @dataclass(slots=True)
@@ -43,19 +46,32 @@ class KeywordIntel:
     raw_score: int | None = None
     popularity_source: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    #: When the values were measured; ``None`` means now.
+    fetched_at: datetime | None = None
 
 
-def pick_popularity(
-    rows: Iterable[KeywordIntel | KeywordIntelCache], now: datetime,
-) -> tuple[int | None, str | None]:
-    """One term's popularity and its source label. The only place that orders the sources."""
-    score = {row.source: row.volume_score for row in rows if row.volume_score is not None}
-    asa = score.get(ASA_RECOMMENDATIONS_SOURCE)
-    if asa is not None and asa > ASA_POPULARITY_FLOOR:
-        return asa, POPULARITY_SOURCE_ASA
-    if AUDIENCE_SOURCE in score:
-        return score[AUDIENCE_SOURCE], AUDIENCE_SOURCE
-    return None, None
+PopularityRow = KeywordIntel | KeywordIntelCache
+
+
+def pick_popularity_row(rows: Iterable[PopularityRow], now: datetime) -> PopularityRow | None:
+    """The row to believe for one term. The only place that orders the sources."""
+    by_source = {row.source: row for row in rows if row.volume_score is not None}
+    imported = by_source.get(IMPORT_SOURCE)
+    if imported and imported.fetched_at and now - imported.fetched_at >= IMPORT_MAX_AGE:
+        del by_source[IMPORT_SOURCE]
+    for source in (ASA_RECOMMENDATIONS_SOURCE, IMPORT_SOURCE):
+        if source in by_source and by_source[source].volume_score > ASA_POPULARITY_FLOOR:
+            return by_source[source]
+    return by_source.get(AUDIENCE_SOURCE)
+
+
+def popularity_label(row: PopularityRow) -> str:
+    return POPULARITY_SOURCE_ASA if row.source == ASA_RECOMMENDATIONS_SOURCE else row.source
+
+
+def pick_popularity(rows: Iterable[PopularityRow], now: datetime) -> tuple[int | None, str | None]:
+    row = pick_popularity_row(rows, now)
+    return (row.volume_score, popularity_label(row)) if row else (None, None)
 
 
 class KeywordIntelProvider(ABC):
@@ -97,6 +113,7 @@ async def upsert_intel(
     if not rows:
         return 0
     written = 0
+    now = datetime.now(timezone.utc)
     for r in rows:
         existing = await session.execute(
             select(KeywordIntelCache).where(
@@ -119,6 +136,7 @@ async def upsert_intel(
                     raw_score=r.raw_score,
                     popularity_source=r.popularity_source,
                     extra=r.extra or None,
+                    fetched_at=r.fetched_at or now,
                 )
             )
         else:
@@ -127,6 +145,7 @@ async def upsert_intel(
             row.raw_score = r.raw_score
             row.popularity_source = r.popularity_source
             row.extra = r.extra or None
+            row.fetched_at = r.fetched_at or now
         written += 1
     await session.flush()
     return written

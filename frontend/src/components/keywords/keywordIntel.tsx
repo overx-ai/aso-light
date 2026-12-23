@@ -3,6 +3,12 @@ import { Badge, Tooltip } from "@mantine/core";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEYWORD_INTEL_STALE_AFTER_MS = 14 * DAY_MS;
 
+export const POPULARITY_SOURCE_LABELS: Record<string, string> = {
+  asa: "Apple",
+  import: "imported",
+  audience: "estimate",
+};
+
 export type KeywordIntelKind = "fresh" | "stale" | "missing";
 
 export interface KeywordIntelState {
@@ -90,11 +96,13 @@ export function getKeywordIntelState(
 interface KeywordIntelBadgeProps {
   popularity: number | null | undefined;
   updatedAt: string | null | undefined;
+  source?: string | null;
 }
 
 export default function KeywordIntelBadge({
   popularity,
   updatedAt,
+  source,
 }: KeywordIntelBadgeProps) {
   const intel = getKeywordIntelState(popularity, updatedAt);
 
@@ -108,6 +116,7 @@ export default function KeywordIntelBadge({
         style={{ textTransform: "none", whiteSpace: "nowrap" }}
       >
         {intel.label}
+        {source && ` · ${POPULARITY_SOURCE_LABELS[source] ?? source}`}
       </Badge>
     </Tooltip>
   );
