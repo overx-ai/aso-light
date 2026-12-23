@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — Hindi, Thai and Tamil words tracked from the metadata grid stay whole (2026-12-23)
+- A word keeps the vowel sign at its end ([bug 098](bugs/098-metadata-grid-cuts-hindi-words.md)). Planned price changes of a cloned in-app purchase were fixed with bug 087 ([bug 100](bugs/100-iap-clone-drops-scheduled-price-changes.md)).
+
 ### Fixed — after a rejection, the rejected name and subtitle are edited (2026-12-23)
 - A metadata sync picks the app info record that can be edited instead of the live one ([bug 095](bugs/095-rejected-app-info-edits-the-live-record.md)).
 

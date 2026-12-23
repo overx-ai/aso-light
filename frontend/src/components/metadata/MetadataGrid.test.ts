@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseWords } from "./MetadataGrid";
+import { parseWords, trackedKey } from "./MetadataGrid";
 
 describe("parseWords", () => {
   it("returns nothing for empty or null input", () => {
@@ -51,5 +51,24 @@ describe("parseWords", () => {
       "Дыхание",
       "Внимание",
     ]);
+  });
+
+  it.each(["हिंदी", "தியானம்", "ทำสมาธิ"])("keeps the vowel sign at the end of %s", (word) => {
+    expect(parseWords(word)).toEqual([word]);
+    expect(parseWords(`(${word}): yoga`)).toEqual([word, "yoga"]);
+  });
+
+  it("reads a letter plus an accent sign as one letter", () => {
+    expect(parseWords("cafe\u0301 e\u0301")).toEqual(["caf\u00e9"]);
+  });
+
+  it("cuts emoji off the ends, but keeps what is inside a word", () => {
+    expect(parseWords("yoga❤️ «don't» 1️⃣")).toEqual(["yoga", "don't"]);
+  });
+});
+
+describe("trackedKey", () => {
+  it("finds a tracked keyword in either spelling of an accent", () => {
+    expect(trackedKey("fr-FR", "Cafe\u0301")).toBe(trackedKey("fr-FR", "caf\u00e9"));
   });
 });

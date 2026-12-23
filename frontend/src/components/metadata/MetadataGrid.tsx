@@ -44,6 +44,10 @@ function parseKeywords(s: string | null): string[] {
     .filter((k) => k.length > 0);
 }
 
+// From the first to the last letter or digit, with the vowel signs (\p{M}) of that last letter.
+// Emoji signs are \p{M} too: U+FE0F, and U+20E3, which makes a keycap ("1️⃣") of a digit.
+const TRACKABLE_WORD = /[\p{L}\p{N}](?:.*[\p{L}\p{N}])?(?:(?![\uFE0F\u20E3])\p{M})*/u;
+
 // Tokenize free text (title / subtitle) into trackable words: split on
 // whitespace, strip surrounding punctuation (handles ":", ",", "&", etc.),
 // drop empty / single-character tokens, and dedupe case-insensitively.
@@ -52,8 +56,8 @@ export function parseWords(s: string | null): string[] {
   if (!s) return [];
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const raw of s.split(/\s+/)) {
-    const word = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+  for (const raw of s.normalize("NFC").split(/\s+/)) {
+    const word = raw.match(TRACKABLE_WORD)?.[0] ?? "";
     if (word.length < 2) continue;
     const k = word.toLowerCase();
     if (seen.has(k)) continue;
@@ -100,8 +104,8 @@ function buildRows(snapshot: AppMetadataSnapshot): GridRow[] {
   );
 }
 
-function trackedKey(locale: string, text: string): string {
-  return `${locale.toLowerCase()}:${text.toLowerCase().trim()}`;
+export function trackedKey(locale: string, text: string): string {
+  return `${locale.toLowerCase()}:${text.normalize("NFC").toLowerCase().trim()}`;
 }
 
 function buildTrackedMap(
