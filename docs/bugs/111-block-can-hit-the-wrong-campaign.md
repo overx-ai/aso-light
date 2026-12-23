@@ -21,17 +21,15 @@ From reading the code, not reproduced:
 
 - A search term cost money in campaign B. Expected: "Block" adds it to B. Actual: it is added to the first enabled campaign, and B keeps paying.
 - With no enabled campaign it takes the first one, which can be archived.
-- Removing a negative keyword that Apple refuses shows no error.
 
 ## Root cause
 
-The page picks a default campaign itself, although each candidate carries its `ad_group_id`. `useRemoveNegativeKeyword` has no `onError`.
+The page picks a default campaign itself, although each candidate carries its `ad_group_id`.
 
 ## Fix
 
 - Block in the ad group, or the campaign, that the candidate came from, and name it in the question.
 - Never pick an archived campaign; without a target the button is off.
-- Show the server's reason when a removal fails (`errorToast`).
 
 ## Regression test
 

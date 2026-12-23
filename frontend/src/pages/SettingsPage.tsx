@@ -173,11 +173,7 @@ function ASACredentialsSection() {
         });
       }
     } catch {
-      notifications.show({
-        title: "ASA credential test failed",
-        message: "Could not reach Apple.",
-        color: "red",
-      });
+      // notifications already shown by hook
     }
   };
 

@@ -46,6 +46,5 @@ class RateCacheClient:
                 f"Rate-cache-api returned {exc.response.status_code}"
             ) from exc
         except httpx.RequestError as exc:
-            raise RateCacheError(
-                f"Failed to connect to rate-cache-api: {exc}"
-            ) from exc
+            logger.warning("rate-cache-api request failed: %r", exc)
+            raise RateCacheError("Rate-cache-api could not be reached") from exc

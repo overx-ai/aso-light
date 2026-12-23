@@ -128,6 +128,9 @@ function downloadBlob(blob: Blob, filename: string): void {
   window.URL.revokeObjectURL(url);
 }
 
+// The reason can be a long sentence with a next step.
+const ERROR_TOAST_MS = 10_000;
+
 export function errorToast(
   title: string,
   fallback: string,
@@ -137,8 +140,22 @@ export function errorToast(
       title,
       message: apiErrorMessage(error, fallback),
       color: "red",
+      autoClose: ERROR_TOAST_MS,
     });
   };
+}
+
+/** A download request gets the JSON error body as a Blob too; the reason is inside. */
+export async function parseBlobError(error: unknown): Promise<never> {
+  const response = (error as { response?: { data?: unknown } })?.response;
+  if (response?.data instanceof Blob) {
+    try {
+      response.data = JSON.parse(await response.data.text());
+    } catch {
+      // Not JSON: the caller's fallback text stays.
+    }
+  }
+  throw error;
 }
 
 // ---- Query Keys ----
@@ -272,13 +289,10 @@ export function useCreateCredential() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Failed to create credential",
-        message: "Could not add the credential. Please check your inputs.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Failed to create credential",
+      "Could not add the credential. Please check your inputs.",
+    ),
   });
 }
 
@@ -338,13 +352,10 @@ export function useTestCredential() {
         });
       }
     },
-    onError: () => {
-      notifications.show({
-        title: "Test failed",
-        message: "Could not test the credential. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Test failed",
+      "Could not test the credential. Please try again.",
+    ),
   });
 }
 
@@ -376,14 +387,10 @@ export function useSyncApps() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Sync failed",
-        message:
-          "Could not sync apps. Make sure you have valid credentials configured.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Sync failed",
+      "Could not sync apps. Make sure you have valid credentials configured.",
+    ),
   });
 }
 
@@ -466,14 +473,10 @@ export function useSyncSubscriptionPrices() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Sync failed",
-        message:
-          "Could not sync from Apple. Check your credentials and try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Sync failed",
+      "Could not sync from Apple. Check your credentials and try again.",
+    ),
   });
 }
 
@@ -494,13 +497,10 @@ export function usePreviewPrices() {
       );
       return response.data;
     },
-    onError: () => {
-      notifications.show({
-        title: "Preview failed",
-        message: "Could not generate price preview. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Preview failed",
+      "Could not generate price preview. Please try again.",
+    ),
   });
 }
 
@@ -596,13 +596,10 @@ export function useSyncPricePoints() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Sync failed",
-        message: "Could not sync price points from Apple. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Sync failed",
+      "Could not sync price points from Apple. Please try again.",
+    ),
   });
 }
 
@@ -659,14 +656,10 @@ export function useSyncIAPPrices() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Sync failed",
-        message:
-          "Could not sync from Apple. Check your credentials and try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Sync failed",
+      "Could not sync from Apple. Check your credentials and try again.",
+    ),
   });
 }
 
@@ -687,13 +680,10 @@ export function usePreviewIAPPrices() {
       );
       return response.data;
     },
-    onError: () => {
-      notifications.show({
-        title: "Preview failed",
-        message: "Could not generate price preview. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Preview failed",
+      "Could not generate price preview. Please try again.",
+    ),
   });
 }
 
@@ -722,13 +712,10 @@ export function useApplyIAPPrices() {
       });
       notifications.show(priceApplyToast(result));
     },
-    onError: () => {
-      notifications.show({
-        title: "Apply failed",
-        message: "Could not apply prices to App Store Connect. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Apply failed",
+      "Could not apply prices to App Store Connect. Please try again.",
+    ),
   });
 }
 
@@ -799,13 +786,10 @@ export function useSyncIAPPricePoints() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Sync failed",
-        message: "Could not sync price points from Apple. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Sync failed",
+      "Could not sync price points from Apple. Please try again.",
+    ),
   });
 }
 
@@ -851,13 +835,10 @@ export function useSaveSubscriptionLocalizations() {
         result.localizations,
       );
     },
-    onError: () => {
-      notifications.show({
-        title: "Save failed",
-        message: "Could not save localizations. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Save failed",
+      "Could not save localizations. Please try again.",
+    ),
   });
 }
 
@@ -901,13 +882,10 @@ export function useSaveIAPLocalizations() {
         result.localizations,
       );
     },
-    onError: () => {
-      notifications.show({
-        title: "Save failed",
-        message: "Could not save localizations. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Save failed",
+      "Could not save localizations. Please try again.",
+    ),
   });
 }
 
@@ -985,13 +963,10 @@ export function useUploadSubscriptionScreenshot() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Upload failed",
-        message: "Could not upload screenshot. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Upload failed",
+      "Could not upload screenshot. Please try again.",
+    ),
   });
 }
 
@@ -1040,13 +1015,10 @@ export function useUploadIAPScreenshot() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Upload failed",
-        message: "Could not upload screenshot. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Upload failed",
+      "Could not upload screenshot. Please try again.",
+    ),
   });
 }
 
@@ -1092,13 +1064,10 @@ export function useRefreshIndices() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Refresh failed",
-        message: "Could not refresh economic indices. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Refresh failed",
+      "Could not refresh economic indices. Please try again.",
+    ),
   });
 }
 
@@ -1134,13 +1103,10 @@ export function useRefreshGDP() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "GDP refresh failed",
-        message: "Could not refresh GDP data. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "GDP refresh failed",
+      "Could not refresh GDP data. Please try again.",
+    ),
   });
 }
 
@@ -1172,13 +1138,10 @@ export function useCreatePreset() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Failed to save preset",
-        message: "Could not save the preset. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Failed to save preset",
+      "Could not save the preset. Please try again.",
+    ),
   });
 }
 
@@ -1198,13 +1161,10 @@ export function useUpdatePreset() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Failed to update preset",
-        message: "Could not update the preset. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Failed to update preset",
+      "Could not update the preset. Please try again.",
+    ),
   });
 }
 
@@ -1223,13 +1183,10 @@ export function useDeletePreset() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Failed to delete preset",
-        message: "Could not remove the preset. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Failed to delete preset",
+      "Could not remove the preset. Please try again.",
+    ),
   });
 }
 
@@ -1294,14 +1251,10 @@ export function useAddKeyword() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Failed to add keyword",
-        message:
-          "Could not add keyword. It may already be tracked.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Failed to add keyword",
+      "Could not add keyword. It may already be tracked.",
+    ),
   });
 }
 
@@ -1355,13 +1308,10 @@ export function useRemoveKeyword() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Failed to remove keyword",
-        message: "Could not remove keyword tracking. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Failed to remove keyword",
+      "Could not remove keyword tracking. Please try again.",
+    ),
   });
 }
 
@@ -1496,13 +1446,10 @@ export function useAddCompetitor() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Failed to add competitor",
-        message: "Could not add the competitor. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Failed to add competitor",
+      "Could not add the competitor. Please try again.",
+    ),
   });
 }
 
@@ -1532,13 +1479,10 @@ export function useRemoveCompetitor() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Failed to remove competitor",
-        message: "Could not remove the competitor. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Failed to remove competitor",
+      "Could not remove the competitor. Please try again.",
+    ),
   });
 }
 
@@ -1556,14 +1500,10 @@ export function useCompetitorKeywords() {
       );
       return response.data;
     },
-    onError: () => {
-      notifications.show({
-        title: "Check failed",
-        message:
-          "Could not check competitor keywords. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Check failed",
+      "Could not check competitor keywords. Please try again.",
+    ),
   });
 }
 
@@ -1580,15 +1520,17 @@ export function useExportPrices() {
       format: "xlsx" | "csv";
       prices: PriceExportItem[];
     }) => {
-      const response = await api.post(
-        "/prices/export",
-        {
-          subscription_name: subscriptionName,
-          format,
-          prices,
-        },
-        { responseType: "blob" },
-      );
+      const response = await api
+        .post(
+          "/prices/export",
+          {
+            subscription_name: subscriptionName,
+            format,
+            prices,
+          },
+          { responseType: "blob" },
+        )
+        .catch(parseBlobError);
 
       const extension = format === "csv" ? "csv" : "xlsx";
       const filename = `${subscriptionName.replace(/\s+/g, "_")}.${extension}`;
@@ -1601,13 +1543,10 @@ export function useExportPrices() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Export failed",
-        message: "Could not export prices. Please try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Export failed",
+      "Could not export prices. Please try again.",
+    ),
   });
 }
 
@@ -2267,19 +2206,7 @@ export function useExportListing(appId: number) {
           params: { source },
           responseType: "blob",
         })
-        .catch(async (error) => {
-          // A blob request delivers the JSON error body as a Blob too; parse it so
-          // the API's detail ("localize first") reaches the notification.
-          const data = error?.response?.data;
-          if (data instanceof Blob) {
-            try {
-              error.response.data = JSON.parse(await data.text());
-            } catch {
-              // not JSON: keep the generic message
-            }
-          }
-          throw error;
-        });
+        .catch(parseBlobError);
       downloadBlob(new Blob([response.data]), `listing-${appId}-${source}.json`);
     },
     onError: errorToast("Export failed", "Could not export the listing."),
@@ -2495,13 +2422,10 @@ export function useSaveRevenueCatCredential() {
         data,
       );
     },
-    onError: () => {
-      notifications.show({
-        title: "Save failed",
-        message: "Could not save RevenueCat credentials.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Save failed",
+      "Could not save RevenueCat credentials.",
+    ),
   });
 }
 
@@ -2513,6 +2437,7 @@ export function useDeleteRevenueCatCredential() {
     },
     onSuccess: (_data, variables) =>
       storeSaved(queryClient, queryKeys.rcCredential(variables.appId), null),
+    onError: errorToast("Disconnect failed", "Could not disconnect RevenueCat."),
   });
 }
 
@@ -2526,6 +2451,7 @@ export function useTestRevenueCatCredential() {
       );
       return response.data;
     },
+    onError: errorToast("Test failed", "Could not test the RevenueCat key."),
   });
 }
 
@@ -3383,13 +3309,10 @@ export function useCreatePersonalAccessToken() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: patKey });
     },
-    onError: () => {
-      notifications.show({
-        title: "Failed to issue token",
-        message: "Could not create the personal access token.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Failed to issue token",
+      "Could not create the personal access token.",
+    ),
   });
 }
 
@@ -3407,13 +3330,7 @@ export function useRevokePersonalAccessToken() {
         color: "green",
       });
     },
-    onError: () => {
-      notifications.show({
-        title: "Revoke failed",
-        message: "Could not revoke the token.",
-        color: "red",
-      });
-    },
+    onError: errorToast("Revoke failed", "Could not revoke the token."),
   });
 }
 
@@ -3669,6 +3586,7 @@ export function useDeleteASACredential() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: asaCredKey });
     },
+    onError: errorToast("Delete failed", "Could not delete the Apple Ads key."),
   });
 }
 
@@ -3676,6 +3594,7 @@ export function useTestASACredential() {
   return useMutation({
     mutationFn: async (id: number) =>
       (await api.post<ASATestResult>(`/asa/credentials/${id}/test`)).data,
+    onError: errorToast("ASA credential test failed", "Could not test the key."),
   });
 }
 
@@ -3698,12 +3617,10 @@ export function useASASync() {
         color: "green",
       });
     },
-    onError: () =>
-      notifications.show({
-        title: "ASA sync failed",
-        message: "Check the credential and try again.",
-        color: "red",
-      }),
+    onError: errorToast(
+      "ASA sync failed",
+      "Check the credential and try again.",
+    ),
   });
 }
 
@@ -3823,6 +3740,7 @@ export function useRemoveNegativeKeyword() {
         queryKey: ["asa", "negatives", v.app_id],
       });
     },
+    onError: errorToast("Remove failed", "Could not remove the negative keyword."),
   });
 }
 

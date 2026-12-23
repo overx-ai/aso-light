@@ -129,22 +129,23 @@ async def test_a_failed_screenshot_read_is_not_reported_as_no_screenshot(monkeyp
         await ASCPricingService(apple.client).get_iap_review_screenshot("IAP_1")
 
 
-async def test_a_screenshot_upload_whose_first_read_is_refused_uploads_nothing(monkeypatch):
+@pytest.mark.parametrize("product", ["iap", "subscription"])
+async def test_a_screenshot_upload_whose_first_read_is_refused_uploads_nothing(monkeypatch, product):
     apple = _Apple.replaying(monkeypatch, _error(401), _error(401))
 
     async def resolve(*_args):
-        return SimpleNamespace(id=1, asc_iap_id="IAP_1")
+        return SimpleNamespace(id=1, asc_iap_id="IAP_1", asc_subscription_id="SUB_1")
 
     async def get_client(*_args):
         return apple.client
 
     monkeypatch.setattr(pricing_routes, "_get_verified_app", resolve)
-    monkeypatch.setattr(pricing_routes, "_get_verified_iap", resolve)
+    monkeypatch.setattr(pricing_routes, f"_get_verified_{product}", resolve)
     monkeypatch.setattr(pricing_routes, "_get_asc_client_for_app", get_client)
 
     with pytest.raises(HTTPException) as err:
-        await pricing_routes.upload_iap_review_screenshot(
-            app_id=1, iap_id=1, file=UploadFile(BytesIO(b"png"), filename="a.png"),
+        await getattr(pricing_routes, f"upload_{product}_review_screenshot")(
+            app_id=1, **{f"{product}_id": 1}, file=UploadFile(BytesIO(b"png"), filename="a.png"),
             current_user={"user_id": "1"}, session=None,
         )
     assert (err.value.status_code, err.value.detail) == (502, ASC_KEY_REJECTED_DETAIL)

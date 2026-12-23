@@ -437,8 +437,8 @@ async def remove_negative_keyword(
     except ASAAPIError as exc:
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
-            detail=f"ASA API rejected the delete: {exc.message}",
-        )
+            detail="Apple Ads did not remove the negative keyword. Try again shortly.",
+        ) from exc
     finally:
         await client.aclose()
     await session.delete(n)

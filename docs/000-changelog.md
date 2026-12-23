@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — error messages say why (2026-12-23)
+- 34 actions that failed with a general "try again", or silently, now show the reason the backend gives, for ten seconds ([bug 052](bugs/052-mutation-errors-drop-the-backend-detail.md)).
+
 ### Fixed — importing a price file works (2026-12-23)
 - The prices of an imported file wait in the price table and are sent only after "Apply to App Store". Before, the import reported success and did nothing ([bug 050](bugs/050-price-import-does-nothing.md)). Rows without a usable price or in another currency are left out and named. `pricing_import_prices` also returns `currency_code` and `skipped`.
 - Selecting another subscription, or "Clear Preview", drops typed prices and force switches. Before, they stayed for the next subscription.
