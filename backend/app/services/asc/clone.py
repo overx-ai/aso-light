@@ -87,14 +87,14 @@ OFFERS_OTHER_PLAN_NOTE = (
     "{territories}."
 )
 MONTHLY_PLAN_STEP = "monthly_plan"
-ARCHIVE_WAITS_FOR_PLAN_DETAIL = "the monthly plan of the old product is not on the new one"
+ARCHIVE_WAITS_FOR_PLAN_DETAIL = "the new product may lack a monthly plan that the old one sells"
 MONTHLY_PLAN_NOT_COPIED_DETAIL = (
     "The old product also sells a monthly plan with a 12-month commitment, and the new one "
     "does not. Create that plan and its offers for the new product in App Store Connect."
 )
 MONTHLY_PLAN_UNKNOWN_DETAIL = (
-    "Could not read whether the old product also sells a monthly plan. Check it in App Store "
-    "Connect: a clone does not copy that plan."
+    "Could not read whether the old product sells a monthly plan that the new one lacks. "
+    "Check both in App Store Connect: a clone does not copy that plan."
 )
 IAP_PRICES_NOT_CACHED_DETAIL = "source has no priced territories"
 IAP_PRICES_UNREADABLE_DETAIL = (
@@ -285,7 +285,9 @@ class SubscriptionCloner:
             ):
                 return None
         except ASCAPIError as exc:
-            logger.warning("Monthly plan of %s could not be read: %s", source_asc_id, exc)
+            logger.warning(
+                "Monthly plan of %s or %s could not be read: %s", source_asc_id, new_asc_id, exc,
+            )
             return MONTHLY_PLAN_UNKNOWN_DETAIL
         return MONTHLY_PLAN_NOT_COPIED_DETAIL
 

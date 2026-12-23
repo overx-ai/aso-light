@@ -32,13 +32,13 @@ PLAN_STEPS = [
 
 
 class _PlanPricing(_Pricing):
-    def __init__(self, *sold_monthly: str, unreadable: bool = False) -> None:
+    def __init__(self, *sold_monthly: str, unreadable: str | None = None) -> None:
         super().__init__()
         self.sold_monthly = sold_monthly
         self.unreadable = unreadable
 
     async def has_monthly_plan(self, asc_id: str) -> bool:
-        if self.unreadable:
+        if asc_id == self.unreadable:
             raise ASCAPIError(500, {"errors": []})
         return asc_id in self.sold_monthly
 
@@ -58,12 +58,15 @@ async def test_a_source_with_the_monthly_plan_stays_on_sale():
     assert (result["archive_status"], result["errors"]) == ("skipped", [])
 
 
-async def test_an_unreadable_plan_leaves_the_source_on_sale():
-    pricing = _PlanPricing(unreadable=True)
+@pytest.mark.parametrize("unreadable", [SOURCE_ASC_ID, TARGET_ASC_ID])
+async def test_an_unreadable_plan_leaves_the_source_on_sale(unreadable):
+    pricing = _PlanPricing(SOURCE_ASC_ID, unreadable=unreadable)
     result = await _clone(pricing)
 
     assert (SOURCE_ASC_ID, []) not in pricing.availability_posts
-    assert result["steps"][-2]["detail"] == MONTHLY_PLAN_UNKNOWN_DETAIL
+    assert result["steps"][-2:] == [
+        {**PLAN_STEPS[0], "detail": MONTHLY_PLAN_UNKNOWN_DETAIL}, PLAN_STEPS[1],
+    ]
 
 
 async def test_the_source_is_archived_once_the_new_product_has_the_plan():
@@ -80,15 +83,33 @@ async def test_a_clone_without_archive_names_the_plan_too():
     assert result["steps"][-1] == PLAN_STEPS[0]
 
 
-async def test_the_plan_is_read_from_its_prices():
-    class _Client:
-        async def _get(self, path, params=None):
-            self.asked = (path, params["filter[planType]"])
-            return {"data": [{"id": "p1"}]}
+class _PriceClient:
+    def __init__(self, answer: dict) -> None:
+        self.answer = answer
 
-    client = _Client()
-    assert await ASCPricingService(client).has_monthly_plan("S1") is True
+    async def _get(self, path, params=None):
+        self.asked = (path, params["filter[planType]"])
+        return self.answer
+
+
+@pytest.mark.parametrize(("prices", "sold"), [([{"id": "p1"}], True), ([], False)])
+async def test_the_plan_is_read_from_its_prices(prices, sold):
+    client = _PriceClient({"data": prices})
+
+    assert await ASCPricingService(client).has_monthly_plan("S1") is sold
     assert client.asked == ("/subscriptions/S1/prices", "MONTHLY")
+
+
+async def test_an_answer_without_a_price_list_does_not_mean_no_plan():
+    with pytest.raises(ASCAPIError):
+        await ASCPricingService(_PriceClient({})).has_monthly_plan("S1")
+
+
+def _clone_and_archive(world):  # noqa: F811
+    return run_async(world.rest(
+        clone_api.clone_subscription, sub_id=world.ids["sub"],
+        body=CloneRequest(new_product_id=NEW_PRODUCT_ID, scope=CloneScope(auto_archive=True)),
+    ))
 
 
 @pytest.mark.parametrize("surface", ["rest", "mcp"])
@@ -96,10 +117,7 @@ def test_the_result_warns_and_is_not_finished(world, surface):  # noqa: F811
     world.apple.steps += PLAN_STEPS
 
     if surface == "rest":
-        out = run_async(world.rest(
-            clone_api.clone_subscription, sub_id=world.ids["sub"],
-            body=CloneRequest(new_product_id=NEW_PRODUCT_ID, scope=CloneScope(auto_archive=True)),
-        ))
+        out = _clone_and_archive(world)
         told = out.error_log
     else:
         out = run_async(swap_tools.swap_subscription_product(
@@ -117,10 +135,7 @@ def test_the_result_warns_and_is_not_finished(world, surface):  # noqa: F811
 @pytest.mark.parametrize("state", ["WAITING_FOR_REVIEW", APPROVED])
 def test_a_retry_runs_the_archive_alone(world, state):  # noqa: F811
     world.apple.steps += PLAN_STEPS
-    waiting = run_async(world.rest(
-        clone_api.clone_subscription, sub_id=world.ids["sub"],
-        body=CloneRequest(new_product_id=NEW_PRODUCT_ID, scope=CloneScope(auto_archive=True)),
-    ))
+    waiting = _clone_and_archive(world)
     world.apple.state = state
     world.apple.steps = [{"name": "archive_source", "status": "done"}]
 
@@ -128,3 +143,27 @@ def test_a_retry_runs_the_archive_alone(world, state):  # noqa: F811
 
     assert [name for name, on in world.apple.scopes[-1].items() if on] == ["auto_archive"]
     assert op.status == "done"
+
+
+def test_a_retry_while_the_plan_is_still_missing_keeps_waiting(world):  # noqa: F811
+    world.apple.steps += PLAN_STEPS
+
+    op = world.retry(world.retry(_clone_and_archive(world)))
+
+    assert [name for name, on in world.apple.scopes[-1].items() if on] == ["auto_archive"]
+    assert op.status == "partial"
+    assert clone_api.ARCHIVE_WAITS_FOR_PLAN_WARNING in op.error_log
+
+
+@pytest.mark.parametrize("archive_waits", [True, False])
+def test_the_checklist_does_not_promise_a_retry_without_a_write(world, archive_waits):  # noqa: F811
+    if archive_waits:
+        world.apple.steps += PLAN_STEPS
+    out = run_async(swap_tools.swap_subscription_product(
+        app_id=world.ids["app"], subscription_id=world.ids["sub"],
+        new_product_id=NEW_PRODUCT_ID, auto_archive=archive_waits, swap_revenuecat=True,
+    ))
+    checklist = " ".join(out.ios_checklist)
+
+    assert ("writes nothing at Apple" in checklist) is not archive_waits
+    assert ("takes the old product off sale" in checklist) is archive_waits

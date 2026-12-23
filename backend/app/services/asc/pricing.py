@@ -246,7 +246,11 @@ class ASCPricingService:
             f"/subscriptions/{subscription_id}/prices",
             params={"filter[planType]": "MONTHLY", "limit": 1},
         )
-        return bool(response.get("data"))
+        prices = response.get("data") if isinstance(response, dict) else None
+        if not isinstance(prices, list):
+            # Read as "no plan", this would let a clone take the product off sale.
+            raise ASCAPIError(502, {"errors": [{"detail": LISTING_INCOMPLETE_DETAIL}]})
+        return bool(prices)
 
     async def get_subscription_price_territories(
         self, subscription_id: str,

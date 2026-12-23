@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1._deps import _get_asc_client_for_app
 from app.api.v1.clone import (
     _IAP_TYPE_TO_RC,
+    ARCHIVE_WAITS_FOR_PLAN_WARNING,
     RC_NO_ENTITLEMENT_WARNING,
     RC_NOTHING_SWITCHED_WARNING,
     RC_PACKAGES_WAITING_WARNING,
@@ -106,8 +107,13 @@ def _ios_checklist(
         items += [
             "Submit the new product for review in App Store Connect. Only after "
             "Apple approves it, run clone_retry_operation for this operation: it "
-            "moves the RevenueCat packages and writes nothing at Apple. Do not "
-            "attach the new productId to a package by hand before that.",
+            "moves the RevenueCat packages and "
+            + (
+                "takes the old product off sale if the new one lacks no plan. "
+                if ARCHIVE_WAITS_FOR_PLAN_WARNING in warnings
+                else "writes nothing at Apple. "
+            )
+            + "Do not attach the new productId to a package by hand before that.",
             "Do not ship an iOS change that uses the new productId yet. Path 1 / "
             f"Path 2 guidance for after the approval: {IOS_DOC_PATH}.",
         ]

@@ -2,9 +2,9 @@
 id: 080
 title: "A subscription price sync does not tell the monthly plan from the upfront one"
 status: open
-priority: p2
+priority: p1
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 source: bug 076 review
 repo: aso-light
 files: backend/app/services/asc/pricing.py, backend/tests/test_subscription_price_sync_schedule.py
@@ -18,6 +18,8 @@ release:
 ## Symptom
 
 Found in Apple's published docs and by reading the code, not reproduced. A subscription has an upfront and a monthly price in one territory. Expected: the upfront price is stored. Actual: whichever has the later start date, or comes last in the list, wins. Subscriptions without a monthly plan are not affected.
+
+A second effect since [bug 102](102-swap-archives-a-product-whose-monthly-plan-is-not-copied.md): a first clone fails on some prices and tells the user to create the monthly plan on the new product. The retry then counts a country that has only the monthly price as priced, skips its upfront price, and takes the old product off sale. From reading the code, not reproduced.
 
 ## Root cause
 

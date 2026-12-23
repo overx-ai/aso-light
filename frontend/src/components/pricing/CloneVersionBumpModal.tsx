@@ -29,7 +29,8 @@ import {
 import {
   failedStepCount,
   findUnfinishedOperation,
-  packagesWaitingDetail,
+  retryLabel,
+  unfinishedSummary,
 } from "@/lib/cloneOperation";
 import type {
   CloneOperationOut,
@@ -150,7 +151,7 @@ export default function CloneVersionBumpModal({
 
   const preview = previewQuery.data;
   const failedSteps = operation ? failedStepCount(operation) : 0;
-  const packagesWaiting = operation ? packagesWaitingDetail(operation) : null;
+  const retry = operation ? retryLabel(operation) : null;
 
   if (!target) return null;
 
@@ -229,8 +230,7 @@ export default function CloneVersionBumpModal({
           >
             <Stack gap="xs" align="flex-start">
               <Text size="sm">
-                {packagesWaitingDetail(unfinishedOperation) ??
-                  `${failedStepCount(unfinishedOperation)} step(s) did not complete.`}
+                {unfinishedSummary(unfinishedOperation)}
               </Text>
               <Button
                 size="xs"
@@ -480,16 +480,14 @@ export default function CloneVersionBumpModal({
             >
               Run clone
             </Button>
-          ) : failedSteps > 0 || packagesWaiting ? (
+          ) : retry ? (
             <Button
               onClick={handleRetry}
               loading={retryMutation.isPending}
               leftSection={<IconRefresh size={16} />}
               color="yellow"
             >
-              {failedSteps > 0
-                ? `Retry ${failedSteps} unfinished step(s)`
-                : "Retry the package switch"}
+              {retry}
             </Button>
           ) : (
             <Button onClick={handleClose} color="green">

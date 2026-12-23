@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a swap keeps a product on sale whose monthly plan was not copied (2026-12-23)
+- A clone does not copy the monthly plan with a 12-month commitment. It now warns about that, leaves the old product on sale and can be retried once the new product has the plan ([bug 102](bugs/102-swap-archives-a-product-whose-monthly-plan-is-not-copied.md)).
+
 ### Fixed — a cloned in-app purchase gets price ids of its own (2026-12-23)
 - The clone sent the old product's price point ids, which Apple may refuse. A saved price that cannot be read now stops the price step and names the country ([bug 101](bugs/101-iap-clone-sends-the-old-products-price-points.md)).
 

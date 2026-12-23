@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { failedStepCount, findUnfinishedOperation } from "@/lib/cloneOperation";
+import {
+  failedStepCount,
+  findUnfinishedOperation,
+  retryLabel,
+  unfinishedSummary,
+} from "@/lib/cloneOperation";
 import type { CloneOperationOut } from "@/types";
 
 const DEFAULTS: CloneOperationOut = {
@@ -58,4 +63,29 @@ it("counts partial steps as unfinished, skipped ones not", () => {
     status,
   }));
   expect(failedStepCount(op({ revenuecat_steps: steps as never }))).toBe(2);
+});
+
+describe("an operation whose archive waits for the monthly plan", () => {
+  const archive = { name: "archive_source", status: "skipped", detail: "no plan yet" };
+  const packages = { name: "attach_to_packages", status: "skipped", detail: "not approved" };
+  const waiting = op({ asc_steps: [archive] as never });
+
+  it("can be retried and says what the retry does", () => {
+    expect(retryLabel(waiting)).toBe("Retry taking the old product off sale");
+    expect(unfinishedSummary(waiting)).toBe("The old product is still on sale: no plan yet.");
+  });
+
+  it("names both when packages wait too", () => {
+    const both = op({ ...waiting, revenuecat_steps: [packages] as never });
+    expect(retryLabel(both)).toBe("Retry: switch packages, take the old product off sale");
+  });
+
+  it("does not apply to an IAP, which Apple cannot archive", () => {
+    const iap = op({ ...waiting, source_kind: "iap", revenuecat_steps: [packages] as never });
+    expect(retryLabel(iap)).toBe("Retry the package switch");
+  });
+
+  it("needs no retry once the operation is done", () => {
+    expect(retryLabel(op({ ...waiting, status: "done" }))).toBeNull();
+  });
 });

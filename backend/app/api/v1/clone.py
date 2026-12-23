@@ -170,8 +170,8 @@ ARCHIVE_GATED_WARNING = (
     "steps failed. Fix them and retry the operation."
 )
 ARCHIVE_WAITS_FOR_PLAN_WARNING = (
-    "Old product left on sale. Retry the operation once the new product has the monthly "
-    "plan, or take the old one off sale in App Store Connect."
+    "Old product left on sale. A retry checks the plans again and takes it off sale if the "
+    "new product lacks none. You can also take it off sale in App Store Connect."
 )
 IAP_STILL_LIVE_WARNING = (
     "Old IAP is still live in the App Store — remove it from your next App "
