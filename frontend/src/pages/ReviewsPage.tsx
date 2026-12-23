@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import {
   Alert,
   Badge,
+  Button,
   Container,
   Group,
   Loader,
@@ -21,6 +22,7 @@ import {
   IconStarFilled,
 } from "@tabler/icons-react";
 import QueryError from "@/components/QueryError";
+import { apiErrorMessage } from "@/lib/api";
 import { useApp, useReviews } from "@/lib/hooks";
 import {
   REVIEW_THEME_COLORS,
@@ -90,7 +92,8 @@ export default function ReviewsPage() {
     );
   }
 
-  const records = reviewsQuery.data?.items ?? [];
+  const records = reviewsQuery.data ?? [];
+  const { hasNextPage, isFetchNextPageError } = reviewsQuery;
 
   return (
     <Container size="xl">
@@ -134,11 +137,14 @@ export default function ReviewsPage() {
             {reviewsQuery.isLoading && <Loader size="xs" mt="xl" />}
             <Text c="dimmed" size="xs" mt="xl">
               {records.length} review{records.length === 1 ? "" : "s"}
+              {hasNextPage && " so far, there are older ones"}
             </Text>
           </Group>
         </Paper>
 
-        <QueryError query={reviewsQuery} what="the reviews" />
+        {!isFetchNextPageError && (
+          <QueryError query={reviewsQuery} what="the reviews" />
+        )}
         {!reviewsQuery.isLoadingError && (
           <DataTable<ReviewOut>
             withTableBorder
@@ -150,7 +156,9 @@ export default function ReviewsPage() {
             noRecordsText={
               reviewsQuery.isLoading
                 ? "Loading…"
-                : "No reviews match the current filters"
+                : hasNextPage
+                  ? "None of the reviews loaded so far match. Load more to look further back."
+                  : "No reviews match the current filters"
             }
             onRowClick={({ record }) => {
               setSelected(record.id);
@@ -261,6 +269,27 @@ export default function ReviewsPage() {
               },
             ]}
           />
+        )}
+        {hasNextPage && (
+          <Stack align="center" gap="xs">
+            {isFetchNextPageError && (
+              <Text c="red" size="sm">
+                {apiErrorMessage(
+                  reviewsQuery.error,
+                  "Could not load older reviews. Try again.",
+                )}
+              </Text>
+            )}
+            {/* Loading more cancels a running refresh and marks the outdated pages as fresh. */}
+            <Button
+              variant="light"
+              loading={reviewsQuery.isFetchingNextPage}
+              disabled={reviewsQuery.isRefetching || reviewsQuery.isRefetchError}
+              onClick={() => reviewsQuery.fetchNextPage()}
+            >
+              Load more
+            </Button>
+          </Stack>
         )}
       </Stack>
 

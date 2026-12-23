@@ -1,4 +1,6 @@
 import {
+  infiniteQueryOptions,
+  useInfiniteQuery,
   useIsMutating,
   useQuery,
   useMutation,
@@ -2866,10 +2868,22 @@ interface ReviewListFilters {
   has_response?: boolean;
 }
 
-export function useReviews(appId: number, filters: ReviewListFilters = {}) {
-  return useQuery({
+const REVIEWS_PER_PAGE = 100;
+
+/** A review written between two requests pushes one that is already loaded onto the next page. */
+function uniqueReviews({ pages }: { pages: ReviewListOut[] }): ReviewOut[] {
+  return Array.from(
+    new Map(pages.flatMap((p) => p.items).map((r) => [r.id, r])).values(),
+  );
+}
+
+export function reviewsQueryOptions(
+  appId: number,
+  filters: ReviewListFilters = {},
+) {
+  return infiniteQueryOptions({
     queryKey: queryKeys.reviews(appId, filters),
-    queryFn: async () => {
+    queryFn: async ({ pageParam }) => {
       const response = await api.get<ReviewListOut>(
         `/apps/${appId}/reviews`,
         {
@@ -2880,15 +2894,23 @@ export function useReviews(appId: number, filters: ReviewListFilters = {}) {
               typeof filters.has_response === "boolean"
                 ? filters.has_response
                 : undefined,
-            limit: 100,
+            limit: REVIEWS_PER_PAGE,
+            cursor: pageParam ?? undefined,
           },
         },
       );
       return response.data;
     },
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+    select: uniqueReviews,
     enabled: appId > 0,
     staleTime: 60_000,
   });
+}
+
+export function useReviews(appId: number, filters: ReviewListFilters = {}) {
+  return useInfiniteQuery(reviewsQueryOptions(appId, filters));
 }
 
 export function useReview(appId: number, reviewId: string | null) {

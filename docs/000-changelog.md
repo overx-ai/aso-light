@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — the Reviews page goes past 100 reviews (2026-12-23)
+- "Load more" loads older reviews; before, the list stopped at 100 without saying so ([bug 055](bugs/055-reviews-list-capped-at-100.md)).
+
 ### Fixed — a failed request no longer looks like missing data (2026-12-23)
 - Every page now says what could not be loaded and why, with a "Try again" button, instead of "nothing found" ([bug 053](bugs/053-query-failures-render-as-empty-states.md)). After a failed refresh, the loaded data and typed text stay on screen.
 
