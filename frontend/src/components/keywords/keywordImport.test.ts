@@ -31,9 +31,15 @@ describe("parseKeywordImport", () => {
   });
 
   it("names the lines whose numbers or dates it cannot read", () => {
-    const tsv = "keyword\trank\tdate\nyoga\tfirst\t\ncalm\t3\tyesterday\nfocus\t3\t2026-12-01";
+    const tsv = "keyword\trank\tdate\nyoga\tfirst\t\ncalm\t3\tyesterday\nfocus\t3\t2026-12-01\nrest\t3\t01.12.2026";
     const { rows, unreadable } = parseKeywordImport(tsv, "US");
     expect(rows.map((r) => r.keyword)).toEqual(["focus"]);
-    expect(unreadable).toEqual([2, 3]);
+    expect(unreadable).toEqual([2, 3, 5]);
+  });
+
+  it("keeps the columns in place when the first one has no name", () => {
+    const { rows, unreadable } = parseKeywordImport("\n\tkeyword\trank\n0\tyoga\t4\n1\tcalm\t-", "US");
+    expect(rows).toEqual([{ keyword: "yoga", store: "US", rank: 4 }]);
+    expect(unreadable).toEqual([4]);
   });
 });

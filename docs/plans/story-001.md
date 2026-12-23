@@ -44,3 +44,4 @@ gives null; one search per term; the niche scan is the same with 50 results.
 - 033: the keyword table has pages and the chips above it are capped, because 1,760 rows took one to two seconds per click.
 - 033: the stylesheet of the table library was never loaded. It is now, for all ten pages and dialogs that use it.
 - 033: `asa/joins.py` uses the same "newest rank" query; it returned a keyword twice when two countries shared a time.
+- 033, in review: imports of one app take turns, because two at once stored a rank twice. Dates must start with YYYY-MM-DD.

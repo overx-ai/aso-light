@@ -6,14 +6,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.app import App
 from app.models.keyword import Keyword, KeywordRanking, KeywordTracking
 from app.models.keyword_intel import KeywordIntelCache
 from app.models.territory import Territory
 from app.schemas.keyword import KeywordImportOut, KeywordImportRow, SkippedImportRow
+from app.services.analytics import _dialect_insert
 from app.services.keyword_intel.base import IMPORT_SOURCE, KeywordIntel, upsert_intel
 from app.services.keywords.cross_localization import canonical_locale, main_locale
 
@@ -31,6 +33,10 @@ class InvalidImportRowError(Exception):
     """Why one row is left out. The message goes to the user."""
 
 
+# Folded text and locale: one tracked keyword.
+_KeywordKey = tuple[str, str]
+
+
 @dataclass(slots=True)
 class _Row:
     text: str
@@ -40,7 +46,7 @@ class _Row:
     source: KeywordImportRow
 
     @property
-    def key(self) -> tuple[str, str]:
+    def key(self) -> _KeywordKey:
         return self.text.casefold(), self.locale
 
 
@@ -48,7 +54,10 @@ def _start_of_day(moment: datetime | None, now: datetime) -> datetime:
     """An imported rank has no marker column. The start of its UTC day identifies it, and puts it
     before every live check of that day, which it must not replace as the current rank."""
     moment = moment or now
-    moment = moment.astimezone(timezone.utc) if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+    try:
+        moment = moment.astimezone(timezone.utc) if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+    except OverflowError as exc:
+        raise InvalidImportRowError("recorded_at is out of range") from exc
     if moment > now + CLOCK_TOLERANCE:
         raise InvalidImportRowError("recorded_at is in the future")
     return datetime.combine(min(moment, now).date(), time.min, timezone.utc)
@@ -60,6 +69,9 @@ def _parse(row: KeywordImportRow, now: datetime) -> _Row:
         raise InvalidImportRowError("empty keyword")
     if len(text) > MAX_KEYWORD_LENGTH:
         raise InvalidImportRowError(f"longer than {MAX_KEYWORD_LENGTH} characters")
+    # A UTF-16 file read as UTF-8 is full of them, and PostgreSQL refuses the whole import.
+    if "\x00" in text:
+        raise InvalidImportRowError("unreadable characters")
     store = row.store.strip().upper()
     store = STORE_ALIASES.get(store, store)
     locale = main_locale(store)
@@ -74,12 +86,10 @@ def _parse(row: KeywordImportRow, now: datetime) -> _Row:
     return _Row(text, store, locale, _start_of_day(row.recorded_at, now), row)
 
 
-async def import_keywords(
-    session: AsyncSession, app_id: int, rows: Sequence[KeywordImportRow],
-) -> KeywordImportOut:
-    """Track the keywords and store what was measured. The caller has checked who owns the app."""
+def _parse_all(
+    rows: Sequence[KeywordImportRow], territories: dict[str, int],
+) -> tuple[list[_Row], list[SkippedImportRow]]:
     now = datetime.now(timezone.utc)
-    territories = dict((await session.execute(select(Territory.code, Territory.id))).tuples().all())
     skipped: list[SkippedImportRow] = []
     parsed: list[_Row] = []
     seen: set[tuple[str, str, datetime]] = set()
@@ -98,26 +108,40 @@ async def import_keywords(
             continue
         seen.add(identity)
         parsed.append(row)
+    return parsed, skipped
 
-    trackings, new = await _track(session, app_id, parsed)
+
+async def _wait_for_other_imports(session: AsyncSession, app_id: int) -> None:
+    """Two imports of one app at once would both insert the same rows. An update that changes nothing
+    locks the app on PostgreSQL and also on SQLite, which ignores FOR UPDATE."""
+    await session.execute(
+        update(App).where(App.id == app_id).values(updated_at=App.updated_at),
+        execution_options={"synchronize_session": False},
+    )
+
+
+async def import_keywords(
+    session: AsyncSession, app_id: int, rows: Sequence[KeywordImportRow],
+) -> KeywordImportOut:
+    """Track the keywords and store what was measured. The caller has checked who owns the app."""
+    territories = dict((await session.execute(select(Territory.code, Territory.id))).tuples().all())
+    parsed, skipped = _parse_all(rows, territories)
+
+    await _wait_for_other_imports(session, app_id)
+    trackings, added = await _track(session, app_id, parsed)
     changed = await _store_ranks(session, parsed, trackings, territories)
     changed |= await _store_scores(session, app_id, parsed, trackings)
-
-    added = {row.key for row in parsed} & new
-    updated = {
-        row.key for i, row in enumerate(parsed) if i in changed
-    } - added
     return KeywordImportOut(
         added=len(added),
-        updated=len(updated),
-        unchanged=len({row.key for row in parsed} - added - updated),
+        updated=len(changed - added),
+        unchanged=len({row.key for row in parsed} - added - changed),
         skipped=skipped,
     )
 
 
 async def _track(
     session: AsyncSession, app_id: int, rows: Sequence[_Row],
-) -> tuple[dict[tuple[str, str], KeywordTracking], set[tuple[str, str]]]:
+) -> tuple[dict[_KeywordKey, KeywordTracking], set[_KeywordKey]]:
     """The tracking of every row's keyword, and which of them are new."""
     existing = (await session.execute(
         select(KeywordTracking)
@@ -128,14 +152,21 @@ async def _track(
         (t.keyword.text.casefold(), canonical_locale(t.keyword.locale)): t for t in existing
     }
     missing = {row.key: row for row in reversed(rows) if row.key not in trackings}
+    if missing:
+        # Another app's import can add the same shared keyword. Sorted, so that two never deadlock.
+        texts = sorted({(row.text, row.locale) for row in missing.values()})
+        await session.execute(
+            _dialect_insert(session)(Keyword.__table__)
+            .values([{"text": text, "locale": locale} for text, locale in texts])
+            .on_conflict_do_nothing(index_elements=["text", "locale"])
+        )
     known = {
         (k.text, k.locale): k for k in (await session.execute(
             select(Keyword).where(Keyword.text.in_({row.text for row in missing.values()}))
         )).scalars()
     }
     for key, row in missing.items():
-        keyword = known.get((row.text, row.locale)) or Keyword(text=row.text, locale=row.locale)
-        trackings[key] = KeywordTracking(app_id=app_id, keyword=keyword)
+        trackings[key] = KeywordTracking(app_id=app_id, keyword=known[(row.text, row.locale)])
         session.add(trackings[key])
     await session.flush()
     return trackings, set(missing)
@@ -144,51 +175,79 @@ async def _track(
 async def _store_ranks(
     session: AsyncSession,
     rows: Sequence[_Row],
-    trackings: dict[tuple[str, str], KeywordTracking],
+    trackings: dict[_KeywordKey, KeywordTracking],
     territories: dict[str, int],
-) -> set[int]:
-    ranked = {i: row for i, row in enumerate(rows) if row.source.rank is not None}
+) -> set[_KeywordKey]:
+    """The keywords whose stored ranks changed."""
+    ranked = [row for row in rows if row.source.rank is not None]
     stored = {
         (r.tracking_id, r.territory_id, r.recorded_at): r for r in (await session.execute(
             select(KeywordRanking).where(
-                KeywordRanking.tracking_id.in_({trackings[row.key].id for row in ranked.values()}),
-                KeywordRanking.recorded_at.in_({row.day for row in ranked.values()}),
+                KeywordRanking.tracking_id.in_({trackings[row.key].id for row in ranked}),
+                KeywordRanking.recorded_at.in_({row.day for row in ranked}),
             )
         )).scalars()
     }
-    changed: set[int] = set()
-    for i, row in ranked.items():
+    changed: set[_KeywordKey] = set()
+    for row in ranked:
         rank = None if row.source.rank >= NOT_RANKED else row.source.rank
-        identity = (trackings[row.key].id, territories[row.store], row.day)
-        before = stored.get(identity)
+        tracking_id, territory_id = trackings[row.key].id, territories[row.store]
+        before = stored.get((tracking_id, territory_id, row.day))
         if before is None:
-            tracking_id, territory_id, recorded_at = identity
             session.add(KeywordRanking(
-                tracking_id=tracking_id, territory_id=territory_id, rank=rank, recorded_at=recorded_at,
+                tracking_id=tracking_id, territory_id=territory_id, rank=rank, recorded_at=row.day,
             ))
         elif before.rank != rank:
             before.rank = rank
         else:
             continue
-        changed.add(i)
+        changed.add(row.key)
     await session.flush()
     return changed
+
+
+def _merge_score(row: _Row, text: str, before: KeywordIntelCache | None) -> KeywordIntel | None:
+    """What to write over the stored measurement; ``None`` if it is newer or says the same."""
+    intel = KeywordIntel(
+        keyword=text, locale=row.store, source=IMPORT_SOURCE,
+        volume_score=row.source.popularity, difficulty_score=row.source.difficulty,
+        fetched_at=row.day,
+    )
+    if before is None:
+        return intel
+    adds_popularity = before.volume_score is None and row.source.popularity is not None
+    if before.fetched_at > row.day and not adds_popularity:
+        return None
+    if intel.volume_score is None and before.volume_score is not None:
+        # The date says how old the popularity is, and this one is not new.
+        intel.volume_score, intel.fetched_at = before.volume_score, before.fetched_at
+    if intel.difficulty_score is None:
+        intel.difficulty_score = before.difficulty_score
+    unchanged = (before.volume_score, before.difficulty_score, before.fetched_at) == (
+        intel.volume_score, intel.difficulty_score, intel.fetched_at,
+    )
+    return None if unchanged else intel
+
+
+def _recency(row: _Row) -> tuple[bool, datetime]:
+    return row.source.popularity is not None, row.day
 
 
 async def _store_scores(
     session: AsyncSession,
     app_id: int,
     rows: Sequence[_Row],
-    trackings: dict[tuple[str, str], KeywordTracking],
-) -> set[int]:
-    """The cache holds one row per keyword and store, so only the newest measurement is kept."""
-    newest: dict[tuple[str, str], int] = {}
-    for i, row in enumerate(rows):
+    trackings: dict[_KeywordKey, KeywordTracking],
+) -> set[_KeywordKey]:
+    """The keywords whose stored scores changed. The cache holds one row per keyword and store,
+    so only the newest measurement is kept, one with a popularity before one without."""
+    newest: dict[tuple[str, str], _Row] = {}
+    for row in rows:
         if row.source.popularity is None and row.source.difficulty is None:
             continue
         identity = (trackings[row.key].keyword.text, row.store)
-        if identity not in newest or rows[newest[identity]].day < row.day:
-            newest[identity] = i
+        if identity not in newest or _recency(newest[identity]) < _recency(row):
+            newest[identity] = row
     stored = {
         (r.keyword, r.locale): r for r in (await session.execute(
             select(KeywordIntelCache).where(
@@ -196,26 +255,12 @@ async def _store_scores(
             )
         )).scalars()
     }
-    writes: dict[int, KeywordIntel] = {}
-    for (text, store), i in newest.items():
-        row, before = rows[i], stored.get((text, store))
-        intel = KeywordIntel(
-            keyword=text, locale=store, source=IMPORT_SOURCE,
-            volume_score=row.source.popularity, difficulty_score=row.source.difficulty,
-            fetched_at=row.day,
-        )
-        if before is not None:
-            if before.fetched_at > row.day:
-                continue
-            if intel.volume_score is None and before.volume_score is not None:
-                # The date says how old the popularity is, and this one is not new.
-                intel.volume_score, intel.fetched_at = before.volume_score, before.fetched_at
-            if intel.difficulty_score is None:
-                intel.difficulty_score = before.difficulty_score
-            if (before.volume_score, before.difficulty_score, before.fetched_at) == (
-                intel.volume_score, intel.difficulty_score, intel.fetched_at,
-            ):
-                continue
-        writes[i] = intel
-    await upsert_intel(session, app_id, list(writes.values()))
-    return set(writes)
+    writes: list[KeywordIntel] = []
+    changed: set[_KeywordKey] = set()
+    for (text, store), row in newest.items():
+        intel = _merge_score(row, text, stored.get((text, store)))
+        if intel is not None:
+            writes.append(intel)
+            changed.add(row.key)
+    await upsert_intel(session, app_id, writes)
+    return changed

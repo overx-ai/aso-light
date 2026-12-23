@@ -18,6 +18,7 @@ import { useCrossLocalization, useImportKeywords } from "@/lib/hooks";
 import { MAX_IMPORT_ROWS, parseKeywordImport } from "./keywordImport";
 
 const SHOWN_PROBLEMS = 10;
+const DEFAULT_STORE = "US";
 
 interface KeywordImportModalProps {
   appId: string;
@@ -31,12 +32,15 @@ export default function KeywordImportModal({
   onClose,
 }: KeywordImportModalProps) {
   const [text, setText] = useState("");
-  const [store, setStore] = useState("US");
+  const [store, setStore] = useState(DEFAULT_STORE);
   const importMutation = useImportKeywords();
   const { data: storefrontLocales } = useCrossLocalization();
   const stores = useMemo(
     () => [
-      ...new Set(["US", ...(storefrontLocales ?? []).map((e) => e.territory_code)]),
+      ...new Set([
+        DEFAULT_STORE,
+        ...(storefrontLocales ?? []).map((e) => e.territory_code),
+      ]),
     ],
     [storefrontLocales],
   );
@@ -53,6 +57,7 @@ export default function KeywordImportModal({
   };
 
   const close = () => {
+    if (importMutation.isPending) return;
     importMutation.reset();
     setText("");
     onClose();
@@ -64,12 +69,12 @@ export default function KeywordImportModal({
       onClose={close}
       title="Import keywords"
       size="lg"
-      closeOnClickOutside={!importMutation.isPending}
     >
       <Stack gap="md">
         <Text size="sm" c="dimmed">
           Paste keywords separated by commas or lines, or a CSV whose first line
-          names its columns: keyword, store, popularity, difficulty, rank, date.
+          names its columns: keyword, store, popularity, difficulty, rank, date
+          (2026-12-31).
           Importing the same keywords again changes nothing.
         </Text>
         <Textarea
@@ -91,7 +96,7 @@ export default function KeywordImportModal({
             value={store}
             onChange={(value) => {
               importMutation.reset();
-              setStore(value ?? "US");
+              setStore(value ?? DEFAULT_STORE);
             }}
             disabled={importMutation.isPending}
           />

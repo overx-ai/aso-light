@@ -127,3 +127,4 @@ updated: 2026-12-23
 | B-068 | A revoked Apple Ads key gives a bare 500 when negative keywords are changed: `ASAClient.from_credential` is outside the `try` (api/v1/asa_app.py, mcp/tools/asa.py) | Backend | low | bug 125 review 2026-12-23 |
 | B-069 | A failed removal of a negative keyword shows nothing (`useRemoveNegativeKeyword` in lib/hooks.ts has no `onError`) | Frontend | low | bug 125 review 2026-12-23 |
 | B-070 | A typed name that RevenueCat already has fails on every retry without advice: on a 409 from `create_new_product`, say "rename the other product in RevenueCat, then retry" (services/revenuecat/swap.py). Also trim `CloneRequest.new_name` (schemas/clone.py) | Backend | low | bug 131 review 2026-12-23 |
+| B-071 | `listing_gaps` and `keywords_list_for_app` have no limit: about 1,760 tracked terms make very large answers for an AI agent. Add a limit and an offset; belongs with spec 034 | Backend | medium | story 001 review 2026-12-23 |

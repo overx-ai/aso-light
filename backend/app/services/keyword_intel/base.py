@@ -105,47 +105,36 @@ async def upsert_intel(
 ) -> int:
     """Insert/update one ``keyword_intel_cache`` row per intel.
 
-    Per-row delete-then-insert (rather than a dialect-specific ON CONFLICT)
-    keeps the helper portable between SQLite-dev and Postgres-prod. Volume
-    per call is bounded by the provider's batch size, so the cost is fine.
+    One read, then plain ORM writes (rather than a dialect-specific ON
+    CONFLICT), keeps the helper portable between SQLite-dev and Postgres-prod.
     Returns the number of rows written.
     """
     if not rows:
         return 0
     written = 0
     now = datetime.now(timezone.utc)
-    for r in rows:
-        existing = await session.execute(
+    stored = {
+        (row.keyword, row.locale, row.source): row for row in (await session.execute(
             select(KeywordIntelCache).where(
                 KeywordIntelCache.app_id == app_id,
-                KeywordIntelCache.keyword == r.keyword,
-                KeywordIntelCache.locale == r.locale,
-                KeywordIntelCache.source == r.source,
+                KeywordIntelCache.source.in_({r.source for r in rows}),
             )
-        )
-        row = existing.scalar_one_or_none()
+        )).scalars()
+    }
+    for r in rows:
+        key = (r.keyword, r.locale, r.source)
+        row = stored.get(key)
         if row is None:
-            session.add(
-                KeywordIntelCache(
-                    app_id=app_id,
-                    keyword=r.keyword,
-                    locale=r.locale,
-                    source=r.source,
-                    volume_score=r.volume_score,
-                    difficulty_score=r.difficulty_score,
-                    raw_score=r.raw_score,
-                    popularity_source=r.popularity_source,
-                    extra=r.extra or None,
-                    fetched_at=r.fetched_at or now,
-                )
+            row = stored[key] = KeywordIntelCache(
+                app_id=app_id, keyword=r.keyword, locale=r.locale, source=r.source,
             )
-        else:
-            row.volume_score = r.volume_score
-            row.difficulty_score = r.difficulty_score
-            row.raw_score = r.raw_score
-            row.popularity_source = r.popularity_source
-            row.extra = r.extra or None
-            row.fetched_at = r.fetched_at or now
+            session.add(row)
+        row.volume_score = r.volume_score
+        row.difficulty_score = r.difficulty_score
+        row.raw_score = r.raw_score
+        row.popularity_source = r.popularity_source
+        row.extra = r.extra or None
+        row.fetched_at = r.fetched_at or now
         written += 1
     await session.flush()
     return written

@@ -248,6 +248,10 @@ on the Keywords page. Up to 500 rows per call: `keyword`, `store`, and optionall
 | An imported rank gets the start of its UTC day as its time | No marker column needed: one row per keyword, country and day, and a live check of the same day stays the current rank |
 | The keyword is tracked in the store's main language (`main_locale`), the rank keeps the store | Austria and Germany share the `de-DE` keyword |
 | `uk` means the United Kingdom, `ua` Ukraine; rank 1000 is Astro's "not ranked" | Bad rows are skipped with a reason, the rest is imported |
+| Imports of one app take turns | Two at once would both insert the same rank |
+
+Known gap: for stores whose main language belongs to another store (Austria, Belgium, most English ones) the list shows the
+popularity of the home store ([bug 136](bugs/136-the-keyword-list-mixes-countries.md)).
 
 ### How good the audience score is
 

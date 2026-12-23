@@ -169,7 +169,7 @@ async def list_tracked_keywords(
                 selectinload(KeywordTracking.rankings),
             )
             .where(KeywordTracking.app_id == app_id)
-            .order_by(KeywordTracking.created_at.desc())
+            .order_by(KeywordTracking.created_at.desc(), KeywordTracking.id.desc())
         )
         trackings = result.scalars().all()
         popularity = await tracked_popularity(session, app_id, trackings)

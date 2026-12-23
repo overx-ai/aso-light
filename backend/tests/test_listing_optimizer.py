@@ -25,7 +25,7 @@ from app.services.keyword_intel.tokenize import words
 from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.listing.errors import ListingNotBrainstormedError, NoProposalDraftError
 from app.services.listing.proposals import is_valid_proposal, parse_proposals
-from app.services.listing.service import ListingOptimizerService
+from app.services.listing.service import MISSING_MIN_VALUE, ListingOptimizerService
 from app.services.metadata.coloring import classify_keyword
 from app.services.metadata.translate import (
     PROPOSALS_FIELD_KIND,
@@ -223,6 +223,19 @@ def test_failed_hints_do_not_stop_the_scoring_and_keep_the_stored_variant():
         kept = [v for v in before if v.source_term == keyword.text]
         assert kept and kept == [v for v in stored.variants if v.source_term == keyword.text]
         assert {v.score for v in fresh.variants if v.source_term == keyword.text} == {None}
+    run_async(go())
+
+
+def test_an_underserved_term_is_missing_despite_its_low_value():
+    async def go():
+        app_id = await _seed()
+        async with async_session_factory() as session:
+            app = await session.get(App, app_id)
+            fresh = await _service(session, app).brainstorm()
+            stored = await _service(session, app).stored_brainstorm()
+        for out in (fresh, stored):
+            values = [t.value for t in out.missing if t.underserved]
+            assert values and max(values) < MISSING_MIN_VALUE
     run_async(go())
 
 

@@ -37,6 +37,7 @@ from app.services.keyword_intel.base import (
     IMPORT_SOURCE,
     KeywordIntel,
     KeywordIntelProvider,
+    PopularityRow,
     pick_popularity,
     pick_popularity_row,
 )
@@ -512,13 +513,14 @@ def popularity_of(
 
 
 async def cached_popularity(session: AsyncSession, app_id: int, storefront: str) -> CachedRows:
-    """The app's stored rows that ``pick_popularity`` prefers over a live score, by folded term."""
+    """The app's stored rows that ``pick_popularity`` prefers over a live score, by folded term.
+    Oldest first: among spellings that differ in case, it takes the last row of a source."""
     rows = await session.execute(
         select(KeywordIntelCache).where(
             KeywordIntelCache.app_id == app_id,
             KeywordIntelCache.source.in_(STORED_POPULARITY_SOURCES),
             KeywordIntelCache.locale == storefront,
-        )
+        ).order_by(KeywordIntelCache.fetched_at)
     )
     by_term: dict[str, list[KeywordIntelCache]] = {}
     for row in rows.scalars():
@@ -528,13 +530,13 @@ async def cached_popularity(session: AsyncSession, app_id: int, storefront: str)
 
 async def tracked_popularity(
     session: AsyncSession, app_id: int, trackings: Iterable[KeywordTracking],
-) -> dict[int, KeywordIntel | KeywordIntelCache]:
+) -> dict[int, PopularityRow]:
     """The cached row to believe for each tracking of the app, by tracking id."""
-    by_term: dict[tuple[str, str], list[KeywordIntel | KeywordIntelCache]] = {}
+    by_term: dict[tuple[str, str], list[PopularityRow]] = {}
     for row in (await session.execute(select(KeywordIntelCache).where(
         KeywordIntelCache.app_id == app_id,
         KeywordIntelCache.source.in_((*STORED_POPULARITY_SOURCES, SOURCE_NAME)),
-    ))).scalars():
+    ).order_by(KeywordIntelCache.fetched_at))).scalars():
         rows = by_term.setdefault((row.keyword.casefold(), row.locale), [])
         if row.source == SOURCE_NAME:
             # The row's own score may be Apple's at the time; the audience is kept beside it.
@@ -545,7 +547,7 @@ async def tracked_popularity(
         else:
             rows.append(row)
     now = datetime.now(timezone.utc)
-    picked: dict[int, KeywordIntel | KeywordIntelCache] = {}
+    picked: dict[int, PopularityRow] = {}
     for tracking in trackings:
         key = (tracking.keyword.text.casefold(), storefront_for_locale(tracking.keyword.locale))
         row = pick_popularity_row(by_term.get(key, ()), now)
@@ -607,12 +609,13 @@ def _keep_last_known(row: KeywordIntel, stored: KeywordIntelCache | None) -> Non
         return
     if row.volume_score is None:
         row.volume_score, row.popularity_source = stored.volume_score, stored.popularity_source
-        row.fetched_at = stored.fetched_at
     if row.raw_score is None:
         row.raw_score = stored.raw_score
     if row.difficulty_score is None:
         row.difficulty_score = stored.difficulty_score
         row.extra = stored.extra or row.extra
+        # The kept audience is as old as that, also beside a new popularity from Apple.
+        row.fetched_at = stored.fetched_at
 
 
 class FreeIntelProvider(KeywordIntelProvider):

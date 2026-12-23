@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -98,6 +99,17 @@ def test_the_same_import_twice_changes_nothing_the_second_time(dated):
     run_async(go())
 
 
+def test_simultaneous_imports_store_everything_once():
+    async def go():
+        world, other = await _world(), await _world()
+        rows = [{"keyword": f"parallel {i}", "store": "us", "rank": 7, "popularity": 40} for i in range(3)]
+        outs = await asyncio.gather(world.load(*rows), world.load(*rows), other.load(*rows))
+        assert sorted(_counts(out) for out in outs) == [(0, 0, 3, 0), (3, 0, 0, 0), (3, 0, 0, 0)]
+        assert (await world.count_ranks(), await other.count_ranks()) == (3, 3)
+
+    run_async(go())
+
+
 @pytest.mark.parametrize("recorded_at", [LAST_MONTH, None])
 def test_an_import_after_a_live_check_leaves_the_live_rank_current(recorded_at):
     async def go():
@@ -156,12 +168,15 @@ def test_uk_is_the_united_kingdom_and_bad_rows_are_skipped_with_a_reason():
             {"keyword": "x", "store": "us", "rank": 0},
             {"keyword": "x", "store": "us", "recorded_at": NOW + timedelta(days=3)},
             {"keyword": "Breathe", "store": "gb", "rank": 4},
+            {"keyword": "x", "store": "us", "recorded_at": "0001-01-01T00:00:00+05:00"},
+            {"keyword": "x\x00", "store": "us"},
         )
-        assert _counts(out) == (2, 0, 0, 7)
+        assert _counts(out) == (2, 0, 0, 9)
         assert [(s.row, s.reason) for s in out.skipped] == [
             (3, "empty keyword"), (4, "longer than 255 characters"), (5, "unknown store 'zz'"),
             (6, "popularity must be between 0 and 100"), (7, "rank must be 1 or more"),
             (8, "recorded_at is in the future"), (9, "repeated in this import"),
+            (10, "recorded_at is out of range"), (11, "unreadable characters"),
         ]
         listed = await world.listed()
         assert {k: v.keyword.locale for k, v in listed.items()} == {"breathe": "en-GB", "дихання": "uk"}
@@ -202,6 +217,21 @@ def test_the_list_shows_the_import_above_the_floor_and_the_audience_below_it():
         listed = await world.listed()
         shown = {k: (v.keyword.popularity, v.keyword.popularity_source) for k, v in listed.items()}
         assert shown == {"focus": (48, "import"), "focus timer": (31, "audience")}
+
+    run_async(go())
+
+
+def test_a_newer_difficulty_does_not_hide_an_older_popularity():
+    async def go():
+        world = await _world()
+        difficulty = {"keyword": "calm", "store": "us", "difficulty": 50}
+        popularity = {"keyword": "calm", "store": "us", "popularity": 40, "recorded_at": NOW - timedelta(days=5)}
+        await world.load(difficulty)
+        await world.load(popularity)
+        await world.load(popularity | {"keyword": "yoga"}, difficulty | {"keyword": "yoga"})
+        listed = await world.listed()
+        assert [listed[k].keyword.popularity for k in ("calm", "yoga")] == [40, 40]
+        assert listed["calm"].keyword.popularity_updated_at.date() == (NOW - timedelta(days=5)).date()
 
     run_async(go())
 

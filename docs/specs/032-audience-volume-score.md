@@ -1,10 +1,10 @@
 ---
 id: 032
 title: "Volume score from the ratings of matching apps"
-status: in-progress
+status: done
 priority: p1
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 repo: aso-light
 release:
 story: 001
@@ -15,7 +15,7 @@ tasks: []
 
 # 032 - Volume score from the ratings of matching apps
 
-> **TL;DR** — Will replace the autocomplete-based popularity with a volume estimated from the ratings of apps that match the term. On 70 terms it tracked Apple's popularity at 0.84 against 0.68 today, with no extra Apple calls. Nothing to do.
+> **TL;DR** — Popularity is now estimated from the ratings of apps that match the term, not from autocomplete. On 50 fresh terms it tracked Apple's popularity at 0.80 against 0.70 before, with no extra Apple calls. Nothing to do.
 
 ## Requirements
 
@@ -60,5 +60,5 @@ tasks: []
 - [x] On 40+ fresh terms from another niche (flights or lunar calendar in Astro), correlation is at least 0.75 and beats hints: 0.80 against 0.70 on 50 terms ([docs/010](../010-keyword-intelligence.md#how-good-the-audience-score-is))
 - [x] Scoring a term makes no more `/search` calls than today
 - [x] Niche scan results do not change when a search returns 50 results instead of 10
-- [ ] All tests passing
-- [ ] Code review clean
+- [x] All tests passing
+- [x] Code review clean

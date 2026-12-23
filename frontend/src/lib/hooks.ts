@@ -1303,7 +1303,7 @@ export function useImportKeywords() {
     onSuccess: (_data, { appId }) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.keywords(appId) });
       queryClient.invalidateQueries({
-        queryKey: queryKeys.keywordCoverage(appId),
+        queryKey: queryKeys.keywordCoverage(Number(appId)),
       });
     },
     onError: errorToast("Import failed", "Could not import the keywords."),

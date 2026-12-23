@@ -20,6 +20,10 @@ const COLUMN_NAMES: Record<string, Column> = {
   date: "recorded_at",
 };
 
+// Other forms are ambiguous: Date() reads 01.12.2026 as January, and 12/01/2026 as local midnight,
+// which is the day before in UTC.
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}/;
+
 const NUMBER_COLUMNS = ["popularity", "difficulty", "rank"] as const;
 
 export interface ParsedImport {
@@ -78,7 +82,8 @@ function tableRow(
   }
   if (values.recorded_at) {
     const date = new Date(values.recorded_at);
-    if (Number.isNaN(date.getTime())) return null;
+    if (!ISO_DATE.test(values.recorded_at) || Number.isNaN(date.getTime()))
+      return null;
     row.recorded_at = date.toISOString();
   }
   return row;
@@ -92,8 +97,9 @@ export function parseKeywordImport(
   const clean = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const [firstLine = ""] = clean.trimStart().split("\n");
   const separator = [";", "\t", ","].find((s) => firstLine.includes(s)) ?? ",";
-  const table = splitCells(clean.trimStart(), separator);
-  const columns = table[0].map(columnOf);
+  const table = splitCells(clean, separator);
+  const header = table.findIndex((cells) => cells.some((cell) => cell.trim()));
+  const columns = (table[header] ?? []).map(columnOf);
   if (!columns.includes("keyword")) {
     const seen = new Map<string, KeywordImportRow>();
     for (const cell of splitCells(clean, ",;\t").flat()) {
@@ -108,11 +114,11 @@ export function parseKeywordImport(
 
   const rows: KeywordImportRow[] = [];
   const unreadable: number[] = [];
-  table.slice(1).forEach((cells, i) => {
+  table.slice(header + 1).forEach((cells, i) => {
     if (cells.every((cell) => !cell.trim())) return;
     const row = tableRow(cells, columns, defaultStore);
     if (row) rows.push(row);
-    else unreadable.push(i + 2);
+    else unreadable.push(header + i + 2);
   });
   return { rows, unreadable };
 }

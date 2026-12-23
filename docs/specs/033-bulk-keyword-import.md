@@ -1,7 +1,7 @@
 ---
 id: 033
 title: "Bulk keyword add and import, with Astro popularity and ranks"
-status: in-progress
+status: done
 priority: p1
 created: 2026-12-22
 updated: 2026-12-23
@@ -15,7 +15,7 @@ tasks: []
 
 # 033 - Bulk keyword add and import, with Astro popularity and ranks
 
-> **TL;DR** — Will add one bulk import for keywords with optional popularity, difficulty and rank. Your Astro holds about 1,760 terms for Refresher; ASO-Light tracks none. Afterwards, ask Claude to copy them across.
+> **TL;DR** — Adds one bulk import for keywords with optional popularity, difficulty and rank. Your Astro holds about 1,760 terms for Refresher; ASO-Light tracks none. Ask Claude to copy them across.
 
 ## Requirements
 
@@ -63,5 +63,5 @@ tasks: []
 - [x] Importing last month's rank after a live check leaves the live rank current
 - [x] Another user's app is refused
 - [x] An Astro row with rank 1000 is stored as not ranked
-- [ ] All tests passing
-- [ ] Code review clean
+- [x] All tests passing
+- [x] Code review clean

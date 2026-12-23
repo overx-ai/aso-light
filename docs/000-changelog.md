@@ -12,6 +12,15 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Added — keyword popularity from app ratings, and bulk import (2026-12-23, story 001)
+- Popularity without Apple Ads data comes from the ratings of apps that carry the term in their title. On 50 fresh terms it followed Apple's own value at 0.80 against 0.70 before ([spec 032](specs/032-audience-volume-score.md)).
+- Import up to 500 keywords at once with popularity, difficulty and ranks, on the Keywords page or through the MCP tool `keywords_import` ([spec 033](specs/033-bulk-keyword-import.md)). The list shows where each popularity comes from.
+- "Underserved" marks terms that people type while hardly any used app serves them.
+
+### Fixed — rank change and table styles (2026-12-23, story 001)
+- Rank change compares ranks of one country only, and the newest rank is chosen by date.
+- The stylesheet of the table component was missing, so tables showed "nothing here" next to their rows. The keyword list has pages now.
+
 ### Fixed — a clone gets its own name in RevenueCat (2026-12-23)
 - Without a typed name, a clone asked RevenueCat to use the name of the old product, although names have to be unique there. It uses the new product id now ([bug 131](bugs/131-revenuecat-gets-the-name-of-the-old-product.md)).
 
