@@ -1,10 +1,10 @@
 ---
 id: 027
 title: "Daily unattended sync job"
-status: approved
+status: done
 priority: p1
 created: 2026-12-02
-updated: 2026-12-22
+updated: 2026-12-23
 repo: aso-light
 source: review 2026-12-02
 release:
@@ -16,7 +16,7 @@ tasks: []
 
 # 027 - Daily unattended sync job
 
-> **TL;DR** — Will add one command that refreshes every app's local data once a day (prices, keyword rankings, analytics, visibility watches) and a launchd plist to run it, so the dashboard and growth rules stop depending on someone pressing Sync.
+> **TL;DR** — One command refreshes prices, analytics, keyword ranks and visibility watches of every App Store app. It runs daily only after you turn it on with `make install-sync`; `make uninstall-sync` turns it off.
 
 ## Requirements
 
@@ -43,11 +43,11 @@ tasks: []
 
 | ID | Description | Agent | Depends On | Status | Files |
 |----|-------------|-------|------------|--------|-------|
-| T1 | `daily_sync` job composing the existing sync services, with per-app error isolation | dev | - | pending | backend/app/jobs/daily_sync.py, backend/app/jobs/__init__.py, backend/tests/test_daily_sync.py |
-| T2 | launchd plist and Makefile targets | ops | T1 | pending | ops/ai.overx.aso-sync.plist, Makefile |
+| T1 | `daily_sync` job composing the existing sync services, with per-app error isolation | dev | - | done | backend/app/jobs/daily_sync.py, backend/app/jobs/__init__.py, backend/tests/test_daily_sync.py |
+| T2 | launchd plist and Makefile targets | ops | T1 | done | ops/ai.overx.aso-sync.plist, Makefile |
 
 ## Acceptance Criteria
 
-- [ ] With two apps where the first one's price sync raises, the second app is still synced and the exit code is 1
-- [ ] The plist contains no absolute user path in the repo
-- [ ] Ranking and visibility calls are awaited one at a time
+- [x] With two apps where the first one's price sync raises, the second app is still synced and the exit code is 1
+- [x] The plist contains no absolute user path in the repo
+- [x] Ranking and visibility calls are awaited one at a time

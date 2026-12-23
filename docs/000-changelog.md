@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Added — daily sync without anyone pressing Sync (2026-12-23)
+- `make sync-daily` refreshes prices, analytics, keyword ranks and visibility watches of every App Store app; `make install-sync` runs it every day at 4:30 on a Mac, `make uninstall-sync` stops that ([spec 027](specs/027-daily-unattended-sync.md)). A failure in one app does not stop the others. Searches are 3.5 seconds apart, so Apple does not block the address.
+
 ### Fixed — a planned price showed as today's (2026-12-23)
 - Opening the prices of an in-app purchase shows and stores only the prices in effect today, and removes stored prices Apple no longer lists ([bug 073](bugs/073-iap-price-read-caches-scheduled-prices.md), [spec 037](specs/037-shared-price-sync-service.md)). The MCP tool `pricing_get_iap_prices` is no longer marked read-only, so clients may ask before running it.
 
