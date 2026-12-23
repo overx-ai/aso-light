@@ -335,16 +335,20 @@ def test_a_failed_copy_onto_an_approved_product_is_named_and_not_repeated(world)
     assert world.rc.writes == []
 
 
-def test_a_failed_archive_is_repeated_alone_after_the_approval(world):
+@pytest.mark.parametrize(("state", "package", "status"), [
+    ("WAITING_FOR_REVIEW", "prod_sub", "partial"), (APPROVED, "prod_new", "done"),
+])
+def test_a_failed_archive_is_repeated_alone(world, state, package, status):
     world.apple.fail("archive_source")
     failed = world.clone()
     world.apple.recover()
+    world.apple.state = state
 
     op = world.retry(failed)
 
     assert [name for name, on in world.apple.scopes[-1].items() if on] == ["auto_archive"]
-    assert world.rc.packages["pkg_sub"] == ["prod_new"]
-    assert op.status == "done"
+    assert world.rc.packages["pkg_sub"] == [package]
+    assert op.status == status
 
 
 class _ApprovedTarget(_Pricing):

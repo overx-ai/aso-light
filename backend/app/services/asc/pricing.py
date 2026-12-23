@@ -260,17 +260,44 @@ class ASCPricingService:
 
         return result
 
-    async def has_monthly_plan(self, subscription_id: str) -> bool:
-        """Whether Apple holds a price for the monthly plan with a 12-month commitment."""
-        response = await self.client._get(
+    async def monthly_plan_territories(self, subscription_id: str, on: str | None = None) -> set[str]:
+        """Alpha-3 codes where Apple sells the monthly plan with a 12-month commitment: both
+        priced and available there. With ``on``, an ISO day, a price that starts later does not
+        count.
+
+        Raises on an incomplete answer: read as "no plan", it would let a clone take the
+        product off sale.
+        """
+        incomplete = ASCAPIError(502, {"errors": [{"detail": LISTING_INCOMPLETE_DETAIL}]})
+        prices, _ = await self._all_pages(await self.client._get(
             f"/subscriptions/{subscription_id}/prices",
-            params={"filter[planType]": MONTHLY_PLAN, "limit": 1},
-        )
-        prices = response.get("data") if isinstance(response, dict) else None
-        if not isinstance(prices, list):
-            # Read as "no plan", this would let a clone take the product off sale.
-            raise ASCAPIError(502, {"errors": [{"detail": LISTING_INCOMPLETE_DETAIL}]})
-        return bool(prices)
+            params={"filter[planType]": MONTHLY_PLAN, "include": "territory", "limit": 200},
+        ))
+        priced = {
+            self._price_territory(price) for price in prices
+            if on is None or (price.get("attributes", {}).get("startDate") or on) <= on
+        }
+        if None in priced:
+            raise incomplete
+        if not priced:
+            return set()
+
+        listed, _ = await self._all_pages(await self.client._get(
+            f"/subscriptions/{subscription_id}/planAvailabilities", params={"limit": 200},
+        ))
+        plans = [
+            plan["id"] for plan in listed
+            if plan.get("attributes", {}).get("planType") == MONTHLY_PLAN
+        ]
+        if not plans:
+            raise incomplete
+        available: set[str] = set()
+        for plan_id in plans:
+            territories, _ = await self._all_pages(await self.client._get(
+                f"/subscriptionPlanAvailabilities/{plan_id}/availableTerritories", params={"limit": 200},
+            ))
+            available |= {territory["id"] for territory in territories}
+        return priced & available
 
     async def get_subscription_price_territories(
         self, subscription_id: str,

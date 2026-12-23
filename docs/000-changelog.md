@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — the old product waits for the whole monthly plan (2026-12-23)
+- A clone takes the old subscription off sale only when the new one sells the monthly plan in all its countries; up to five missing ones are named. If the old product still sells the plan afterwards, the step says so, and a retry runs only the archive ([bug 119](bugs/119-archive-checks-the-monthly-plan-by-price-only.md)).
+
 ### Fixed — a copy before every migration (2026-12-23)
 - The local SQLite database is copied to `aso_light.db.before-migration-…` before its version changes; the first copy of each of the last three versions and the newest one stay. `alembic downgrade base` is refused while the database holds an account ([bug 118](bugs/118-a-migration-can-empty-the-database-without-a-backup.md)).
 - Copies of a database are ignored by git.

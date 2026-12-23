@@ -77,8 +77,8 @@ class _Pricing:
             raise ASCAPIError(409, {"errors": []})
         self.availability_posts.append((subscription_id, available_alpha3_codes))
 
-    async def has_monthly_plan(self, asc_id: str) -> bool:
-        return False
+    async def monthly_plan_territories(self, asc_id: str, on: str | None = None) -> set[str]:
+        return set()
 
     async def get_subscription_review_screenshot(self, asc_id: str) -> dict:
         return {"attributes": {}}

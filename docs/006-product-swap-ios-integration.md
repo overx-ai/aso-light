@@ -55,7 +55,8 @@ with the number of waiting packages, and the operation is `partial`. Submit the
 new product, and after the approval retry the operation: `clone_retry_operation`,
 or reopen the clone window on the old product and open the unfinished operation.
 A retry of an operation whose App Store Connect steps all completed writes nothing
-at Apple. A retry after a failed App Store Connect step runs the clone again, but
+at Apple. If only the archive failed, the retry runs just the archive, before and after
+the approval. A retry after any other failed App Store Connect step runs the clone again, but
 never onto a product that is approved by then: only the archive of the old
 subscription can still run. Any other unfinished step gives a 409 that names it, and
 has to be finished in App Store Connect. The exception is the price or screenshot step of
@@ -100,8 +101,12 @@ window or REST ([bug 103](bugs/103-clone-sends-free-trial-without-its-country.md
 A subscription that also sells the monthly plan with a 12-month commitment is not
 archived either, because a clone does not copy that plan. The result has a skipped
 `monthly_plan` step and a warning, and the operation is `partial`. Create the plan and
-its offers on the new product in App Store Connect, then call `clone_retry_operation`:
-it runs only the archive and the RevenueCat part. Do this before Apple approves the
+its offers on the new product in App Store Connect, in every country where the old one
+sells it, then call `clone_retry_operation`. It runs only the archive and the RevenueCat
+part. If countries are still missing, the old product stays on sale and the result names
+up to five of them ([bug 119](bugs/119-archive-checks-the-monthly-plan-by-price-only.md)).
+If the old product still sells the plan after the archive, `archive_source` is `failed`:
+take that plan off sale in App Store Connect, then retry. Create the plan before Apple approves the
 new product, because the RevenueCat packages move after the approval with or without
 the plan.
 

@@ -13,6 +13,7 @@ from app.services.asc.clone import (
     MONTHLY_PLAN_NOT_COPIED_DETAIL,
     MONTHLY_PLAN_UNKNOWN_DETAIL,
     SubscriptionCloner,
+    _apple_today,
 )
 from app.services.asc.errors import ASCAPIError
 from app.services.asc.pricing import ASCPricingService
@@ -33,15 +34,28 @@ PLAN_STEPS = [
 
 
 class _PlanPricing(_Pricing):
-    def __init__(self, *sold_monthly: str, unreadable: str | None = None) -> None:
+    def __init__(
+        self, *source: str, target: tuple[str, ...] = (), unreadable: str | None = None,
+        archive_covers_plan: bool = True,
+    ) -> None:
         super().__init__()
-        self.sold_monthly = sold_monthly
+        self.sold = {SOURCE_ASC_ID: set(source), TARGET_ASC_ID: set(target)}
         self.unreadable = unreadable
+        self.archive_covers_plan = archive_covers_plan
+        self.asked_on: dict[str, str | None] = {}
 
-    async def has_monthly_plan(self, asc_id: str) -> bool:
+    async def monthly_plan_territories(self, asc_id: str, on: str | None = None) -> set[str]:
         if asc_id == self.unreadable:
             raise ASCAPIError(500, {"errors": []})
-        return asc_id in self.sold_monthly
+        self.asked_on[asc_id] = on
+        return self.sold[asc_id]
+
+    async def create_subscription_availability(
+        self, subscription_id: str, available_alpha3_codes: list[str], **kwargs,
+    ) -> None:
+        await super().create_subscription_availability(subscription_id, available_alpha3_codes, **kwargs)
+        if subscription_id == SOURCE_ASC_ID and self.archive_covers_plan:
+            self.sold[SOURCE_ASC_ID] = set()
 
 
 async def _clone(pricing: _PlanPricing, **scope: bool) -> dict:
@@ -51,7 +65,7 @@ async def _clone(pricing: _PlanPricing, **scope: bool) -> dict:
 
 
 async def test_a_source_with_the_monthly_plan_stays_on_sale():
-    pricing = _PlanPricing(SOURCE_ASC_ID)
+    pricing = _PlanPricing("USA")
     result = await _clone(pricing)
 
     assert (SOURCE_ASC_ID, []) not in pricing.availability_posts
@@ -61,7 +75,7 @@ async def test_a_source_with_the_monthly_plan_stays_on_sale():
 
 @pytest.mark.parametrize("unreadable", [SOURCE_ASC_ID, TARGET_ASC_ID])
 async def test_an_unreadable_plan_leaves_the_source_on_sale(unreadable):
-    pricing = _PlanPricing(SOURCE_ASC_ID, unreadable=unreadable)
+    pricing = _PlanPricing("USA", unreadable=unreadable)
     result = await _clone(pricing)
 
     assert (SOURCE_ASC_ID, []) not in pricing.availability_posts
@@ -71,7 +85,7 @@ async def test_an_unreadable_plan_leaves_the_source_on_sale(unreadable):
 
 
 async def test_the_source_is_archived_once_the_new_product_has_the_plan():
-    pricing = _PlanPricing(SOURCE_ASC_ID, TARGET_ASC_ID)
+    pricing = _PlanPricing("USA", target=("USA", "DEU"))
     result = await _clone(pricing)
 
     assert (SOURCE_ASC_ID, []) in pricing.availability_posts
@@ -79,31 +93,92 @@ async def test_the_source_is_archived_once_the_new_product_has_the_plan():
 
 
 async def test_a_clone_without_archive_names_the_plan_too():
-    result = await _clone(_PlanPricing(SOURCE_ASC_ID), auto_archive=False)
+    result = await _clone(_PlanPricing("USA"), auto_archive=False)
 
     assert result["steps"][-1] == PLAN_STEPS[0]
 
 
-class _PriceClient:
-    def __init__(self, answer: dict) -> None:
-        self.answer = answer
+async def test_a_plan_in_fewer_countries_keeps_the_source_on_sale_and_names_them():
+    pricing = _PlanPricing("USA", "DEU", "FRA", target=("USA",))
+    result = await _clone(pricing)
+
+    assert (SOURCE_ASC_ID, []) not in pricing.availability_posts
+    assert pricing.asked_on == {SOURCE_ASC_ID: None, TARGET_ASC_ID: _apple_today()}
+    plan, archive = result["steps"][-2:]
+    assert (plan["name"], plan["status"]) == ("monthly_plan", "skipped")
+    assert "DEU, FRA" in plan["detail"] and "USA" not in plan["detail"]
+    assert archive == PLAN_STEPS[1]
+
+
+async def test_an_archive_that_leaves_the_plan_on_sale_is_reported_as_failed():
+    pricing = _PlanPricing("USA", target=("USA",), archive_covers_plan=False)
+    result = await _clone(pricing)
+
+    assert (SOURCE_ASC_ID, []) in pricing.availability_posts
+    assert result["archive_status"] == "failed"
+    assert result["steps"][-1]["status"] == "failed"
+    assert "USA" in result["steps"][-1]["detail"]
+    assert result["errors"] == [f"archive_source: {result['steps'][-1]['detail']}"]
+
+
+def _price(territory: str, start: str | None = None) -> dict:
+    return {
+        "id": territory, "attributes": {"startDate": start, "planType": "MONTHLY"},
+        "relationships": {"territory": {"data": {"type": "territories", "id": territory}}},
+    }
+
+
+class _PlanClient:
+    """Apple's documented answers for the prices and the availability of each plan."""
+
+    def __init__(self, prices: list[dict] | None, plans: dict[str, list[str]]) -> None:
+        self.answers = {
+            "/subscriptions/S1/prices": {} if prices is None else {"data": prices},
+            "/subscriptions/S1/planAvailabilities": {"data": [
+                {"type": "subscriptionPlanAvailabilities", "id": f"A-{plan}", "attributes": {"planType": plan}}
+                for plan in plans
+            ]},
+        } | {
+            f"/subscriptionPlanAvailabilities/A-{plan}/availableTerritories": {
+                "data": [{"type": "territories", "id": code} for code in codes],
+            }
+            for plan, codes in plans.items()
+        }
+        self.asked: list[str] = []
 
     async def _get(self, path, params=None):
-        self.asked = (path, params["filter[planType]"])
-        return self.answer
+        if path.endswith("/prices"):
+            assert params["filter[planType]"] == "MONTHLY"
+        self.asked.append(path)
+        return self.answers[path]
 
 
-@pytest.mark.parametrize(("prices", "sold"), [([{"id": "p1"}], True), ([], False)])
-async def test_the_plan_is_read_from_its_prices(prices, sold):
-    client = _PriceClient({"data": prices})
+async def test_the_plan_is_sold_where_it_is_both_priced_and_available():
+    client = _PlanClient(
+        [_price("USA"), _price("DEU", "2027-01-01"), _price("FRA")],
+        {"UPFRONT": ["USA", "DEU", "FRA", "JPN"], "MONTHLY": ["USA", "DEU", "ITA"]},
+    )
+    pricing = ASCPricingService(client)
 
-    assert await ASCPricingService(client).has_monthly_plan("S1") is sold
-    assert client.asked == ("/subscriptions/S1/prices", "MONTHLY")
+    assert await pricing.monthly_plan_territories("S1") == {"USA", "DEU"}
+    assert await pricing.monthly_plan_territories("S1", on="2026-12-23") == {"USA"}
 
 
-async def test_an_answer_without_a_price_list_does_not_mean_no_plan():
+async def test_a_product_without_a_monthly_price_needs_one_request():
+    client = _PlanClient([], {"UPFRONT": ["USA"]})
+
+    assert await ASCPricingService(client).monthly_plan_territories("S1") == set()
+    assert client.asked == ["/subscriptions/S1/prices"]
+
+
+@pytest.mark.parametrize("client", [
+    _PlanClient(None, {}),
+    _PlanClient([_price("USA")], {"UPFRONT": ["USA"]}),
+    _PlanClient([_price("USA") | {"relationships": {}}], {"MONTHLY": ["USA"]}),
+], ids=["no-price-list", "no-monthly-availability", "price-without-country"])
+async def test_an_incomplete_answer_does_not_mean_no_plan(client):
     with pytest.raises(ASCAPIError):
-        await ASCPricingService(_PriceClient({})).has_monthly_plan("S1")
+        await ASCPricingService(client).monthly_plan_territories("S1")
 
 
 def _clone_and_archive(world):  # noqa: F811

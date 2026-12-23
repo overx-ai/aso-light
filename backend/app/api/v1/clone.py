@@ -882,6 +882,10 @@ def _waits_for_plan(step: dict) -> bool:
     return step.get("detail") == ARCHIVE_WAITS_FOR_PLAN_DETAIL
 
 
+def _only_archive_failed(step: dict) -> bool:
+    return step["name"] == "archive_source" and step["status"] == "failed"
+
+
 def _incomplete_apple_steps(op: CloneOperation) -> list[dict]:
     return [
         step for step in op.asc_steps_json or []
@@ -903,7 +907,9 @@ async def _retry_scope(
     incomplete = _incomplete_apple_steps(op)
     if not incomplete:
         return None
-    if all(map(_waits_for_plan, incomplete)):
+    # The archive is only tried after a complete copy. Copying again would replace the
+    # review screenshot of a product that may be in review.
+    if all(_waits_for_plan(step) or _only_archive_failed(step) for step in incomplete):
         return ARCHIVE_ONLY
     if not await _is_new_product_approved(
         app, op.source_kind, op.target_asc_id, session,
@@ -918,8 +924,6 @@ async def _retry_scope(
     ]
     if not unfinished:
         return None
-    if unfinished == ["archive_source"]:
-        return ARCHIVE_ONLY
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail=APPROVED_CLONE_NOT_RERUN_DETAIL.format(steps=", ".join(unfinished)),

@@ -42,7 +42,7 @@ from app.services.asc.pricing import (
     STANDARD_PLAN_TYPES,
     ASCPricingService,
 )
-from app.services.pricing.sync import _one_price_per_start, _prices_in_effect
+from app.services.pricing.sync import _one_price_per_start, _prices_in_effect, named_territories
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +109,14 @@ ARCHIVE_WAITS_FOR_PLAN_DETAIL = "the new product may lack a monthly plan that th
 MONTHLY_PLAN_NOT_COPIED_DETAIL = (
     "The old product also sells a monthly plan with a 12-month commitment, and the new one "
     "does not. Create that plan and its offers for the new product in App Store Connect."
+)
+MONTHLY_PLAN_FEWER_COUNTRIES_DETAIL = (
+    "The new product does not sell the monthly plan with a 12-month commitment in every country "
+    "where the old one does. Add these in App Store Connect: {countries}."
+)
+MONTHLY_PLAN_STILL_ON_SALE_DETAIL = (
+    "The old product still sells its monthly plan in {countries}. Take that plan off sale in "
+    "App Store Connect, then retry."
 )
 MONTHLY_PLAN_UNKNOWN_DETAIL = (
     "Could not read whether the old product sells a monthly plan that the new one lacks. "
@@ -362,19 +370,23 @@ class SubscriptionCloner:
         except ASCAPIError:
             return False
 
-    async def _missing_plan_detail(self, source_asc_id: str, new_asc_id: str) -> str | None:
+    async def _monthly_plan_gap(self, source_asc_id: str, new_asc_id: str) -> tuple[bool, str | None]:
+        """Whether the old product sells the monthly plan, and what the new one lacks of it."""
         try:
-            if (
-                not await self.pricing.has_monthly_plan(source_asc_id)
-                or await self.pricing.has_monthly_plan(new_asc_id)
-            ):
-                return None
+            old = await self.pricing.monthly_plan_territories(source_asc_id)
+            new = await self.pricing.monthly_plan_territories(new_asc_id, on=_apple_today()) if old else set()
         except ASCAPIError as exc:
             logger.warning(
                 "Monthly plan of %s or %s could not be read: %s", source_asc_id, new_asc_id, exc,
             )
-            return MONTHLY_PLAN_UNKNOWN_DETAIL
-        return MONTHLY_PLAN_NOT_COPIED_DETAIL
+            return True, MONTHLY_PLAN_UNKNOWN_DETAIL
+        if not old - new:
+            return bool(old), None
+        if not new:
+            return True, MONTHLY_PLAN_NOT_COPIED_DETAIL
+        return True, MONTHLY_PLAN_FEWER_COUNTRIES_DETAIL.format(
+            countries=named_territories(sorted(old - new)),
+        )
 
     async def _copy_prices(
         self, source_asc_id: str, new_asc_id: str, step: dict, errors: list[str],
@@ -848,7 +860,9 @@ class SubscriptionCloner:
                 errors.append(f"screenshot: {asc_error_detail(exc)}")
 
         # Step 8: the monthly plan is not copied, only reported
-        missing_plan = await self._missing_plan_detail(source.asc_subscription_id, new_asc_id)
+        sold_monthly, missing_plan = await self._monthly_plan_gap(
+            source.asc_subscription_id, new_asc_id,
+        )
         if missing_plan:
             steps.append(_step(MONTHLY_PLAN_STEP, "skipped", detail=missing_plan))
 
@@ -875,6 +889,16 @@ class SubscriptionCloner:
                     available_alpha3_codes=[],
                     available_in_new_territories=False,
                 )
+                # Apple does not say whether that also ends the sale of the monthly plan.
+                still_sold = sold_monthly and await self.pricing.monthly_plan_territories(
+                    source.asc_subscription_id,
+                )
+                if still_sold:
+                    raise ASCAPIError(409, {"errors": [{
+                        "detail": MONTHLY_PLAN_STILL_ON_SALE_DETAIL.format(
+                            countries=named_territories(sorted(still_sold)),
+                        ),
+                    }]})
                 archive_status = "done"
                 steps[-1] = _step(
                     "archive_source", "done",

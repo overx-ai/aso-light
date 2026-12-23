@@ -61,9 +61,9 @@ async def clone_retry_operation(app_id: int, op_id: int) -> CloneOperationOut:
 
     Run it after Apple approves the new product to move the RevenueCat packages:
     when the App Store Connect steps all completed, nothing is written at Apple.
-    If only the archive waits, because the new product lacked the monthly plan, the
-    retry takes the old product off sale once that plan exists.
-    After a failed step the clone runs again and skips most of what exists, unless
+    If only the archive is left, the retry runs just that. While the new product lacks
+    the monthly plan in a country where the old one sells it, the old one stays on sale.
+    After any other failed step the clone runs again and skips most of what exists, unless
     Apple has already approved the new product: then the call is refused and names the
     unfinished steps. Prices and the review screenshot of an in-app purchase do not
     count there: Apple approves none without them, so they were added by hand, and the

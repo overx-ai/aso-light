@@ -31,7 +31,7 @@ Nothing in the backend handles `planType`: the clone copies the prices of one pl
 - If the plan cannot be read, the old product stays on sale as well.
 - The plan itself is still not copied. [Bug 080](080-price-sync-ignores-plan-type.md) covers the price sync that mixes the plans.
 
-**Limits.** One price of the monthly plan on the new product counts as "has the plan", also when it covers only some countries ([bug 119](119-archive-checks-the-monthly-plan-by-price-only.md)). RevenueCat packages still move to the new product after its approval, with or without the plan. Create the plan before that.
+**Limits.** One price of the monthly plan on the new product counted as "has the plan", also when it covered only some countries; fixed in [bug 119](119-archive-checks-the-monthly-plan-by-price-only.md). RevenueCat packages still move to the new product after its approval, with or without the plan. Create the plan before that.
 
 ## Regression test
 

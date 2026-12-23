@@ -66,8 +66,8 @@ class _Apple:
         await self._create(product_id)
         return {"id": MADE}
 
-    async def has_monthly_plan(self, _asc_id: str) -> bool:
-        return False
+    async def monthly_plan_territories(self, _asc_id: str, on: str | None = None) -> set[str]:
+        return set()
 
 
 class _World:
