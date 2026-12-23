@@ -17,8 +17,7 @@ from app.models.iap import InAppPurchase
 from app.models.subscription import Subscription
 from app.schemas.clone import CloneOperationOut, CloneRequest, CloneScope
 from app.services.asc.clone import (
-    IAP_PRICES_NOT_CACHED_DETAIL,
-    IAP_SCREENSHOT_NOT_COPIED_DETAIL,
+    ARCHIVE_SKIPPED_DETAIL,
     IAPCloner,
     SubscriptionCloner,
 )
@@ -289,8 +288,8 @@ def test_the_clone_result_is_saved_before_revenuecat_is_called(world, monkeypatc
 @pytest.mark.parametrize(
     ("step", "detail", "clones"),
     [
-        ("price_schedule", IAP_PRICES_NOT_CACHED_DETAIL, 2),
-        ("screenshot", IAP_SCREENSHOT_NOT_COPIED_DETAIL, 2),
+        ("archive_source", ARCHIVE_SKIPPED_DETAIL, 2),
+        ("price_schedule", "source has no prices", 1),
         ("screenshot", "no source screenshot", 1),
     ],
 )
@@ -302,10 +301,9 @@ def test_a_retry_repeats_the_clone_only_for_a_repairable_skip(world, step, detai
     assert world.apple.clones == clones
 
 
-def test_a_copy_skipped_before_the_approval_does_not_run_after_it(world):
-    world.apple.steps = [
-        {"name": "price_schedule", "status": "skipped", "detail": IAP_PRICES_NOT_CACHED_DETAIL},
-    ]
+@pytest.mark.parametrize("step", ["price_schedule", "screenshot"])
+def test_what_apple_requires_for_an_approval_was_added_by_hand_and_does_not_run_after_it(world, step):
+    world.apple.steps = [{"name": step, "status": "failed", "detail": "server error"}]
     waiting = world.clone("iap")
     world.apple.state = APPROVED
 
@@ -314,6 +312,7 @@ def test_a_copy_skipped_before_the_approval_does_not_run_after_it(world):
     assert world.apple.clones == 1
     assert world.rc.packages["pkg_iap"] == ["prod_new"]
     assert op.status == "done"
+    assert [(s.status, s.detail) for s in op.asc_steps] == [("skipped", clone_api.ADDED_BY_HAND_DETAIL)]
 
 
 def test_a_failed_copy_onto_an_approved_product_is_named_and_not_repeated(world):

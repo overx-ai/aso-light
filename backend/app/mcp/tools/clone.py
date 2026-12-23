@@ -65,7 +65,9 @@ async def clone_retry_operation(app_id: int, op_id: int) -> CloneOperationOut:
     retry takes the old product off sale once that plan exists.
     After a failed step the clone runs again and skips most of what exists, unless
     Apple has already approved the new product: then the call is refused and names the
-    unfinished steps. It is also refused while a clone onto the same productId is
+    unfinished steps. Prices and the review screenshot of an in-app purchase do not
+    count there: Apple approves none without them, so they were added by hand, and the
+    step says to compare them with the old product. It is also refused while a clone onto the same productId is
     running. Ungated by design: it resumes an operation the user already
     consented to.
     """

@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a cloned in-app purchase gets its prices from Apple (2026-12-23)
+- Cloning or swapping an in-app purchase copies its prices, planned changes and base territory from Apple, without a sync first. Prices or a screenshot that cannot be copied are an error instead of a silent skip ([bug 087](bugs/087-iap-clone-without-prices-reports-success.md)).
+
 ### Fixed — experiments can be started from the app (2026-12-23)
 - An approved experiment shows Start instead of Stop, and Stop only while it runs. Submit, start and stop confirm what happened ([bug 086](bugs/086-experiments-page-cannot-start-a-test.md)).
 

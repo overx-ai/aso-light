@@ -499,20 +499,26 @@ def _dated_iap_prices(
         if entry.get("end_date") and code in territory_map
     }
     later = [entry for entry in schedule if _start_key(entry) > today.isoformat()]
-    upcoming: dict[tuple[str, str], dict[str, Any]] = {}
-    for entry in later:
-        territory = territory_map.get(entry["territory_code"])
-        if territory is None:
-            continue
-        entry = entry | {"territory_code": territory.code}
-        start = entry["start_date"]
-        same_start = upcoming.setdefault((territory.code, start), entry)
+    upcoming = _one_price_per_start([
+        entry | {"territory_code": territory.code}
+        for entry in later
+        if (territory := territory_map.get(entry["territory_code"]))
+    ])
+    unknown = sorted({e["territory_code"] for e in later} - territory_map.keys())
+    return end_dates, upcoming, unknown
+
+
+def _one_price_per_start(planned: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``planned`` without repeats; two different prices for one territory and day are refused."""
+    by_start: dict[tuple[str, str], dict[str, Any]] = {}
+    for entry in planned:
+        code, start = entry["territory_code"], entry["start_date"]
+        same_start = by_start.setdefault((code, start), entry)
         if any(same_start[key] != entry[key] for key in ("price_point_id", "end_date")):
             raise _refused_schedule(
-                IAP_UPCOMING_AMBIGUOUS_DETAIL.format(territory=territory.code, date=start),
+                IAP_UPCOMING_AMBIGUOUS_DETAIL.format(territory=code, date=start),
             )
-    unknown = sorted({e["territory_code"] for e in later} - territory_map.keys())
-    return end_dates, list(upcoming.values()), unknown
+    return list(by_start.values())
 
 
 def _refused_schedule(detail: str) -> ASCAPIError:

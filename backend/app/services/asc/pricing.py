@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
@@ -12,6 +14,7 @@ from app.services.asc.errors import (
     ASCRequestInvalidError,
     ChildResourceNotFoundError,
 )
+from app.services.asc.price_point_cache import compute_price_point_id
 
 if TYPE_CHECKING:
     from app.services.asc.client import ASCClient
@@ -951,8 +954,8 @@ class ASCPricingService:
         Args:
             iap_id: ASC in-app purchase ID.
             price_entries: List of dicts with keys:
-                - territory_code: alpha-2 territory code (used in the
-                  local id to keep entries unique within the request)
+                - territory_code: any code of the territory (used only in
+                  the local id to keep entries unique within the request)
                 - price_point_id: ASC price point ID to set
                 - start_date, end_date: optional ISO dates; a territory may
                   have one entry per period
@@ -1043,19 +1046,7 @@ class ASCPricingService:
         iap_id: str,
         known_amounts: Mapping[str, tuple[float, float]] | None = None,
     ) -> list[dict]:
-        """Fetch current prices for an IAP via the v2 price schedule.
-
-        Apple's ``?include=manualPrices`` parameter silently caps the
-        included resources at ~10 entries — for IAPs with more manual
-        prices we have to follow the ``relationships.manualPrices.related``
-        link and paginate it explicitly. We then fetch the matching
-        price point for each manual price to resolve customerPrice,
-        proceeds, and currency.
-
-        An IAP that has never been priced has no ``iapPriceSchedule`` at all
-        and Apple 404s. That is "no prices yet", not an error, so it returns
-        ``[]`` — otherwise a product created through the API could never be
-        read or priced through it.
+        """:meth:`list_iap_schedule_entries` with the amount of each price.
 
         The result is the whole schedule or an ``ASCAPIError``: the price
         sync deletes the local row of every territory missing from it.
@@ -1069,85 +1060,9 @@ class ASCPricingService:
             proceeds, currency_code, price_point_id, start_date and end_date.
             A territory with a scheduled change has several entries.
         """
-        import base64
-        import json as _json
-
-        # 1. Fetch the parent schedule to get the manualPrices related link.
-        try:
-            schedule = await self.client._get(
-                f"{self.base_v2}/inAppPurchases/{iap_id}/iapPriceSchedule"
-            )
-        except ASCAPIError as exc:
-            if exc.status_code != 404:
-                raise
-            # Apple sends a byte-identical NOT_FOUND whether the IAP exists
-            # without a schedule or does not exist at all — both name
-            # 'inAppPurchasePriceSchedules' and echo the IAP id. Verified
-            # live; do not try to tell them apart from the error body. Ask
-            # about the IAP instead: it answers, so there is no schedule yet.
-            await self.get_iap_detail(iap_id)
-            return []
-        try:
-            manual_prices = schedule["data"]["relationships"]["manualPrices"]
-            related = manual_prices["links"]["related"]
-        except (KeyError, TypeError) as exc:
-            raise _unreadable_iap_schedule() from exc
-        if not related:
-            raise _unreadable_iap_schedule()
-
-        # 2. Paginate the related endpoint to collect every manual price.
-        manual_items: list[dict] = []
-        next_url = f"{related}?limit=200"
-        while next_url:
-            page = await self.client._get(next_url)
-            try:
-                manual_items.extend(page["data"])
-            except (KeyError, TypeError) as exc:
-                raise _unreadable_iap_schedule() from exc
-            next_url = (page.get("links") or {}).get("next")
-
-        # 3. Decode base64 ids → {t: territory_alpha3, p: price_point_num}
-        prices_info: list[dict] = []
-        for item in manual_items:
-            try:
-                pid = item["id"]
-                padded = pid + "=" * (4 - len(pid) % 4)
-                info = _json.loads(base64.b64decode(padded))
-                territory, point = info["t"], info["p"]
-            except (ValueError, KeyError, TypeError) as exc:
-                raise _unreadable_iap_schedule() from exc
-            attributes = item.get("attributes") or {}
-            prices_info.append({
-                "territory_alpha3": territory,
-                "price_point_num": point,
-                "start_date": attributes.get("startDate"),
-                "end_date": attributes.get("endDate"),
-            })
-
-        if not prices_info:
-            return []
-
-        # For each price, construct the price_point_id using the same
-        # base64 encoding and fetch the specific territory's price points
-        # to resolve customer_price and proceeds.
         result: list[dict] = []
-        for pi in prices_info:
-            terr_a3 = pi["territory_alpha3"]
-            pp_num = pi["price_point_num"]
-
-            # Build the canonical price_point_id
-            pp_payload = _json.dumps(
-                {"s": iap_id, "t": terr_a3, "p": pp_num},
-                separators=(",", ":"),
-            )
-            pp_id = base64.b64encode(pp_payload.encode()).decode().rstrip("=")
-            entry = {
-                "territory_code": terr_a3,
-                "price_point_id": pp_id,
-                "start_date": pi["start_date"],
-                "end_date": pi["end_date"],
-            }
-
+        for entry in await self.list_iap_schedule_entries(iap_id):
+            terr_a3, pp_id = entry["territory_code"], entry["price_point_id"]
             if known_amounts and pp_id in known_amounts:
                 customer_price, proceeds = known_amounts[pp_id]
                 result.append(entry | {
@@ -1212,6 +1127,74 @@ class ASCPricingService:
             })
 
         return result
+
+    async def list_iap_schedule_entries(self, iap_id: str) -> list[dict]:
+        """The IAP's whole price schedule without amounts.
+
+        Entries hold territory_code (alpha-3), price_point_id, start_date and end_date.
+
+        Apple's ``?include=manualPrices`` parameter silently caps the
+        included resources at ~10 entries — for IAPs with more manual
+        prices we have to follow the ``relationships.manualPrices.related``
+        link and paginate it explicitly.
+
+        An IAP that has never been priced has no ``iapPriceSchedule`` at all
+        and Apple 404s. That is "no prices yet", not an error, so it returns
+        ``[]`` — otherwise a product created through the API could never be
+        read or priced through it.
+        """
+        # 1. Fetch the parent schedule to get the manualPrices related link.
+        try:
+            schedule = await self.client._get(
+                f"{self.base_v2}/inAppPurchases/{iap_id}/iapPriceSchedule"
+            )
+        except ASCAPIError as exc:
+            if exc.status_code != 404:
+                raise
+            # Apple sends a byte-identical NOT_FOUND whether the IAP exists
+            # without a schedule or does not exist at all — both name
+            # 'inAppPurchasePriceSchedules' and echo the IAP id. Verified
+            # live; do not try to tell them apart from the error body. Ask
+            # about the IAP instead: it answers, so there is no schedule yet.
+            await self.get_iap_detail(iap_id)
+            return []
+        try:
+            manual_prices = schedule["data"]["relationships"]["manualPrices"]
+            related = manual_prices["links"]["related"]
+        except (KeyError, TypeError) as exc:
+            raise _unreadable_iap_schedule() from exc
+        if not related:
+            raise _unreadable_iap_schedule()
+
+        # 2. Paginate the related endpoint to collect every manual price.
+        manual_items: list[dict] = []
+        next_url = f"{related}?limit=200"
+        while next_url:
+            page = await self.client._get(next_url)
+            try:
+                manual_items.extend(page["data"])
+            except (KeyError, TypeError) as exc:
+                raise _unreadable_iap_schedule() from exc
+            next_url = (page.get("links") or {}).get("next")
+
+        # 3. Decode base64 ids → {t: territory_alpha3, p: price_point_num}
+        entries: list[dict] = []
+        for item in manual_items:
+            try:
+                pid = item["id"]
+                padded = pid + "=" * (4 - len(pid) % 4)
+                info = json.loads(base64.b64decode(padded))
+                territory, point = info["t"], info["p"]
+            except (ValueError, KeyError, TypeError) as exc:
+                raise _unreadable_iap_schedule() from exc
+            attributes = item.get("attributes") or {}
+            entries.append({
+                "territory_code": territory,
+                "price_point_id": compute_price_point_id(iap_id, territory, point),
+                "start_date": attributes.get("startDate"),
+                "end_date": attributes.get("endDate"),
+            })
+        return entries
 
     # ------------------------------------------------------------------
     # Subscription Groups — create / update

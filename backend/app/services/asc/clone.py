@@ -27,9 +27,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.data.territories import ALPHA2_TO_ALPHA3
 from app.models.clone_operation import CloneOperation
-from app.models.iap import IAPPrice, InAppPurchase
+from app.models.iap import InAppPurchase
 from app.models.subscription import Subscription, SubscriptionGroup
-from app.models.territory import Territory
 from app.services.asc.errors import (
     ASCAnswerUnreadableError,
     ASCAPIError,
@@ -43,6 +42,7 @@ from app.services.asc.pricing import (
     STANDARD_PLAN_TYPES,
     ASCPricingService,
 )
+from app.services.pricing.sync import _one_price_per_start, _prices_in_effect
 
 logger = logging.getLogger(__name__)
 
@@ -109,19 +109,11 @@ MONTHLY_PLAN_UNKNOWN_DETAIL = (
     "Could not read whether the old product sells a monthly plan that the new one lacks. "
     "Check both in App Store Connect: a clone does not copy that plan."
 )
-IAP_PRICES_NOT_CACHED_DETAIL = "source has no priced territories"
-IAP_PRICES_UNREADABLE_DETAIL = (
-    "The saved price of the source cannot be read for: {territories}. "
-    "Sync the prices of the source product, then retry."
-)
-IAP_SCREENSHOT_NOT_COPIED_DETAIL = "no downloadable URL on source"
 # Skips that a later run can turn into a copy. Every other skip is final: there was
 # nothing to copy, or it has to be done in App Store Connect.
 REPAIRABLE_SKIP_DETAILS = frozenset({
     ARCHIVE_SKIPPED_DETAIL,
     ARCHIVE_WAITS_FOR_PLAN_DETAIL,
-    IAP_PRICES_NOT_CACHED_DETAIL,
-    IAP_SCREENSHOT_NOT_COPIED_DETAIL,
 })
 
 # Apple's ``state`` of a subscription and of an in-app purchase once it may be sold.
@@ -913,6 +905,37 @@ class IAPCloner:
         self.app_id = app_id
         self.app_asc_id = app_asc_id
 
+    async def _copy_price_schedule(self, source_asc_id: str, new_asc_id: str) -> tuple[str, str]:
+        """Give the target the source's prices, planned changes and base territory.
+
+        Returns the step's status and detail. Read from Apple: the local copy can be old or empty.
+        """
+        schedule = await self.pricing.list_iap_schedule_entries(source_asc_id)
+        today = datetime.now(APPLE_PRICING_TZ).date()
+        current = [
+            # A past start date is refused; an undated price applies at once.
+            entry | {"start_date": None}
+            for entry in _prices_in_effect(schedule, today).values()
+        ]
+        planned = _one_price_per_start(
+            [entry for entry in schedule if (entry["start_date"] or "") > today.isoformat()],
+        )
+        if not current and not planned:
+            return "skipped", "source has no prices"
+        await self.pricing.set_iap_price(
+            iap_id=new_asc_id,
+            price_entries=[
+                # A price point id names its product; the tier inside is the same for every IAP.
+                entry | {"price_point_id": compute_price_point_id(
+                    new_asc_id, entry["territory_code"], decode_tier_num(entry["price_point_id"]),
+                )}
+                for entry in (*current, *planned)
+            ],
+            base_territory_alpha3=await self.pricing.get_iap_base_territory(source_asc_id),
+        )
+        detail = f"{len({entry['territory_code'] for entry in (*current, *planned)})} territories"
+        return "done", f"{detail}, {len(planned)} planned changes" if planned else detail
+
     async def clone(
         self,
         source: InAppPurchase,
@@ -1053,57 +1076,12 @@ class IAPCloner:
         # Step 4: price schedule (single bulk call replaces all manual prices)
         if scope.get("price_schedule", True):
             steps.append(_step("price_schedule", "running"))
-            res = await self.session.execute(
-                select(IAPPrice, Territory)
-                .join(Territory, Territory.id == IAPPrice.territory_id)
-                .where(IAPPrice.iap_id == source.id)
-            )
-            # A price point id names its product; the tier inside is the same for every IAP.
-            price_entries: list[dict] = []
-            unreadable: list[str] = []
-            for iap_price, territory in res.all():
-                alpha3 = ALPHA2_TO_ALPHA3.get(territory.code)
-                tier = decode_tier_num(iap_price.price_point_id or "")
-                if alpha3 is None or tier is None:
-                    unreadable.append(territory.code)
-                    continue
-                price_entries.append({
-                    "territory_code": territory.code,
-                    "price_point_id": compute_price_point_id(new_asc_id, alpha3, tier),
-                })
-            if unreadable:
-                detail = IAP_PRICES_UNREADABLE_DETAIL.format(territories=", ".join(sorted(unreadable)))
-                steps[-1] = _step("price_schedule", "failed", detail=detail)
-                errors.append(f"price_schedule: {detail}")
-            elif not price_entries:
-                steps[-1] = _step(
-                    "price_schedule", "skipped",
-                    detail=IAP_PRICES_NOT_CACHED_DETAIL,
-                )
-            else:
-                # Pick base territory: USA if priced, else first
-                base_alpha3 = "USA"
-                priced_alpha3 = {
-                    ALPHA2_TO_ALPHA3.get(e["territory_code"])
-                    for e in price_entries
-                }
-                if "USA" not in priced_alpha3:
-                    base_alpha3 = next(iter(priced_alpha3))
-                try:
-                    await self.pricing.set_iap_price(
-                        iap_id=new_asc_id,
-                        price_entries=price_entries,
-                        base_territory_alpha3=base_alpha3,
-                    )
-                    steps[-1] = _step(
-                        "price_schedule", "done",
-                        detail=f"{len(price_entries)} territories",
-                    )
-                except ASCAPIError as exc:
-                    steps[-1] = _step(
-                        "price_schedule", "failed", detail=asc_error_detail(exc),
-                    )
-                    errors.append(f"price_schedule: {asc_error_detail(exc)}")
+            try:
+                status, detail = await self._copy_price_schedule(source.asc_iap_id, new_asc_id)
+                steps[-1] = _step("price_schedule", status, detail=detail)
+            except ASCAPIError as exc:
+                steps[-1] = _step("price_schedule", "failed", detail=asc_error_detail(exc))
+                errors.append(f"price_schedule: {asc_error_detail(exc)}")
 
         # Step 5: review screenshot
         if scope.get("screenshot", True):
@@ -1121,9 +1099,10 @@ class IAPCloner:
                     file_bytes = await _download_screenshot_asset(src_shot)
                     if file_bytes is None:
                         steps[-1] = _step(
-                            "screenshot", "skipped",
-                            detail=IAP_SCREENSHOT_NOT_COPIED_DETAIL,
+                            "screenshot", "failed",
+                            detail=SCREENSHOT_NOT_COPIED_DETAIL,
                         )
+                        errors.append(f"screenshot: {SCREENSHOT_NOT_COPIED_DETAIL}")
                     else:
                         # Always derive a clean filename from the new
                         # productId. Apple's reserve endpoint 500s on
@@ -1180,7 +1159,7 @@ async def _download_screenshot_asset(shot: dict) -> bytes | None:
     Apple's review screenshot resource carries an ``imageAsset`` block
     with templated URLs. We fetch the largest available rendition.
     Returns None if no usable URL is present (e.g. the source upload
-    is still pending).
+    is still pending) or the download fails.
     """
     import httpx
 
@@ -1196,8 +1175,12 @@ async def _download_screenshot_asset(shot: dict) -> bytes | None:
         .replace("{h}", str(height))
         .replace("{f}", "png")
     )
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.get(url)
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.get(url)
+    except httpx.HTTPError as exc:
+        logger.warning("Source screenshot could not be downloaded: %r", exc)
+        return None
     if resp.status_code != 200:
         return None
     return resp.content

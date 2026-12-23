@@ -83,7 +83,7 @@ FRESH IAP  404  "There is no resource of type 'inAppPurchasePriceSchedules' with
 BOGUS ID   404  "There is no resource of type 'inAppPurchasePriceSchedules' with id '9999999999'"
 ```
 
-So the error text **cannot** distinguish the two cases. `get_iap_price_schedule` instead probes
+So the error text **cannot** distinguish the two cases. `list_iap_schedule_entries` instead probes
 `get_iap_detail`: if the IAP answers, there is simply no schedule yet and it returns `[]`; if that probe
 404s too, the original error propagates. A stale local row pointing at a deleted IAP therefore still
 fails loudly instead of silently reporting "no prices".

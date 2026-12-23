@@ -58,7 +58,9 @@ A retry of an operation whose App Store Connect steps all completed writes nothi
 at Apple. A retry after a failed App Store Connect step runs the clone again, but
 never onto a product that is approved by then: only the archive of the old
 subscription can still run. Any other unfinished step gives a 409 that names it, and
-has to be finished in App Store Connect.
+has to be finished in App Store Connect. The exception is the price or screenshot step of
+an IAP: Apple approves none without them, so they were added by hand. The retry marks the
+step `skipped` and finishes RevenueCat. Compare the prices of both products yourself.
 
 **One run at a time.** While a clone onto a `productId` runs, a second one, a retry included, is
 refused (409). A clone that breaks off with an error, or whose request is cancelled, is `failed`
@@ -83,10 +85,10 @@ The archive runs only after a complete clone. If any earlier step failed
 `archive_source` step is `skipped` with detail `earlier steps failed`, the
 operation is `partial`, and the old product stays on sale. Fix the cause and
 call `clone_retry_operation`; a retry that completes archives the source. The
-prices of a subscription are read from Apple, so it needs no price sync first; an
-IAP still does ([bug 087](bugs/087-iap-clone-without-prices-reports-success.md)). A
+prices are read from Apple, so no price sync is needed first. For a subscription, a
 country whose first price starts later is named and not copied: add that price to
-the new product in App Store Connect, then retry.
+the new product in App Store Connect, then retry. An IAP is copied with its planned
+changes and base territory ([bug 087](bugs/087-iap-clone-without-prices-reports-success.md)).
 
 A subscription that also sells the monthly plan with a 12-month commitment is not
 archived either, because a clone does not copy that plan. The result has a skipped

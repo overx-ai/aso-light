@@ -278,10 +278,10 @@ IAP price IDs are base64-encoded and contain `{s: iap_id, t: territory_alpha3, p
 
 A failed price-point page, or a price point found on no page, fails the whole read with `ASCAPIError` and nothing is stored; a 0.00 price is never written for an unresolved row. The subscription read does the same when Apple names a price without its amount. On apply, a stored current price `<= 0` is skipped with `current price unknown — sync first` (a territory with no stored price stays unchecked; for subscriptions, only if Apple has no price there either).
 
-**File**: `backend/app/services/asc/pricing.py` — `get_iap_price_schedule()`
+**File**: `backend/app/services/asc/pricing.py` — `get_iap_price_schedule()`, on top of `list_iap_schedule_entries()`, which leaves out the amounts
 
 An IAP that has never been priced has **no schedule at all** and Apple 404s, with a body identical to
-the one for a nonexistent IAP. `get_iap_price_schedule()` probes `get_iap_detail()` to tell them apart
+the one for a nonexistent IAP. `list_iap_schedule_entries()` probes `get_iap_detail()` to tell them apart
 and returns `[]` for the former. The IAP apply guard is stricter than the subscription one: it reads
 Apple on every apply, because Apple replaces the whole schedule each time. Full detail:
 [017 - IAP Lifecycle + Price Schedule Semantics](017-iap-lifecycle-and-price-schedules.md).

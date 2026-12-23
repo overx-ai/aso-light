@@ -835,6 +835,11 @@ async def list_clone_operations(
     return [_row_to_out(r) for r in rows]
 
 
+IAP_STEPS_APPLE_REQUIRES = frozenset({"price_schedule", "screenshot"})
+ADDED_BY_HAND_DETAIL = (
+    "Not copied by the clone. Apple has approved the new product, so this was added by hand. "
+    "Compare it with the old product in App Store Connect, prices in every country."
+)
 ARCHIVE_ONLY = CloneScope(**{**dict.fromkeys(CloneScope.model_fields, False), "auto_archive": True})
 
 
@@ -870,8 +875,12 @@ async def _retry_scope(
     ):
         return scope
     # Apple approves no product without a price and a review screenshot, so a copy
-    # that was only skipped has been made by hand since.
-    unfinished = [s["name"] for s in incomplete if s["status"] != "skipped"]
+    # that was skipped, or that failed as a whole, has been made by hand since.
+    unfinished = [
+        s["name"] for s in incomplete
+        if s["status"] != "skipped"
+        and not (op.source_kind == "iap" and s["name"] in IAP_STEPS_APPLE_REQUIRES)
+    ]
     if not unfinished:
         return None
     if unfinished == ["archive_source"]:
@@ -911,7 +920,13 @@ async def _retry_revenuecat_part(
         new_name=previous.new_name,
     )
     op.target_asc_id = previous.target_asc_id
-    op.asc_steps_json = previous.asc_steps_json
+    # Only what _retry_scope takes as added by hand is still unfinished here. Left as
+    # "failed", the finished operation would offer a retry forever.
+    op.asc_steps_json = [
+        step if step["status"] in {"done", "skipped"}
+        else step | {"status": "skipped", "detail": ADDED_BY_HAND_DETAIL}
+        for step in previous.asc_steps_json or []
+    ]
     async with running_clone(op, session):
         await finalize_swap(
             op=op,
