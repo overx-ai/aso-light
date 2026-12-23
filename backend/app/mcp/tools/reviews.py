@@ -26,6 +26,7 @@ from app.schemas.review import (
     TranslateReviewOut,
 )
 from app.services.asc.errors import (
+    asc_error_detail,
     ASCAPIError,
     ChildResourceNotFoundError,
     ReviewAnsweredError,
@@ -142,7 +143,7 @@ def _extract_cursor(payload: dict[str, Any]) -> str | None:
 
 def _wrap_asc(action: str, exc: ASCAPIError) -> ToolError:
     logger.warning("ASC %s failed: %s", action, exc)
-    return ToolError(f"ASC API error: {action}")
+    return ToolError(f"Could not {action}: {asc_error_detail(exc)}")
 
 
 async def _assert_review_owned(
@@ -347,7 +348,7 @@ async def translate_review(
                 payload = await svc.get_review(review_id)
             except ASCAPIError as exc:
                 raise _wrap_asc(
-                    f"get review {review_id} for translate", exc,
+                    f"get review {review_id} for translation", exc,
                 ) from exc
 
         raw = payload.get("data") or {}

@@ -75,6 +75,7 @@ from app.data.territories import ALPHA2_TO_ALPHA3
 from app.services.asc.availability import ASCAvailabilityService
 from app.services.asc.client import ASCClient
 from app.services.asc.errors import (
+    asc_error_detail,
     ASCAPIError,
     ASCRequestInvalidError,
     ChildResourceNotFoundError,
@@ -933,7 +934,7 @@ async def apply_subscription_prices(
             except ASCAPIError as exc:
                 failed += 1
                 errors.append(
-                    f"Territory {tc}: {exc.message}"
+                    f"Territory {tc}: {asc_error_detail(exc)}"
                 )
                 logger.warning(
                     "Failed to apply price for subscription %s, "
@@ -1608,7 +1609,7 @@ async def apply_iap_prices(
                 applied = submitted_count
             except ASCAPIError as exc:
                 failed += submitted_count
-                errors.append(f"Batch apply failed: {exc.message}")
+                errors.append(f"Batch apply failed: {asc_error_detail(exc)}")
                 logger.warning(
                     "Failed to apply IAP prices for iap %s (status %d): %s | "
                     "apple_body=%s",
@@ -1812,7 +1813,7 @@ async def _bulk_sync_localizations(
                 created += 1
         except ASCAPIError as exc:
             failed += 1
-            errors.append(f"{loc.locale}: {exc.message}")
+            errors.append(f"{loc.locale}: {asc_error_detail(exc)}")
             if existing_item is not None:
                 matched_ids.add(existing_item["id"])
                 results.append(_parse_localization(existing_item))

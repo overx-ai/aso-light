@@ -11,6 +11,10 @@ by knowing the numeric primary key.
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
+from typing import Any
+
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.app import App
 from app.models.credential import ASCCredential
 from app.models.play import PlayCredential
+from app.services.asa.errors import ASAAPIError, asa_error_detail
 from app.services.asc.client import ASCClient
 from app.services.asc.errors import (
     ASCAPIError,
@@ -27,6 +32,9 @@ from app.services.asc.errors import (
 )
 from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.play.errors import PlayAPIError, PlayNetworkError, play_error_detail
+from app.services.revenuecat.errors import RevenueCatAPIError, RevenueCatResponseError
+
+logger = logging.getLogger(__name__)
 
 _PASSTHROUGH_STATUSES = frozenset({
     status.HTTP_400_BAD_REQUEST,
@@ -113,6 +121,18 @@ def asc_http_exception(exc: ASCAPIError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=detail)
 
 
+def asa_http_exception(exc: ASAAPIError) -> HTTPException:
+    code = status.HTTP_504_GATEWAY_TIMEOUT if exc.status is None else status.HTTP_502_BAD_GATEWAY
+    return HTTPException(status_code=code, detail=asa_error_detail(exc))
+
+
+def revenuecat_http_exception(exc: RevenueCatAPIError) -> HTTPException:
+    code = (
+        exc.status_code if isinstance(exc, RevenueCatResponseError) else status.HTTP_502_BAD_GATEWAY
+    )
+    return HTTPException(status_code=code, detail=str(exc))
+
+
 def itunes_http_exception(exc: ITunesSearchError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
 
@@ -142,3 +162,25 @@ def play_http_exception(exc: PlayAPIError) -> HTTPException:
     if isinstance(exc, PlayNetworkError) or exc.status_code in _PASSTHROUGH_STATUSES:
         return HTTPException(status_code=exc.status_code, detail=detail)
     return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=detail)
+
+
+UPSTREAM_HTTP_EXCEPTIONS: dict[type[Exception], Callable[[Any], HTTPException]] = {
+    ASCAPIError: asc_http_exception,
+    ASAAPIError: asa_http_exception,
+    RevenueCatAPIError: revenuecat_http_exception,
+    PlayAPIError: play_http_exception,
+    ITunesSearchError: itunes_http_exception,
+}
+
+
+def upstream_http_exception(where: str, exc: BaseException | None) -> HTTPException | None:
+    """The answer to an upstream failure nobody caught (REST and MCP), or None for any other error.
+
+    Logs the raw text, which the answer leaves out.
+    """
+    for error, to_http in UPSTREAM_HTTP_EXCEPTIONS.items():
+        if isinstance(exc, error):
+            raw = exc.message if isinstance(exc, RevenueCatAPIError) else exc
+            logger.warning("%s: %s: %s", where, type(exc).__name__, raw)
+            return to_http(exc)
+    return None

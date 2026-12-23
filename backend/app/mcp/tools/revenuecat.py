@@ -45,7 +45,7 @@ def _cred_to_response(c: RevenueCatCredential) -> RevenueCatCredentialResponse:
 
 
 def _wrap_rc(exc: RevenueCatAPIError) -> ToolError:
-    return ToolError(f"RevenueCat error: {exc.message}")
+    return ToolError(str(exc))
 
 
 async def _load_linked_cred(
@@ -197,7 +197,7 @@ async def test_credential(app_id: int) -> RCConnectionTestResponse:
         except RevenueCatAPIError as exc:
             return RCConnectionTestResponse(
                 success=False,
-                message=f"RevenueCat error: {exc.message}",
+                message=str(exc),
             )
 
 

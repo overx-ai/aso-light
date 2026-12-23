@@ -50,7 +50,7 @@ from app.schemas.metadata import (
     TranslateOut,
     TranslateSuggestionItem,
 )
-from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
+from app.services.asc.errors import ASCRequestInvalidError
 from app.services.keywords.cross_localization import CROSS_LOCALIZATION_DATA
 from app.services.listing.errors import NoProposalDraftError
 from app.services.listing.service import ListingOptimizerService
@@ -257,14 +257,7 @@ async def sync_metadata(
     async with await _get_asc_client_for_app(app, session) as client:
         asc_meta = ASCMetadataService(client)
         snapshot_service = MetadataSnapshotService(asc_meta, session)
-        try:
-            await snapshot_service.sync_app(app)
-        except ASCAPIError as exc:
-            logger.warning("ASC sync failed for app %s: %s", app_id, exc)
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="ASC API error",
-            ) from exc
+        await snapshot_service.sync_app(app)
 
     await session.commit()
     snapshot = await _build_snapshot_out(session, app_id)
@@ -421,29 +414,10 @@ async def create_locale(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail=str(exc),
             ) from exc
-        except ASCAPIError as exc:
-            logger.warning(
-                "ASC create %s/%s for app %s failed: %s",
-                kind, locale, app_id, exc,
-            )
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="ASC API error",
-            ) from exc
 
         # Re-sync to ensure the snapshot is consistent with ASC truth.
         snapshot_service = MetadataSnapshotService(asc_meta, session)
-        try:
-            await snapshot_service.sync_app(app)
-        except ASCAPIError as exc:
-            logger.warning(
-                "Snapshot re-sync after create failed for app %s: %s",
-                app_id, exc,
-            )
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="ASC API error",
-            ) from exc
+        await snapshot_service.sync_app(app)
 
     await session.commit()
 
@@ -525,15 +499,6 @@ async def update_locale(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail=str(exc),
             ) from exc
-        except ASCAPIError as exc:
-            logger.warning(
-                "ASC update %s/%s for app %s failed: %s",
-                kind, locale, app_id, exc,
-            )
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="ASC API error",
-            ) from exc
 
     # Mirror the change into the snapshot so the next GET reflects it
     # without an extra round-trip.
@@ -587,15 +552,6 @@ async def delete_locale(
         except MetadataNotEditableError as exc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail=str(exc),
-            ) from exc
-        except ASCAPIError as exc:
-            logger.warning(
-                "ASC delete %s/%s for app %s failed: %s",
-                kind, locale, app_id, exc,
-            )
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="ASC API error",
             ) from exc
 
     await session.delete(row)

@@ -2,11 +2,13 @@ import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 
 from app.api import api_router
+from app.api.v1._deps import UPSTREAM_HTTP_EXCEPTIONS, upstream_http_exception
 from app.core.config import settings
 from app.db.bootstrap import bootstrap_database
 from app.db.session import engine
@@ -47,6 +49,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+async def _upstream_failure(request: Request, exc: Exception) -> Response:
+    answer = upstream_http_exception(f"{request.method} {request.url.path}", exc)
+    return await http_exception_handler(request, answer)
+
+
+for upstream_error in UPSTREAM_HTTP_EXCEPTIONS:
+    app.add_exception_handler(upstream_error, _upstream_failure)
 
 app.include_router(api_router, prefix="/api")
 app.mount("/mcp", mcp_app)

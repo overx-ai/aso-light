@@ -90,6 +90,7 @@ class RevenueCatClient:
             try:
                 response = await client.request(method, path, **kwargs)
             except httpx.HTTPError as exc:
+                logger.warning("RevenueCat %s %s unreachable: %r", method, path, exc)
                 raise RevenueCatResponseError(
                     f"no answer ({type(exc).__name__})", status_code=504,
                 ) from exc
@@ -109,7 +110,12 @@ class RevenueCatClient:
                     body = response.json()
                 except Exception:
                     body = response.text or ""
-                raise RevenueCatAPIError(response.status_code, body)
+                error = RevenueCatAPIError(response.status_code, body)
+                logger.warning(
+                    "RevenueCat %s %s answered %d: %s",
+                    method, path, error.status_code, error.message,
+                )
+                raise error
 
             if response.status_code == 204 or not response.content:
                 return {}

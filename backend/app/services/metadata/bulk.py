@@ -29,7 +29,7 @@ from app.schemas.metadata import (
     BulkApplyResult,
     BulkPreviewItem,
 )
-from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError
+from app.services.asc.errors import ASCAPIError, ASCRequestInvalidError, asc_error_detail
 from app.services.metadata.client import (
     ASCMetadataService,
     MetadataNotEditableError,
@@ -481,9 +481,7 @@ class BulkMetadataService:
                     locale,
                     exc,
                 )
-                # ``exc.message`` is already sanitized (built from the ASC
-                # ``errors[].detail`` titles); never leak str(exc).
-                results.append(_failed(locale, exc.message))
+                results.append(_failed(locale, asc_error_detail(exc)))
                 continue
             except Exception:  # noqa: BLE001
                 # Unexpected — log full traceback so we can debug, but keep

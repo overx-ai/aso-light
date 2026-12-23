@@ -5,8 +5,6 @@ Covers:
     ``ToolError`` (mirrors the REST query-param validation).
   * I2 — ``WatchCreate`` rejects 3+ char and unknown 2-char country codes, and
     the REST/MCP create paths return 400 / ToolError for unknown storefronts.
-  * I3 — the availability endpoint maps an ``ASCAPIError`` to a stable 502
-    message instead of echoing Apple's raw text.
   * M4 — availability on an app with an empty ``asc_app_id`` returns 409.
   * M8 — ``list_credentials`` reports the real ``apps_count``.
 """
@@ -23,7 +21,6 @@ from fastapi import HTTPException
 from fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 
-import app.api.v1.availability as availability_module
 from app.api.v1.availability import get_availability, update_availability
 from app.api.v1.credentials import list_credentials
 from app.core.security import encrypt_value, hash_password
@@ -35,7 +32,6 @@ from app.models.credential import ASCCredential
 from app.models.user import User
 from app.schemas.availability import AppAvailabilityUpdateRequest
 from app.schemas.visibility import WatchCreate, is_known_storefront
-from app.services.asc.errors import ASCAPIError
 
 
 # ---------------------------------------------------------------------------
@@ -90,16 +86,6 @@ async def _seed_user_credential_app(
             "credential_id": credential.id,
             "app_id": app.id,
         }
-
-
-class _DummyASCClient:
-    """Minimal async-context-manager stand-in for ASCClient."""
-
-    async def __aenter__(self) -> "_DummyASCClient":
-        return self
-
-    async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
-        return None
 
 
 # ---------------------------------------------------------------------------
@@ -186,52 +172,6 @@ def test_create_watch_mcp_rejects_unknown_two_char_country(monkeypatch):
             await tool.fn(app_id=seeded["app_id"], text="coffee", country="zz")
 
     asyncio.run(go())
-
-
-# ---------------------------------------------------------------------------
-# I3 — availability maps ASCAPIError to a stable 502 message
-# ---------------------------------------------------------------------------
-
-
-def test_get_availability_maps_asc_error_to_stable_502(monkeypatch):
-    async def go() -> tuple[int, str]:
-        await _ensure_schema()
-        seeded = await _seed_user_credential_app(asc_app_id="adam-i3")
-
-        async def fake_client(app, session):
-            return _DummyASCClient()
-
-        async def fake_get(self, asc_app_id):
-            raise ASCAPIError(
-                422,
-                {"errors": [{"detail": "Apple internal raw detail XYZ"}]},
-            )
-
-        monkeypatch.setattr(
-            availability_module, "_get_asc_client_for_app", fake_client,
-        )
-        monkeypatch.setattr(
-            "app.services.asc.availability.ASCAvailabilityService."
-            "get_app_availability",
-            fake_get,
-        )
-
-        async with async_session_factory() as session:
-            try:
-                await get_availability(
-                    app_id=seeded["app_id"],
-                    current_user={"user_id": str(seeded["user_id"])},
-                    session=session,
-                )
-            except HTTPException as exc:
-                return exc.status_code, str(exc.detail)
-        return 0, "no error raised"
-
-    status_code, detail = asyncio.run(go())
-    assert status_code == 502, (status_code, detail)
-    assert detail == "App Store Connect rejected the availability request."
-    # The raw Apple text must not leak into the response.
-    assert "XYZ" not in detail
 
 
 # ---------------------------------------------------------------------------

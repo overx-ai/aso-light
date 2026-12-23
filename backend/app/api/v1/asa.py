@@ -25,7 +25,7 @@ from app.schemas.asa import (
     ASATestResult,
 )
 from app.services.asa.client import ASAClient
-from app.services.asa.errors import ASAAPIError
+from app.services.asa.errors import ASAAPIError, asa_error_detail
 from app.services.asa.sync import run_sync
 
 logger = logging.getLogger(__name__)
@@ -97,8 +97,8 @@ async def create_credential(
         await session.rollback()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"ASA credential rejected by Apple: {exc.message}",
-        )
+            detail=asa_error_detail(exc),
+        ) from exc
     await session.refresh(cred)
     logger.info(
         "ASA cred created: id=%s user=%s name=%s",
@@ -143,7 +143,7 @@ async def test_credential(
         finally:
             await client.aclose()
     except ASAAPIError as exc:
-        return ASATestResult(ok=False, orgs_visible=0, detail=exc.message)
+        return ASATestResult(ok=False, orgs_visible=0, detail=asa_error_detail(exc))
     return ASATestResult(
         ok=True,
         orgs_visible=len(payload.get("data") or []),

@@ -67,16 +67,19 @@ async def fetch_access_token(
     own_http = http is None
     client = http or httpx.AsyncClient(timeout=30.0)
     try:
-        resp = await client.post(
-            ASA_TOKEN_URL,
-            data={
-                "client_id": client_id,
-                "client_secret": client_secret,
-                "grant_type": "client_credentials",
-                "scope": ASA_OAUTH_SCOPE,
-            },
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-        )
+        try:
+            resp = await client.post(
+                ASA_TOKEN_URL,
+                data={
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "grant_type": "client_credentials",
+                    "scope": ASA_OAUTH_SCOPE,
+                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+        except httpx.HTTPError as exc:
+            raise ASAAPIError(f"{TOKEN_REQUEST_FAILED}: {type(exc).__name__}") from exc
         if resp.status_code >= 400:
             raise ASAAPIError(
                 TOKEN_REQUEST_FAILED,

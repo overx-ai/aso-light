@@ -74,7 +74,7 @@ async def _editable_target(client: ASCClient, app: App, target: CreativeTarget) 
             bind = main_listing_target(ASCVersionScreenshotService)
         bound = await bind(client, app)
     except NotEditableError as exc:
-        raise NotEditableError(f"{exc.message} {ALTERNATIVES}") from exc
+        raise NotEditableError(f"{exc} {ALTERNATIVES}") from exc
     if target.version and bound.version.id != target.version:
         raise NotEditableError(
             f"App Store version {target.version} is not the editable one; that is "

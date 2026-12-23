@@ -21,11 +21,13 @@ From reading, not reproduced. Let a tool raise an error nobody handles, such as 
 
 ## Root cause
 
-FastMCP masks nothing by default, and `AscErrorMiddleware` passes on what it does not know. That includes `ASAAPIError`, whose text holds up to 500 characters of Apple's answer.
+FastMCP masks nothing by default, and `AscErrorMiddleware` passes on what it does not know.
 
 ## Fix
 
 In `AscErrorMiddleware`, replace the text when the error is FastMCP's own wrapper (the prefix check is there) and the cause is no known type, and log the exception. Check first whether `mask_error_details` does this alone: the middleware relies on the wrapper's prefix and `__cause__`.
+
+Also `skipped_sources` of the keyword refresh (`services/keyword_intel/service.py`): it shows `str(exc)` of any unexpected error, in REST too.
 
 ## Regression test
 

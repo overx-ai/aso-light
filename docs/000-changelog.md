@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — errors from Apple and RevenueCat say what to do (2026-12-23)
+- No page or MCP tool shows raw text from Apple Ads or a bare "ASC API error" any more: one mapping for all routes and tools gives the reason ([bug 063](bugs/063-raw-upstream-error-text-in-remaining-routes.md), [bug 115](bugs/115-text-lists-of-products-answer-with-a-bare-error.md)). An outage of Apple is a 504 on every route.
+
 ### Fixed — assigning a custom product page in Apple Ads (2026-12-23)
 - `asa_assign_cpp` sent the page's id instead of a creative's, so Apple could not accept it. It now creates the creative first and refuses a page of another app. List requests to Apple Ads send their paging as Apple documents it ([bug 061](bugs/061-asa-assign-cpp-does-not-check-the-page.md)).
 

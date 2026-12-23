@@ -87,17 +87,7 @@ async def get_availability(
 
     async with await _get_asc_client_for_app(app, session) as client:
         service = ASCAvailabilityService(client)
-        try:
-            raw = await service.get_app_availability(app.asc_app_id)
-        except ASCAPIError as exc:
-            logger.warning(
-                "ASC rejected availability fetch for app_id=%s: %s",
-                app_id, exc.message,
-            )
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="App Store Connect rejected the availability request.",
-            )
+        raw = await service.get_app_availability(app.asc_app_id)
 
     return _build_response(raw, territory_names)
 

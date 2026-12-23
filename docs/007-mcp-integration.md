@@ -461,7 +461,8 @@ and review responses.
   `app/core/ratelimit.py`.
 - **ASC errors**: format Apple failures with `asc_error_detail(exc)` (network →
   fixed "could not be reached", 401/403 → "add a new key"). An
-  `ASCAPIError` a tool doesn't catch is mapped by `AscErrorMiddleware`; a tool's
+  error of Apple, Apple Ads, RevenueCat, Google Play or iTunes that a tool doesn't
+  catch is mapped by `AscErrorMiddleware`; a tool's
   own `ToolError(...) from exc` is left as written.
 
 ---

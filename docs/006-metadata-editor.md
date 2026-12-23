@@ -104,7 +104,7 @@ Error mapping:
 - `MetadataNotEditableError` → 409
 - `TranslationQuotaExceededError` → 429
 - `ANTHROPIC_API_KEY` not set on `/translate` → 503 ("AI translation not configured")
-- `ASCAPIError` escapes → 502 ("ASC API error" — never leaks raw error per CLAUDE.md)
+- `ASCAPIError` → the shared answer of `asc_http_exception` (502 with the reason, 504 when Apple does not answer), from the handler in `main.py`
 - All re-raises use `from exc` to preserve cause chain
 
 ## Frontend

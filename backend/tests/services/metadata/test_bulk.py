@@ -12,7 +12,7 @@ from app.models.app import App
 from app.models.credential import ASCCredential
 from app.models.metadata import AppMetadataLocalization, AppMetadataState
 from app.models.user import User
-from app.services.asc.errors import ASCRequestInvalidError
+from app.services.asc.errors import ASC_KEY_REJECTED_DETAIL, ASCAPIError, ASCRequestInvalidError
 from app.services.metadata.bulk import BulkMetadataService
 from tests._async_harness import run_async
 
@@ -331,11 +331,15 @@ def test_apply_force_cannot_override_locked_version_field() -> None:
     run_async(go())
 
 
-def test_apply_generic_exception_is_sanitized() -> None:
-    """I2: an unexpected exception yields a generic message, not str(exc).
+@pytest.mark.parametrize(("error", "shown"), [
+    (RuntimeError("secret internal detail leak"), "Unexpected error"),
+    (ASCAPIError(401, {"errors": [{"detail": "NOT_AUTHORIZED"}]}), ASC_KEY_REJECTED_DETAIL),
+])
+def test_apply_exception_is_sanitized(error, shown) -> None:
+    """I2: an exception yields a message for users, not str(exc).
 
     The raw exception text (which could leak internals) must never reach the
-    per-locale ``error`` field — only ``"Unexpected error"`` does.
+    per-locale ``error`` field.
     """
 
     class BoomAsc(_FakeAsc):
@@ -346,7 +350,7 @@ def test_apply_generic_exception_is_sanitized() -> None:
             *,
             version_state: str | None = None,
         ) -> None:
-            raise RuntimeError("secret internal detail leak")
+            raise error
 
     async def go() -> None:
         await _ensure_schema()
@@ -368,8 +372,7 @@ def test_apply_generic_exception_is_sanitized() -> None:
 
         assert len(results) == 1
         assert results[0].status == "failed"
-        assert results[0].error == "Unexpected error"
-        assert "secret internal detail leak" not in (results[0].error or "")
+        assert results[0].error == shown
 
     run_async(go())
 

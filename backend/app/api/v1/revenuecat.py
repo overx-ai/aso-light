@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import _get_verified_app
-from app.core.security import decrypt_value, encrypt_value, get_current_user
+from app.core.security import encrypt_value, get_current_user
 from app.db.session import DbSession
 from app.models.app import App
 from app.models.revenuecat_credential import RevenueCatCredential
@@ -74,13 +74,6 @@ async def _resolve_rc_client_for_app(
         )
     client = RevenueCatClient.from_credential(cred)
     return client, cred
-
-
-def _wrap_rc_error(exc: RevenueCatAPIError) -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_502_BAD_GATEWAY,
-        detail=f"RevenueCat error: {exc.message}",
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -251,7 +244,7 @@ async def test_credential(
         )
     except RevenueCatAPIError as exc:
         return RCConnectionTestResponse(
-            success=False, message=f"RevenueCat error: {exc.message}",
+            success=False, message=str(exc),
         )
 
 
@@ -269,11 +262,8 @@ async def list_rc_apps(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.list_apps()
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.list_apps()
 
 
 # ---------------------------------------------------------------------------
@@ -291,14 +281,11 @@ async def list_products(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, cred = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.list_products(
-                app_id=cred.rc_app_id,
-                store_identifier=store_identifier,
-            )
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.list_products(
+            app_id=cred.rc_app_id,
+            store_identifier=store_identifier,
+        )
 
 
 @router.post(
@@ -314,11 +301,8 @@ async def archive_product(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.archive_product(rc_product_id)
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.archive_product(rc_product_id)
 
 
 # ---------------------------------------------------------------------------
@@ -335,11 +319,8 @@ async def list_entitlements(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.list_entitlements()
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.list_entitlements()
 
 
 @router.post(
@@ -356,14 +337,11 @@ async def create_entitlement(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.create_entitlement(
-                lookup_key=body.lookup_key,
-                display_name=body.display_name,
-            )
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.create_entitlement(
+            lookup_key=body.lookup_key,
+            display_name=body.display_name,
+        )
 
 
 @router.patch(
@@ -380,14 +358,11 @@ async def update_entitlement(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.update_entitlement(
-                entitlement_id=entitlement_id,
-                display_name=body.display_name,
-            )
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.update_entitlement(
+            entitlement_id=entitlement_id,
+            display_name=body.display_name,
+        )
 
 
 @router.delete(
@@ -403,11 +378,8 @@ async def archive_entitlement(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.archive_entitlement(entitlement_id)
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.archive_entitlement(entitlement_id)
 
 
 @router.post(
@@ -424,14 +396,11 @@ async def attach_products_to_entitlement(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.attach_products_to_entitlement(
-                entitlement_id=entitlement_id,
-                product_ids=body.product_ids,
-            )
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.attach_products_to_entitlement(
+            entitlement_id=entitlement_id,
+            product_ids=body.product_ids,
+        )
 
 
 @router.post(
@@ -448,14 +417,11 @@ async def detach_products_from_entitlement(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.detach_products_from_entitlement(
-                entitlement_id=entitlement_id,
-                product_ids=body.product_ids,
-            )
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.detach_products_from_entitlement(
+            entitlement_id=entitlement_id,
+            product_ids=body.product_ids,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -472,11 +438,8 @@ async def list_offerings(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.list_offerings()
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.list_offerings()
 
 
 @router.post(
@@ -493,16 +456,13 @@ async def create_offering(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.create_offering(
-                lookup_key=body.lookup_key,
-                display_name=body.display_name,
-                is_current=body.is_current,
-                metadata=body.metadata,
-            )
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.create_offering(
+            lookup_key=body.lookup_key,
+            display_name=body.display_name,
+            is_current=body.is_current,
+            metadata=body.metadata,
+        )
 
 
 @router.patch(
@@ -519,16 +479,13 @@ async def update_offering(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.update_offering(
-                offering_id=offering_id,
-                display_name=body.display_name,
-                is_current=body.is_current,
-                metadata=body.metadata,
-            )
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.update_offering(
+            offering_id=offering_id,
+            display_name=body.display_name,
+            is_current=body.is_current,
+            metadata=body.metadata,
+        )
 
 
 @router.delete(
@@ -544,11 +501,8 @@ async def archive_offering(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.archive_offering(offering_id)
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.archive_offering(offering_id)
 
 
 # ---------------------------------------------------------------------------
@@ -569,11 +523,8 @@ async def list_packages(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.list_packages(offering_id)
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.list_packages(offering_id)
 
 
 @router.post(
@@ -591,16 +542,13 @@ async def create_package(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.create_package(
-                offering_id=offering_id,
-                lookup_key=body.lookup_key,
-                display_name=body.display_name,
-                position=body.position,
-            )
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.create_package(
+            offering_id=offering_id,
+            lookup_key=body.lookup_key,
+            display_name=body.display_name,
+            position=body.position,
+        )
 
 
 @router.delete(
@@ -617,12 +565,9 @@ async def delete_package(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            await client.delete_package(offering_id, package_id)
-        return {"detail": "Package deleted"}
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        await client.delete_package(offering_id, package_id)
+    return {"detail": "Package deleted"}
 
 
 @router.post(
@@ -641,15 +586,12 @@ async def attach_products_to_package(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.attach_products_to_package(
-                offering_id=offering_id,
-                package_id=package_id,
-                product_ids=body.product_ids,
-            )
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.attach_products_to_package(
+            offering_id=offering_id,
+            package_id=package_id,
+            product_ids=body.product_ids,
+        )
 
 
 @router.post(
@@ -668,12 +610,9 @@ async def detach_products_from_package(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     client, _ = await _resolve_rc_client_for_app(app, user_id, session)
-    try:
-        async with client:
-            return await client.detach_products_from_package(
-                offering_id=offering_id,
-                package_id=package_id,
-                product_ids=body.product_ids,
-            )
-    except RevenueCatAPIError as exc:
-        raise _wrap_rc_error(exc) from exc
+    async with client:
+        return await client.detach_products_from_package(
+            offering_id=offering_id,
+            package_id=package_id,
+            product_ids=body.product_ids,
+        )

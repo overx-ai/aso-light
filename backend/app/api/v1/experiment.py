@@ -99,7 +99,7 @@ async def _experiment_service(
             ) from exc
         except NotEditableError as exc:
             raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT, detail=exc.message,
+                status_code=status.HTTP_409_CONFLICT, detail=str(exc),
             ) from exc
         except ASCAPIError as exc:
             raise asc_http_exception(exc) from exc

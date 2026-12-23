@@ -41,7 +41,6 @@ from app.services.asa.analytics import (
     search_term_report_rows,
 )
 from app.services.asa.client import ASAClient
-from app.services.asa.errors import ASAAPIError
 from app.services.asa.joins import (
     paid_organic_join,
     suggest_negative_candidates,
@@ -370,11 +369,6 @@ async def add_negative_keywords(
                 campaign_id=camp.asa_campaign_id,
                 keywords=[k.model_dump() for k in body.keywords],
             )
-    except ASAAPIError as exc:
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            detail=f"ASA API rejected the bulk add: {exc.message}",
-        )
     finally:
         await client.aclose()
 
@@ -425,11 +419,6 @@ async def remove_negative_keyword(
                 campaign_id=camp.asa_campaign_id,
                 negative_id=n.asa_negative_keyword_id,
             )
-    except ASAAPIError as exc:
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            detail="Apple Ads did not remove the negative keyword. Try again shortly.",
-        ) from exc
     finally:
         await client.aclose()
     await session.delete(n)

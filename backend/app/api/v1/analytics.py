@@ -12,7 +12,11 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1._deps import _get_asc_client_for_app, _get_verified_app
+from app.api.v1._deps import (
+    _get_asc_client_for_app,
+    _get_verified_app,
+    asc_http_exception,
+)
 from app.core.security import get_current_user
 from app.db.session import DbSession
 from app.services import analytics as analytics_service
@@ -35,10 +39,7 @@ def _http_error(exc: ASCAPIError) -> HTTPException:
                 "analytics reports requires a key with the Admin role."
             ),
         )
-    return HTTPException(
-        status_code=status.HTTP_502_BAD_GATEWAY,
-        detail=f"App Store Connect error: {exc.message}",
-    )
+    return asc_http_exception(exc)
 
 
 @router.post("/{app_id}/analytics/enroll")

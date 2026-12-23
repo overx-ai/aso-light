@@ -21,7 +21,7 @@ from app.api.v1._deps import (
     _get_asc_client_for_app,
     _get_verified_app,
     _get_verified_play_app,
-    asc_error_detail,
+    upstream_http_exception,
 )
 from app.db.session import async_session_factory
 from app.models.app import App
@@ -30,9 +30,7 @@ from app.models.iap import InAppPurchase
 from app.models.revenuecat_credential import RevenueCatCredential
 from app.models.subscription import Subscription, SubscriptionGroup
 from app.models.user import User
-from app.services.asc.errors import ASCAPIError, CredentialDecryptError
-from app.services.keywords.itunes_search import ITunesSearchError
-from app.services.play.errors import PlayAPIError, play_error_detail
+from app.services.asc.errors import CredentialDecryptError
 
 
 def _get_token_claim_as_int(claim_name: str) -> int:
@@ -96,7 +94,7 @@ def http_to_tool_error(exc: HTTPException) -> ToolError:
 
 
 class AscErrorMiddleware(Middleware):
-    """Map an ASC, iTunes or Google Play failure no tool caught to the text REST answers with."""
+    """Map an upstream failure no tool caught to the text REST answers with."""
 
     async def on_call_tool(self, context: MiddlewareContext, call_next):  # type: ignore[override]
         try:
@@ -108,12 +106,8 @@ class AscErrorMiddleware(Middleware):
             wrapped_prefix = f"Error calling tool {context.message.name!r}"
             if str(exc).startswith(wrapped_prefix):
                 cause = exc.__cause__
-                if isinstance(cause, ASCAPIError):
-                    raise ToolError(asc_error_detail(cause)) from cause
-                if isinstance(cause, PlayAPIError):
-                    raise ToolError(play_error_detail(cause)) from cause
-                if isinstance(cause, ITunesSearchError):
-                    raise ToolError(str(cause)) from cause
+                if answer := upstream_http_exception(context.message.name, cause):
+                    raise ToolError(answer.detail) from cause
             raise
 
 

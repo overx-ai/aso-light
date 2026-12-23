@@ -1,43 +1,39 @@
 ---
 id: 063
 title: "Pricing, analytics, ASA and RevenueCat routes still show the upstream error text"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-02
 updated: 2026-12-23
 source: bug 060 review
 repo: aso-light
-files: backend/app/api/v1/pricing.py, backend/app/api/v1/analytics.py, backend/app/api/v1/cpp.py, backend/app/api/v1/experiment.py, backend/app/api/v1/metadata.py, backend/app/api/v1/reviews.py, backend/app/api/v1/asa.py, backend/app/api/v1/asa_app.py, backend/app/api/v1/revenuecat.py, backend/app/mcp/tools/asa.py, backend/app/mcp/tools/experiment.py, backend/app/mcp/tools/reviews.py, backend/tests/test_asc_error_detail_everywhere.py
+files: backend/app/main.py, backend/app/api/v1/, backend/app/mcp/context.py, backend/app/mcp/tools/, backend/app/services/revenuecat/, backend/app/services/asa/auth.py, backend/app/services/metadata/bulk.py, backend/app/services/keyword_intel/service.py, backend/tests/test_upstream_error_handlers.py, backend/tests/test_asc_error_detail_everywhere.py
 ---
 
 # BUG 063 - Pricing, analytics, ASA and RevenueCat routes still show the upstream error text
 
-> **TL;DR** — Bug 060 fixed the three `f"ASC API error: {exc.message}"` sites; other routes still put `exc.message` in the response in other spellings, and six return a fixed `"ASC API error"` 502 with no key hint or 504. Route the ASC ones through `asc_http_exception` / `asc_error_detail`, decide the ASA and RevenueCat equivalents, and widen the guard test.
+> **TL;DR** — Some pages showed raw error text from Apple, Apple Ads or RevenueCat, or only "ASC API error". They now say what went wrong and what to do, for example to add a new key. Nothing to do.
 
 ## Symptom
 
-Line numbers as of 2026-12-02.
-
-- **ASC, raw `exc.message` in the detail:** `api/v1/pricing.py:971, 1981, 2174, 2647, 2701`, `api/v1/analytics.py:40`, `api/v1/cpp.py:229`, `api/v1/experiment.py:102` (409 detail).
-- **ASC, fixed `detail="ASC API error"` 502** — no "re-upload your .p8" hint on 401/403, no 504 on a network failure: `api/v1/metadata.py:265, 430, 444, 534, 596`, `api/v1/reviews.py:58` (documented at `docs/006-metadata-editor.md:105`).
-- **Added by the bug 045 review (2026-12-22):** the `GET` of the subscription review screenshot maps nothing (a 500; the upload is fixed with bug 052); check the subscription clone preview too. `GET /apps/{id}/availability` answers every Apple failure, an outage included, with a fixed 502 "rejected" text that `test_aso_surface_fixes.py` pins. The IAP twins are fixed.
-- **Added by the bug 113 review (2026-12-23):** `_wrap_asc` in `mcp/tools/reviews.py` drops the reason too, so a missing permission, an outage and a refused text look the same.
-- **Apple Ads:** `api/v1/asa.py:99, 143`, `api/v1/asa_app.py:407, 481`, `mcp/tools/asa.py:157, 497, 561, 594`.
-- **RevenueCat:** `api/v1/revenuecat.py:82, 254`.
-- Stale docstring: `mcp/tools/experiment.py:69`.
-
-A revoked `.p8` shows Apple's auth text instead of the key hint, and upstream wording reaches the user verbatim.
+- Raw text in the answer: applying prices, saving product texts, analytics, Apple Ads keys and negative keywords, everything in RevenueCat.
+- "ASC API error" without a reason: Metadata, Reviews and their MCP tools. Availability called every failure "rejected", an outage too.
+- A bare 500: routes that caught nothing ([bug 115](115-text-lists-of-products-answer-with-a-bare-error.md)), and Apple Ads routes when the key itself was refused.
 
 ## Root cause
 
-`asc_http_exception` / `asc_error_detail` were adopted per call site; the guard added by bug 060 only matches the literal `ASC API error: {exc.message`.
+Each route had to map the failure itself. The guard of bug 060 only looked for one spelling.
 
 ## Fix
 
-ASC sites: `raise asc_http_exception(exc) from exc` (REST) / `asc_error_detail(exc)` (MCP). Apple Ads: `asa_error_detail` (`services/asa/errors.py`, added by bug 146, so far used only by the sync). RevenueCat has no shared helper — add one only if more than the status-to-text mapping is needed; otherwise a fixed detail per status class. Widen the guard to any `exc.message` inside an `HTTPException`/`ToolError` in `api/` and `mcp/`.
+- `UPSTREAM_HTTP_EXCEPTIONS` (`api/v1/_deps.py`) maps the errors of Apple, Apple Ads, RevenueCat, Google Play and iTunes to a status and a text. `main.py` registers it for every route, `AscErrorMiddleware` uses it for every MCP tool. Most hand-written handlers are gone; the raw text goes to the log.
+- `str(RevenueCatAPIError)` is now the text for users: a rejected key, no answer, or RevenueCat's own explanation.
+- Services with their own error lists use the same texts: changing one field in many languages, and the keyword sources. An outage while the Apple Ads token is fetched is an Apple Ads error too, no longer a bare 500.
+- A route or tool with something to add, such as the Admin key for analytics, still catches the error itself.
 
-Decision for the owner, not part of this bug: the shared helper answers every Apple 403 with "re-upload your .p8", which is the wrong hint for a role-permission 403.
+Open question for the owner: Apple's 403 gets the text for a rejected key, although it can also mean a missing role.
 
 ## Regression test
 
-Extend `backend/tests/test_asc_error_detail_everywhere.py`.
+- `backend/tests/test_upstream_error_handlers.py`: every upstream's failure, uncaught, through a real route and through MCP.
+- `backend/tests/test_asc_error_detail_everywhere.py`: no handler or error helper in `api/` or `mcp/` uses a raw error text outside a log call.

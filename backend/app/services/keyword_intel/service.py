@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.keyword_intel import KeywordIntelCache
 from app.schemas.keyword_intel import KeywordIntelOut, KeywordIntelRefreshOut
+from app.services.asa.errors import ASAAPIError, asa_error_detail
 from app.services.keyword_intel.asa_recommendations import (
     ASARecommendationsProvider,
 )
@@ -87,7 +88,9 @@ async def run_providers(
                 instance.name,
                 exc,
             )
-            skipped[instance.name] = str(exc)
+            skipped[instance.name] = (
+                asa_error_detail(exc) if isinstance(exc, ASAAPIError) else str(exc)
+            )
             continue
         finally:
             failed_lookups += instance.failed_lookups

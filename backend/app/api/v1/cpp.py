@@ -226,7 +226,7 @@ async def create_cpp_from_upload(
             except CPPVersionNotEditableError as exc:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
-                    detail=exc.message,
+                    detail=str(exc),
                 ) from exc
 
     return CPPFromUploadResponse(

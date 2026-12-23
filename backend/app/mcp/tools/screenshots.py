@@ -91,7 +91,7 @@ async def asc_tool_error() -> AsyncIterator[None]:
     try:
         yield
     except NotEditableError as exc:
-        raise ToolError(exc.message)
+        raise ToolError(str(exc))
     except (ChildResourceNotFoundError, ASCRequestInvalidError) as exc:
         raise ToolError(str(exc))
     except ASCAPIError as exc:

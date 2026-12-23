@@ -159,7 +159,7 @@ async def test_credential(credential_id: int) -> ASATestResult:
             finally:
                 await client.aclose()
         except ASAAPIError as exc:
-            return ASATestResult(ok=False, orgs_visible=0, detail=exc.message)
+            return ASATestResult(ok=False, orgs_visible=0, detail=asa_error_detail(exc))
         return ASATestResult(
             ok=True,
             orgs_visible=len(payload.get("data") or []),
@@ -500,8 +500,6 @@ async def add_negative_keywords(
                     campaign_id=camp.asa_campaign_id,
                     keywords=[k.model_dump() for k in keywords],
                 )
-        except ASAAPIError as exc:
-            raise ToolError(f"ASA rejected the bulk add: {exc.message}") from exc
         finally:
             await client.aclose()
 
@@ -552,8 +550,6 @@ async def remove_negative_keyword(negative_keyword_id: int) -> dict:
                     campaign_id=camp.asa_campaign_id,
                     negative_id=n.asa_negative_keyword_id,
                 )
-        except ASAAPIError as exc:
-            raise ToolError(f"ASA rejected the delete: {exc.message}") from exc
         finally:
             await client.aclose()
         await session.delete(n)
@@ -584,8 +580,6 @@ async def list_cpp_ads(ad_group_id: int) -> list[dict[str, Any]]:
                 campaign_id=camp.asa_campaign_id,
                 adgroup_id=ag.asa_ad_group_id,
             )
-        except ASAAPIError as exc:
-            raise ToolError(f"ASA rejected listing ads: {exc.message}") from exc
         finally:
             await client.aclose()
 
@@ -668,8 +662,6 @@ async def unassign_cpp(ad_group_id: int, ad_id: int) -> dict:
                 adgroup_id=ag.asa_ad_group_id,
                 ad_id=ad_id,
             )
-        except ASAAPIError as exc:
-            raise ToolError(f"ASA rejected the CPP unassign: {exc.message}") from exc
         finally:
             await client.aclose()
         return {"deleted": True, "ad_id": ad_id}

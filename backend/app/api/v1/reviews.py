@@ -9,7 +9,11 @@ from urllib.parse import parse_qs, urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1._deps import _get_asc_client_for_app, _get_verified_app
+from app.api.v1._deps import (
+    _get_asc_client_for_app,
+    _get_verified_app,
+    asc_http_exception,
+)
 from app.core.config import settings
 from app.core.security import get_current_user
 from app.db.session import DbSession
@@ -53,15 +57,11 @@ router = APIRouter()
 
 @contextmanager
 def _asc_to_502(action: str) -> Iterator[None]:
-    """Translate any ASCAPIError raised in the block into a 502 HTTPException."""
     try:
         yield
     except ASCAPIError as exc:
         logger.warning("ASC %s failed: %s", action, exc)
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="ASC API error",
-        ) from exc
+        raise asc_http_exception(exc) from exc
 
 
 def _quota_http_exception(exc: TranslationQuotaExceededError) -> HTTPException:

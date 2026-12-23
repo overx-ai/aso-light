@@ -46,6 +46,7 @@ def test_build_client_secret_has_correct_header_and_claims():
 import asyncio
 
 import httpx
+import pytest
 
 from app.services.asa.auth import (
     AccessTokenCache,
@@ -99,6 +100,18 @@ def test_fetch_access_token_raises_on_4xx():
     from app.services.asa.errors import ASAAPIError
     assert isinstance(err, ASAAPIError)
     assert err.status == 401
+
+
+async def test_an_outage_while_fetching_the_token_is_an_apple_ads_error():
+    from app.services.asa.errors import ASA_UNREACHABLE_DETAIL, ASAAPIError, asa_error_detail
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("private-host")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(ASAAPIError) as caught:
+            await fetch_access_token(client_id="cid", client_secret="jwt", http=client)
+    assert asa_error_detail(caught.value) == ASA_UNREACHABLE_DETAIL
 
 
 def test_access_token_cache_get_set_invalidate():

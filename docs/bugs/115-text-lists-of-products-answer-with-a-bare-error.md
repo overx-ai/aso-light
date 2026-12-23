@@ -1,19 +1,19 @@
 ---
 id: 115
 title: "Several Pricing requests answer with a bare server error"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
 source: bug 096 review
 repo: aso-light
-files: backend/app/api/v1/pricing.py, backend/tests/test_asc_auth_error_mapping.py
+files: backend/app/main.py, backend/app/api/v1/_deps.py, backend/tests/test_upstream_error_handlers.py
 release:
 ---
 
 # BUG 115 - Several Pricing requests answer with a bare server error
 
-> **TL;DR** — If Apple refuses or does not answer while subscriptions, in-app purchases or their texts load, the page shows only a general message. Reload later, or test the key on the Credentials page.
+> **TL;DR** — When Apple refused or did not answer, subscriptions, in-app purchases and their texts showed only a general message. They now give the reason. Nothing to do.
 
 ## Symptom
 
@@ -25,8 +25,10 @@ From reading the code, not reproduced. Open the texts of a product with a reject
 
 ## Fix
 
-Raise `asc_http_exception(exc)`, as the other routes do. For the screenshot, check in Apple's documentation whether a subscription without one answers `data: null` or 404: a 404 has to mean "none", or a normal user sees an error. Look for more routes that call Apple without it, and fix them in the same go.
+One handler for every route, see [bug 063](063-raw-upstream-error-text-in-remaining-routes.md).
+
+Not confirmed: whether Apple answers `data: null` or 404 for a subscription without a review screenshot. If it is a 404, the Localizations tab shows an error where "No screenshot" belongs.
 
 ## Regression test
 
-Both routes answer 502 with the fixed text when Apple answers 401.
+`backend/tests/test_upstream_error_handlers.py`, on the list of a subscription's texts.

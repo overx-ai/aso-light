@@ -66,7 +66,7 @@ async def _experiment_service(
     ``app.credential_id -> credential.user_id`` chain), open an
     :class:`ASCClient`, and build the service — while also funnelling ASC
     failures into a single-line ``ToolError``. Apple's failure (e.g. a 409 when
-    another experiment is already in draft) surfaces as ``ASC API error: …`` and
+    another experiment is already in draft) surfaces with its reason and
     a child-membership violation (``ChildResourceNotFoundError`` from the IDOR
     guards) as its own message — never a traceback. The ``asc_app_id`` is handed
     back alongside the service because every tool needs it (to scope the ASC
