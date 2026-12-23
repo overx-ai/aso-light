@@ -1,7 +1,7 @@
 ---
 id: 128
 title: "RevenueCat questions and forms understate the effect"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
@@ -13,7 +13,7 @@ release:
 
 # BUG 128 - RevenueCat questions and forms understate the effect
 
-> **TL;DR** — Before archiving an offering, archiving an entitlement or deleting a package, the question leaves out what customers notice. Attaching a product to an entitlement also gives access to everyone who bought that product before, and the form does not say so.
+> **TL;DR** — The questions before archiving an offering, archiving an entitlement or deleting a package now say what customers notice. The form that attaches products to an entitlement says that past buyers get access too. RevenueCat does not document what archiving an entitlement does to customers who have it, so try it first on one that only a test customer has.
 
 ## Symptom
 
@@ -30,8 +30,12 @@ The questions were written when only the missing question was the bug (bug 054).
 
 ## Fix
 
-Say the effect in each text. For "Archive entitlement", look up in RevenueCat's documentation first what happens to customers who have it. Give the remaining icon buttons on the page a name for screen readers, with the row they belong to.
+- **Archive offering:** says that apps stop receiving it, which RevenueCat documents ("Inactive offerings are not returned by the SDK"), and names the current offering as such.
+- **Archive entitlement:** says that the effect on customers is not documented and that they can lose access. RevenueCat's pages only say that the entitlement becomes inactive.
+- **Delete package:** names the offering, also in the title of the form that attaches products to a package.
+- **Attach products to an entitlement:** says that customers who already bought one of the products get the entitlement too, and that a subscription gives it only while it runs, as RevenueCat documents.
+- The remaining icon buttons have names for screen readers, with the row they belong to.
 
 ## Regression test
 
-Browser check with a fake backend, as in bug 112: each text names the item and the effect.
+No automated test for the texts, as in bug 112. Checked in a browser with a fake backend: each text names the item and the effect.

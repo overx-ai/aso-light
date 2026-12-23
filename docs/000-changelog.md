@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — RevenueCat questions say what customers notice (2026-12-23)
+- Archiving an offering or entitlement, deleting a package and attaching products to an entitlement name the item and the effect on customers ([bug 128](bugs/128-revenuecat-questions-understate-the-effect.md)).
+
 ### Fixed — Apple Ads campaigns stay with their owner's app (2026-12-23)
 - A sync no longer links a campaign to another user's copy of the app, and no longer fails when two users have it ([bug 126](bugs/126-ads-sync-links-campaigns-to-another-users-app.md)).
 

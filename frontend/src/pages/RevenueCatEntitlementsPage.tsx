@@ -197,6 +197,7 @@ function EntitlementsPanel({ appId }: { appId: string }) {
                     <ActionIcon
                       variant="subtle"
                       onClick={() => openEdit(ent)}
+                      aria-label={`Edit display name of ${ent.lookup_key}`}
                     >
                       <IconPencil size={16} />
                     </ActionIcon>
@@ -206,6 +207,7 @@ function EntitlementsPanel({ appId }: { appId: string }) {
                       variant="subtle"
                       color="blue"
                       onClick={() => openAttach(ent)}
+                      aria-label={`Attach products to ${ent.lookup_key}`}
                     >
                       <IconLink size={16} />
                     </ActionIcon>
@@ -242,13 +244,13 @@ function EntitlementsPanel({ appId }: { appId: string }) {
                         onClick={() =>
                           confirmAction({
                             title: "Archive entitlement",
-                            message: `Archive "${ent.lookup_key}" in RevenueCat? It cannot be restored from ASO Light.`,
+                            message: `Archive "${ent.lookup_key}" in RevenueCat? RevenueCat does not document what happens to customers who have it, so expect that they can lose access. It can only be restored in RevenueCat, not from ASO Light.`,
                             destructive: true,
                             onConfirm: () =>
                               archive.mutate({ appId, entitlementId: ent.id }),
                           })
                         }
-                        aria-label="Archive entitlement"
+                        aria-label={`Archive entitlement ${ent.lookup_key}`}
                       >
                         <IconArchive size={16} />
                       </ActionIcon>
@@ -311,6 +313,11 @@ function EntitlementsPanel({ appId }: { appId: string }) {
             onChange={setAttachIds}
             searchable
           />
+          <Text size="sm">
+            Customers who already bought one of these products get this
+            entitlement too, not only new buyers. A subscription gives it only
+            while it runs.
+          </Text>
           <Group justify="flex-end">
             <Button variant="subtle" onClick={() => setAttachOpen(null)}>
               Cancel
@@ -375,6 +382,7 @@ function PackageRow({
               variant="subtle"
               color="blue"
               onClick={() => setAttachOpen(true)}
+              aria-label={`Attach products to ${pkg.lookup_key} of ${offeringKey}`}
             >
               <IconLink size={16} />
             </ActionIcon>
@@ -411,13 +419,13 @@ function PackageRow({
               onClick={() =>
                 confirmAction({
                   title: "Delete package",
-                  message: `Delete "${pkg.lookup_key}" from RevenueCat? Apps that show this offering stop selling it, and it cannot be restored.`,
+                  message: `Delete "${pkg.lookup_key}" from the offering "${offeringKey}" in RevenueCat? Apps that show this offering stop selling this package. The package cannot be restored, only created again.`,
                   destructive: true,
                   onConfirm: () =>
                     remove.mutate({ appId, offeringId, packageId: pkg.id }),
                 })
               }
-              aria-label="Delete package"
+              aria-label={`Delete package ${pkg.lookup_key} of ${offeringKey}`}
             >
               <IconArchive size={16} />
             </ActionIcon>
@@ -428,7 +436,7 @@ function PackageRow({
       <Modal
         opened={attachOpen}
         onClose={() => setAttachOpen(false)}
-        title={`Attach products to ${pkg.lookup_key}`}
+        title={`Attach products to ${pkg.lookup_key} of ${offeringKey}`}
         centered
       >
         <Stack gap="md">
@@ -723,7 +731,7 @@ function OfferingsPanel({ appId }: { appId: string }) {
                     onClick={() =>
                       confirmAction({
                         title: "Archive offering",
-                        message: `Archive "${off.lookup_key}" in RevenueCat? It cannot be restored from ASO Light.`,
+                        message: `Archive "${off.lookup_key}" in RevenueCat? ${off.is_current ? "This is the current offering, which apps show by default. " : ""}Apps stop receiving it and cannot sell from it. It can only be restored in RevenueCat, not from ASO Light.`,
                         destructive: true,
                         onConfirm: () =>
                           archive.mutate({ appId, offeringId: off.id }),
