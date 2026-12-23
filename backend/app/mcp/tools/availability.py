@@ -53,8 +53,10 @@ async def update_availability_tool(
     """Submit a new availability snapshot to Apple, then return the result.
 
     ``disabled_territories`` is an alpha-2 list of territories the user wants
-    OFF; everything else stays available. Refuses to make the app globally
-    unavailable.
+    OFF; everything else is turned on or stays on. Refuses to take the app off
+    sale everywhere, and turns nothing off if no country that should stay on is on.
+    ``listed: false`` marks a territory Apple does not list for this app: it can be
+    neither on nor off.
 
     An update can succeed in part: ``failed_territories`` lists each territory
     Apple did not change or confirm, and why. Report them; the same call retries only those.
@@ -71,17 +73,13 @@ async def update_availability_tool(
         if unknown:
             raise ToolError(f"Unknown territory codes: {sorted(unknown)}")
 
-        available_codes = sorted(ALPHA2_TO_ALPHA3.keys() - disabled)
-        if not available_codes:
-            raise ToolError("Refusing to make app globally unavailable.")
-
         client = await resolve_asc_client(app, session)
         async with client:
             service = ASCAvailabilityService(client)
             try:
                 update = await service.set_app_availability(
                     app.asc_app_id,
-                    available_codes,
+                    sorted(ALPHA2_TO_ALPHA3.keys() - disabled),
                     body.available_in_new_territories,
                 )
             except ASCAPIError as exc:

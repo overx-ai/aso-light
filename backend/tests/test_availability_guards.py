@@ -15,10 +15,9 @@ from app.services.asc.availability import ASCAvailabilityService
 from app.services.asc.errors import ASCRequestInvalidError
 
 
-@pytest.mark.parametrize("codes", [[], ["ZZ"]])
-async def test_guards_raise_request_invalid(codes):
+async def test_an_unknown_country_raises_request_invalid():
     with pytest.raises(ASCRequestInvalidError):
-        await ASCAvailabilityService(client=None).set_app_availability("a", codes, True)
+        await ASCAvailabilityService(client=None).set_app_availability("a", ["ZZ"], True)
 
 
 async def test_malformed_apple_body_is_not_reported_as_a_bad_request(monkeypatch):

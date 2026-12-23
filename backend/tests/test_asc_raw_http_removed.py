@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from collections.abc import Callable
@@ -159,11 +160,13 @@ async def test_a_schedule_that_is_not_json_is_the_fixed_502(monkeypatch):
 
 
 class _Store:
-    """An app on sale everywhere in ``ALPHA3``; ``failures`` maps alpha-2 to the PATCH answer."""
+    """An app on sale in ``ALPHA3`` and AE; ``failures`` maps alpha-2 to the PATCH answer."""
 
     def __init__(self, failures: dict[str, Answer]):
-        self.ids = {_encode_territory_availability_id("APP_1", a3): a2 for a2, a3 in ALPHA3.items()}
-        self.on_sale = dict.fromkeys(ALPHA3, True)
+        listed = ALPHA3 | {"AE": "ARE"}
+        self.ids = {_encode_territory_availability_id("APP_1", a3): a2 for a2, a3 in listed.items()}
+        self.on_sale = dict.fromkeys(listed, True)
+        self.sent: list[tuple[str, bool]] = []
         self.failures = failures
         self.applied_anyway: set[str] = set()
         self.unreachable_after_patch = False
@@ -173,8 +176,10 @@ class _Store:
         if request.method == "PATCH":
             self.patched = True
             code = self.ids[request.url.path.rsplit("/", 1)[1]]
+            target = json.loads(request.content)["data"]["attributes"]["available"]
+            self.sent.append((code, target))
             if code not in self.failures or code in self.applied_anyway:
-                self.on_sale[code] = False
+                self.on_sale[code] = target
             if code in self.failures:
                 return self.failures[code]
             return httpx.Response(200, json={"data": {}})
@@ -291,6 +296,47 @@ async def test_an_outage_stops_the_update_instead_of_retrying_every_territory(mo
     assert update.failures == dict.fromkeys(["DE", "FR", "JP"], reason)
     patched = {r.url.path for r in apple.requests if r.method == "PATCH"}
     assert len(patched) == 2
+
+
+async def test_a_save_that_leaves_only_an_unlisted_country_on_is_refused(monkeypatch, disable):
+    store = _Store({})
+    apple = _Apple(monkeypatch, store)
+
+    with pytest.raises((HTTPException, ToolError), match="off sale everywhere"):
+        await disable(apple.client, list(store.on_sale))
+    assert store.sent == []
+
+
+@pytest.mark.parametrize("answer", [_error(409, "Locked"), PARTIAL["JP"]], ids=["refused", "unreadable"])
+async def test_nothing_is_turned_off_when_no_country_can_be_turned_on(monkeypatch, disable, answer):
+    store = _Store({"JP": answer})
+    store.on_sale["JP"] = False
+    apple = _Apple(monkeypatch, store)
+
+    with pytest.raises((HTTPException, ToolError), match="Nothing was turned off"):
+        await disable(apple.client, [code for code in store.on_sale if code != "JP"])
+    assert store.sent == [("JP", True)]
+
+
+async def test_countries_are_turned_on_before_the_others_are_turned_off(monkeypatch, disable):
+    store = _Store({"JP": PARTIAL["JP"]})
+    store.on_sale["JP"] = False
+    store.applied_anyway = {"JP"}
+    apple = _Apple(monkeypatch, store)
+
+    result = await disable(apple.client, [code for code in store.on_sale if code != "JP"])
+
+    assert result["failed_territories"] == []
+    assert store.sent[0] == ("JP", True)
+    assert store.on_sale == {"US": False, "DE": False, "FR": False, "JP": True, "AE": False}
+
+
+def test_a_country_apple_does_not_list_is_marked():
+    listed = {"territory_code": "US", "available": False, "preorder_enabled": False}
+    response = availability_routes._build_response(
+        {"available_in_new_territories": True, "territories": [listed]}, {"US": "United States", "ZZ": "Nowhere"},
+    )
+    assert {t.territory_code: t.listed for t in response.territories} == {"US": True, "ZZ": False}
 
 
 def test_only_the_client_module_touches_the_raw_http_client():

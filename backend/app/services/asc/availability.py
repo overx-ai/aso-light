@@ -38,6 +38,13 @@ logger = logging.getLogger(__name__)
 UPDATE_UNCONFIRMED_DETAIL = (
     "App Store Connect returned an unreadable answer, so this change is not confirmed."
 )
+NO_COUNTRY_LEFT_DETAIL = (
+    "None of the countries that would stay on is one Apple lists for this app, so it would "
+    "be off sale everywhere. Nothing was changed."
+)
+NOTHING_TURNED_OFF_DETAIL = (
+    "Nothing was turned off, because no country that should stay on could be turned on: "
+)
 _PATCH_CONCURRENCY = 4
 
 ALPHA3_TO_ALPHA2: dict[str, str] = {v: k for k, v in ALPHA2_TO_ALPHA3.items()}
@@ -134,7 +141,9 @@ class ASCAvailabilityService:
         """Bring the app's per-territory availability to the desired state.
 
         Diffs the requested set against Apple's current snapshot and
-        PATCHes only the territories that actually need to flip.
+        PATCHes only the territories that actually need to flip, first those to
+        turn on. Refuses to leave the app without a country Apple lists for it, and
+        turns nothing off unless a country that should stay on is on.
         A territory that fails does not stop the others; its reason is in
         ``failures``, unless the read-back shows the change was applied.
         Raises only when every territory failed, with the most common reason.
@@ -144,12 +153,6 @@ class ASCAvailabilityService:
         creation, so this argument is currently accepted but not
         propagated. Surface it as a v1 limitation in the UI.
         """
-        if not available_alpha2_codes:
-            raise ASCRequestInvalidError(
-                "available_alpha2_codes cannot be empty — refusing to "
-                "make the app globally unavailable"
-            )
-
         unknown = [
             c for c in available_alpha2_codes if c not in ALPHA2_TO_ALPHA3
         ]
@@ -166,6 +169,10 @@ class ASCAvailabilityService:
         current_state: dict[str, bool] = {
             t["territory_code"]: t["available"] for t in current["territories"]
         }
+
+        staying = desired_available_alpha2 & current_state.keys()
+        if not staying:
+            raise ASCRequestInvalidError(NO_COUNTRY_LEFT_DETAIL)
 
         # 2. Compute the diff. Skip territories Apple doesn't track for
         #    this app (those that didn't appear in the GET response) — we
@@ -220,7 +227,21 @@ class ASCAvailabilityService:
                 except ValueError:
                     errors[alpha2] = unreadable
 
-        await asyncio.gather(*[_patch_one(a, t) for a, t in to_patch.items()])
+        async def _patch_all(target: bool) -> None:
+            await asyncio.gather(*[_patch_one(a, t) for a, t in to_patch.items() if t is target])
+
+        await _patch_all(True)
+        if False in to_patch.values() and staying <= errors.keys():
+            if outage is not None:
+                raise outage
+            # An unreadable answer does not mean the change was refused.
+            now = await self._read_back(asc_app_id, current, set())
+            if not any(t["available"] for t in now["territories"] if t["territory_code"] in staying):
+                reason = _most_common(errors)
+                raise ASCAPIError(reason.status_code, {"errors": [
+                    {"detail": NOTHING_TURNED_OFF_DETAIL + asc_error_detail(reason)},
+                ]})
+        await _patch_all(False)
 
         if len(errors) == len(to_patch) and unreadable not in errors.values():
             raise _most_common(errors)

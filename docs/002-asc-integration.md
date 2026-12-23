@@ -164,6 +164,8 @@ PATCH /v1/territoryAvailabilities/{id}  ← one request per territory
 ```
 An update can succeed in part. `failed_territories` in the response lists each territory Apple did not change or confirm, and why; only an update where every territory failed is an error (bug 045).
 
+Countries are turned on first. The others are turned off only if a country that should stay on is on, and a save that leaves only countries Apple does not list for the app is refused. Those have `listed: false` in the response (bug 110).
+
 ### Not in the API: App Compliance (China mainland)
 
 The "Security Assessment" and "AI Generated or Synthetic Content" declarations (App Store Connect → General → App Compliance) have no endpoint as of OpenAPI spec 4.6.1, so they can only be read and completed on the web, by an Account Holder or Admin. `AppAvailabilityResponse.china_compliance` is a static reminder shown while the app is on sale in China; it is not Apple's status.

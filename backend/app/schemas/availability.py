@@ -19,6 +19,7 @@ class TerritoryAvailability(BaseModel):
     territory_name: str
     available: bool
     preorder_enabled: bool = False
+    listed: bool = True  # False: Apple does not list it for this app, so it cannot be changed
 
 
 class TerritoryAvailabilityFailure(BaseModel):

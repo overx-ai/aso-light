@@ -41,8 +41,6 @@ def _build_response(
 ) -> AppAvailabilityResponse:
     seen = {t["territory_code"]: t for t in raw["territories"]}
     rows: list[TerritoryAvailability] = []
-    # Include every seeded territory so the UI can show them all even
-    # when Apple hasn't yet stamped a row for one (treat missing as off).
     for alpha2, name in sorted(territory_names.items()):
         entry = seen.get(alpha2, {"available": False, "preorder_enabled": False})
         rows.append(
@@ -51,6 +49,7 @@ def _build_response(
                 territory_name=name,
                 available=bool(entry.get("available", False)),
                 preorder_enabled=bool(entry.get("preorder_enabled", False)),
+                listed=alpha2 in seen,
             )
         )
     return AppAvailabilityResponse(
@@ -131,19 +130,12 @@ async def update_availability(
             detail=f"Unknown territory codes: {sorted(unknown)}",
         )
 
-    available_codes = sorted(ALPHA2_TO_ALPHA3.keys() - disabled)
-    if not available_codes:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Refusing to make app globally unavailable.",
-        )
-
     async with await _get_asc_client_for_app(app, session) as client:
         service = ASCAvailabilityService(client)
         try:
             update = await service.set_app_availability(
                 app.asc_app_id,
-                available_codes,
+                sorted(ALPHA2_TO_ALPHA3.keys() - disabled),
                 body.available_in_new_territories,
             )
         except ASCAPIError as exc:

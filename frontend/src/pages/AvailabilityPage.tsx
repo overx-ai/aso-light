@@ -53,9 +53,13 @@ function AvailabilityForm({ appId }: { appId: string }) {
 
   const [switched, setSwitched] = useState<Record<string, boolean>>({});
   const [newTerritories, setNewTerritories] = useState<boolean | null>(null);
+  const listed = useMemo(
+    () => (data?.territories ?? []).filter((t) => t.listed),
+    [data],
+  );
   const disabled = useMemo(
-    () => disabledCodes(data?.territories ?? [], switched),
-    [data, switched],
+    () => disabledCodes(listed, switched),
+    [listed, switched],
   );
   const availableInNew =
     newTerritories ?? data?.available_in_new_territories ?? true;
@@ -65,8 +69,8 @@ function AvailabilityForm({ appId }: { appId: string }) {
   >({ columnAccessor: "territory_name", direction: "asc" });
 
   const baselineDisabled = useMemo(
-    () => disabledCodes(data?.territories ?? [], {}),
-    [data],
+    () => disabledCodes(listed, {}),
+    [listed],
   );
 
   const dirty = useMemo(() => {
@@ -80,7 +84,7 @@ function AvailabilityForm({ appId }: { appId: string }) {
   const switchAll = (available: boolean) =>
     setSwitched(
       Object.fromEntries(
-        (data?.territories ?? []).map((t) => [t.territory_code, available]),
+        listed.map((t) => [t.territory_code, available]),
       ),
     );
 
@@ -109,7 +113,7 @@ function AvailabilityForm({ appId }: { appId: string }) {
     );
 
   const handleSave = () => {
-    const question = availabilityQuestion(data?.territories ?? [], disabled);
+    const question = availabilityQuestion(listed, disabled);
     if (!question) return save();
     confirmAction({
       title: "Turn off countries",
@@ -124,7 +128,7 @@ function AvailabilityForm({ appId }: { appId: string }) {
     const q = search.trim().toLowerCase();
     let rows = data.territories.map((t) => ({
       ...t,
-      available: !disabled.has(t.territory_code),
+      available: t.listed && !disabled.has(t.territory_code),
     }));
     if (q) {
       rows = rows.filter(
@@ -146,9 +150,7 @@ function AvailabilityForm({ appId }: { appId: string }) {
     return rows;
   }, [data, disabled, search, sortStatus]);
 
-  const availableCount = data
-    ? data.territories.length - disabled.size
-    : 0;
+  const availableCount = listed.length - disabled.size;
   const disabledCount = disabled.size;
   const baseDisabledList = useMemo(
     () => Array.from(baselineDisabled).sort(),
@@ -326,7 +328,7 @@ function AvailabilityForm({ appId }: { appId: string }) {
               striped
               highlightOnHover
               rowStyle={(row) =>
-                row.available
+                row.available || !row.listed
                   ? undefined
                   : {
                       backgroundColor: "var(--mantine-color-red-0)",
@@ -349,9 +351,15 @@ function AvailabilityForm({ appId }: { appId: string }) {
                   accessor: "available",
                   title: "Status",
                   sortable: true,
-                  width: 130,
+                  width: 150,
                   render: (row) =>
-                    row.available ? (
+                    !row.listed ? (
+                      <Tooltip label="Apple does not list this country for the app">
+                        <Badge color="gray" variant="light">
+                          Not available
+                        </Badge>
+                      </Tooltip>
+                    ) : row.available ? (
                       <Badge
                         color="green"
                         variant="light"
@@ -373,21 +381,22 @@ function AvailabilityForm({ appId }: { appId: string }) {
                   accessor: "_toggle",
                   title: "",
                   width: 110,
-                  render: (row) => (
-                    <Button
-                      size="xs"
-                      variant={row.available ? "subtle" : "light"}
-                      color={row.available ? "red" : "green"}
-                      onClick={() =>
-                        setSwitched((prev) => ({
-                          ...prev,
-                          [row.territory_code]: !row.available,
-                        }))
-                      }
-                    >
-                      {row.available ? "Disable" : "Enable"}
-                    </Button>
-                  ),
+                  render: (row) =>
+                    row.listed && (
+                      <Button
+                        size="xs"
+                        variant={row.available ? "subtle" : "light"}
+                        color={row.available ? "red" : "green"}
+                        onClick={() =>
+                          setSwitched((prev) => ({
+                            ...prev,
+                            [row.territory_code]: !row.available,
+                          }))
+                        }
+                      >
+                        {row.available ? "Disable" : "Enable"}
+                      </Button>
+                    ),
                 },
               ]}
             />

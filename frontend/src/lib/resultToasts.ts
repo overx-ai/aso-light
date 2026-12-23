@@ -113,7 +113,7 @@ export function rankingsRefreshToast(
 export function availabilityUpdateToast(
   result: AppAvailabilityResponse,
 ): ResultToast {
-  const disabled = result.territories.filter((t) => !t.available).length;
+  const disabled = result.territories.filter((t) => t.listed && !t.available).length;
   const failed = result.failed_territories;
   return toast(
     "Availability updated",

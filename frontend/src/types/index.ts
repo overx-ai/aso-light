@@ -388,6 +388,8 @@ export interface TerritoryAvailability {
   territory_name: string;
   available: boolean;
   preorder_enabled: boolean;
+  /** False: Apple does not list the country for this app, so it cannot be changed. */
+  listed: boolean;
 }
 
 export interface TerritoryAvailabilityFailure {

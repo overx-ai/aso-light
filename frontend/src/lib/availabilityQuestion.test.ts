@@ -28,7 +28,7 @@ describe("availabilityQuestion", () => {
     );
     expect(
       availabilityQuestion(territories, off(...NAMES.slice(0, 6))),
-    ).toContain("the app is off sale everywhere");
+    ).toContain("nothing is turned off until Apple has turned on a new one");
   });
 
   it("names at most five", () => {
