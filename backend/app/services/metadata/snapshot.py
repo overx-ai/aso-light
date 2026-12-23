@@ -19,6 +19,7 @@ from app.models.app import App
 from app.models.metadata import AppMetadataLocalization, AppMetadataState
 from app.services.metadata.client import (
     EDITABLE_VERSION_STATES,
+    LIVE_VERSION_STATES,
     READ_ONLY_VERSION_STATES_PROMO_ONLY,
     ASCMetadataService,
     newest_version,
@@ -77,8 +78,8 @@ class MetadataSnapshotService:
     async def sync_app(self, app: App) -> SnapshotResult:
         """Pull current ASC metadata into snapshot tables. Idempotent.
 
-        - Picks the editable AppInfo (PREPARE_FOR_SUBMISSION if present,
-          else falls back to the first one returned).
+        - Picks the editable AppInfo (any of ``EDITABLE_VERSION_STATES``);
+          if none, falls back to the live one.
         - Picks the editable AppStoreVersion (any of
           ``EDITABLE_VERSION_STATES``); if none, falls back to a live
           version (``READY_FOR_DISTRIBUTION``) so the UI can still surface
@@ -258,17 +259,15 @@ class MetadataSnapshotService:
 
     @staticmethod
     def _pick_editable_app_info(app_infos: list[dict]) -> dict | None:
-        """Prefer ``PREPARE_FOR_SUBMISSION``; else first AppInfo returned.
+        """The editable record (a draft first), else the live one, else the first.
 
-        Apple has shipped two different attribute names for the AppInfo
-        lifecycle state over the years (``appStoreState`` historically,
-        ``state`` on newer responses). We check both, defensively.
+        A new version brings its own AppInfo beside the live one; Apple does not
+        document their order. ``state`` goes first: on an AppInfo, Apple deprecated
+        ``appStoreState``, whose values differ.
         """
-        if not app_infos:
-            return None
-        for info in app_infos:
-            attrs = info.get("attributes", {}) or {}
-            state = attrs.get("appStoreState") or attrs.get("state")
-            if state == "PREPARE_FOR_SUBMISSION":
-                return info
-        return app_infos[0]
+        for states in ({"PREPARE_FOR_SUBMISSION"}, EDITABLE_VERSION_STATES, LIVE_VERSION_STATES):
+            for info in app_infos:
+                state = (info.get("attributes") or {}).get("state") or version_state(info)
+                if state in states:
+                    return info
+        return app_infos[0] if app_infos else None

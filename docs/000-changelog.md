@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — after a rejection, the rejected name and subtitle are edited (2026-12-23)
+- A metadata sync picks the app info record that can be edited instead of the live one ([bug 095](bugs/095-rejected-app-info-edits-the-live-record.md)).
+
 ### Fixed — the gaps grid tells "not checked" from "unranked" (2026-12-23)
 - A keyword whose rank was never checked in a country is no longer marked as missing there, and the grid has pages, so that many keywords no longer slow it down ([bug 092](bugs/092-gaps-grid-shows-unchecked-as-unranked.md)).
 

@@ -35,10 +35,10 @@ The App Store splits text metadata into two trees with different mutability rule
 
 | Tree | Endpoint | Editable when |
 |------|----------|---------------|
-| AppInfo localizations | `/v1/appInfos/{id}/appInfoLocalizations` | Always (uses `PREPARE_FOR_SUBMISSION` AppInfo if present, else live) |
+| AppInfo localizations | `/v1/appInfos/{id}/appInfoLocalizations` | The AppInfo is in an editable state. Without such an AppInfo the live one is shown; its fields are still offered, but Apple lists them as not editable without a new version |
 | AppStoreVersion localizations | `/v1/appStoreVersions/{id}/appStoreVersionLocalizations` | Only in editable version states; on `READY_FOR_DISTRIBUTION` only `promotionalText` mutates |
 
-**Editable version states**: `PREPARE_FOR_SUBMISSION`, `READY_FOR_SUBMISSION`, `WAITING_FOR_REVIEW` (limited), `DEVELOPER_REJECTED`, `REJECTED`, `METADATA_REJECTED`.
+**Editable version states**: `PREPARE_FOR_SUBMISSION`, `READY_FOR_REVIEW`, `DEVELOPER_REJECTED`, `REJECTED`, `METADATA_REJECTED` (`EDITABLE_VERSION_STATES`).
 
 **Platform**: an app with a Mac, TV or Vision version next to its iPhone one is edited through its iOS version only, for texts, screenshots and previews. Without any iOS version, the newest version of any platform is used ([bug 094](bugs/094-ios-texts-can-go-to-the-mac-version.md)).
 
