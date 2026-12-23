@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a clone that breaks off is marked as failed (2026-12-23)
+- It stayed "running" for good, without a reason. It is now `failed`, says why, and the clone window offers a retry. A second clone onto the same product id is refused while one is running ([bug 058](bugs/058-clone-operation-stays-running-after-a-failure.md)).
+
 ### Fixed — the Reviews page goes past 100 reviews (2026-12-23)
 - "Load more" loads older reviews; before, the list stopped at 100 without saying so ([bug 055](bugs/055-reviews-list-capped-at-100.md)).
 

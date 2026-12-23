@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import update
 
@@ -156,6 +158,7 @@ def test_a_clone_continues_on_the_product_it_made(world, monkeypatch, kind, firs
             patch.setattr(kinds[kind], "clone", _die)
             with pytest.raises(_ProcessKilled):
                 world.clone(kind)
+        monkeypatch.setattr(clone_api, "CLONE_STALE_AFTER", timedelta(0))
     else:
         world.clone(kind)
 

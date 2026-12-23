@@ -1,32 +1,38 @@
 ---
 id: 058
 title: "A clone that raises leaves its operation row stuck in running, and a running row can be retried"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-02
-updated: 2026-12-02
+updated: 2026-12-23
 source: bug 056 review
 repo: aso-light
-files: backend/app/api/v1/clone.py, backend/app/mcp/tools/swap.py, backend/app/mcp/tools/clone.py, backend/tests/test_clone_operation_failure_state.py
+files: backend/app/api/v1/clone.py, backend/app/mcp/tools/swap.py, backend/app/mcp/tools/clone.py, frontend/src/lib/cloneOperation.ts, backend/tests/test_clone_operation_failure_state.py, backend/tests/test_clone_existing_target.py
 ---
 
 # BUG 058 - A failed clone stays `running`, and a `running` clone can be retried
 
-> **TL;DR** — Since bug 056 the operation row is committed as `running` before the clone starts. A clone that raises (an Apple error outside a step's own `try`) never updates it, so it looks identical to a live clone, and `clone_retry_operation` accepts any status — retrying a live one starts a second concurrent clone on the same productId.
+> **TL;DR** — A clone that broke off with an error stayed `running` for good, and nothing stopped a second clone beside a running one. It is now marked `failed` with the reason and can be retried, and a second run is refused. If the server itself died during a clone, wait 2 hours before you retry.
 
 ## Symptom
 
-- `cloner.clone(...)` raises `ASCAPIError` / `ASCNetworkError` (e.g. `list_subscriptions` at `services/asc/clone.py:228`): the row keeps `status="running"`, no `completed_at`, no error log.
-- `retry_clone_operation` (`api/v1/clone.py:658`) and MCP `clone_retry_operation` have no status filter.
+- The cloner raised an error outside a step, for example when Apple refused the key: the row kept `status="running"` without a reason. REST answered a bare 500.
+- A retry, a new clone or an MCP swap onto the same product id started a second clone while the first one was running.
 
 ## Root cause
 
-`start_clone_operation` has no failure counterpart at the four call sites, and retry never looked at status because no row existed mid-run before bug 056.
+`start_clone_operation` committed the row as `running` and had no counterpart for a failure. Nothing looked for a running operation.
 
 ## Fix
 
-Decision needed first: (a) mark the row `failed` in an `except` at the call sites (one shared helper, second commit), and (b) refuse retry of a `running` row younger than a timeout (constant), allowing it once stale. Go lane.
+`running_clone` in `api/v1/clone.py` surrounds everything from the first Apple call to the final status. Both clone routes, both MCP swap tools and the RevenueCat retry use it.
+
+- An error or a cancelled request marks the row `failed` with a readable reason. The new product's id stays, so a retry goes on from there. REST and MCP answer with Apple's reason, or with a fixed text for an unexpected error.
+- A run onto a product id is refused with 409 while another one onto it is `running` and its row changed in the last 2 hours (`CLONE_STALE_AFTER`). A killed process cannot mark its row, so the time is the only sign. The limit is that long because a clone does not touch its row while it copies prices and offers, about 2000 Apple requests in the largest case.
+- The clone window offers a retry for a `failed` operation whose new product exists; before, only for `partial` ones. A retry that fails before it reaches the new product no longer hides the operation it should finish.
+
+Known limit: two requests in the same instant can both pass the check.
 
 ## Regression test
 
-`backend/tests/test_clone_operation_failure_state.py`: a clone that raises → row `failed`; retry of a fresh `running` row → 409; retry of a stale one runs.
+`backend/tests/test_clone_operation_failure_state.py` and "finds a clone that broke off …" in `frontend/src/lib/cloneOperation.test.ts`.

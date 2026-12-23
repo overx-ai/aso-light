@@ -56,6 +56,19 @@ describe("findUnfinishedOperation", () => {
   it("finds the retry that did not finish either", () => {
     expect(find([op({ id: 2 }), op({})])).toBe(2);
   });
+
+  it("finds a clone that broke off after it made the new product", () => {
+    const broken = op({ id: 2, status: "failed", error_log: ["Apple did not answer"] });
+    expect(find([broken, op({})])).toBe(2);
+    expect(retryLabel(broken)).toBe("Retry");
+    expect(unfinishedSummary(broken)).toBe("Apple did not answer");
+    // Without a new product there is nothing to finish: the form starts it again.
+    expect(find([{ ...broken, target_asc_id: null }])).toBeUndefined();
+  });
+
+  it("still finds the operation whose retry failed before it reached the new product", () => {
+    expect(find([op({ id: 2, status: "failed", target_asc_id: null }), op({})])).toBe(1);
+  });
 });
 
 it("counts partial steps as unfinished, skipped ones not", () => {

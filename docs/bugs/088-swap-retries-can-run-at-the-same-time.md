@@ -1,7 +1,7 @@
 ---
 id: 088
 title: "Two runs of the same clone or swap can overlap"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
@@ -13,7 +13,7 @@ release:
 
 # BUG 088 - Two runs of the same clone or swap can overlap
 
-> **TL;DR** — Nothing stops a second retry while the first is still running. No package can end up empty, but Apple writes can repeat on a product that is not approved yet, and the history shows confusing failed rows.
+> **TL;DR** — The same defect as [bug 058](058-clone-operation-stays-running-after-a-failure.md) and fixed there: a second run is refused while one onto the same product id is running. Nothing to do.
 
 ## Symptom
 
@@ -25,8 +25,8 @@ The retry route and the clone routes never look for a `running` operation for th
 
 ## Fix
 
-Refuse with 409 (`ToolError` in MCP) while a `running` row for the same app and target product id is younger than a named limit. The age limit is needed because a killed process leaves its row `running` for good; an older row counts as dead and may be retried.
+`running_clone` in `api/v1/clone.py`, with the age limit `CLONE_STALE_AFTER`.
 
 ## Regression test
 
-`backend/tests/test_clone_retry_overlap.py`: a fresh `running` row refuses a retry and a new clone of the same target; an old one does not; another target is not affected.
+`test_nothing_starts_beside_a_running_clone` in `backend/tests/test_clone_operation_failure_state.py`.

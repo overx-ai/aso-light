@@ -19,6 +19,11 @@ function archiveWaitingDetail(op: CloneOperationOut): string | null {
   return step?.status === "skipped" ? (step.detail ?? null) : null;
 }
 
+/** The clone raised an error after the new product existed, so a retry can go on from there. */
+function brokeOff(op: CloneOperationOut): boolean {
+  return op.status === "failed" && !!op.target_asc_id;
+}
+
 /** What a retry would do, or null when nothing is left to retry. */
 export function retryLabel(op: CloneOperationOut): string | null {
   const failed = failedStepCount(op);
@@ -29,10 +34,12 @@ export function retryLabel(op: CloneOperationOut): string | null {
       ? "Retry: switch packages, take the old product off sale"
       : "Retry taking the old product off sale";
   }
-  return packages ? "Retry the package switch" : null;
+  if (packages) return "Retry the package switch";
+  return brokeOff(op) ? "Retry" : null;
 }
 
 export function unfinishedSummary(op: CloneOperationOut): string {
+  if (brokeOff(op) && op.error_log[0]) return op.error_log[0];
   const failed = failedStepCount(op);
   const archive = failed > 0 ? null : archiveWaitingDetail(op);
   return (
@@ -70,7 +77,10 @@ export function earlierClone(
     : undefined;
 }
 
-/** `ops` is newest first: a retry replaces the older operations for the same new product. */
+/**
+ * `ops` is newest first: a retry replaces the older operations for the same new product, unless
+ * it failed before it reached that product. Then the older one is still the one to finish.
+ */
 export function findUnfinishedOperation(
   ops: CloneOperationOut[],
   kind: CloneOperationOut["source_kind"],
@@ -79,9 +89,13 @@ export function findUnfinishedOperation(
   const own = ofSource(ops, kind, sourceId);
   return own.find(
     (op, i) =>
-      op.status === "partial" &&
+      (op.status === "partial" || brokeOff(op)) &&
       !own
         .slice(0, i)
-        .some((newer) => newer.target_product_id === op.target_product_id),
+        .some(
+          (newer) =>
+            newer.target_product_id === op.target_product_id &&
+            (newer.status !== "failed" || !!newer.target_asc_id),
+        ),
   );
 }

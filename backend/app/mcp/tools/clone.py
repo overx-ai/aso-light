@@ -65,7 +65,8 @@ async def clone_retry_operation(app_id: int, op_id: int) -> CloneOperationOut:
     retry takes the old product off sale once that plan exists.
     After a failed step the clone runs again and skips most of what exists, unless
     Apple has already approved the new product: then the call is refused and names the
-    unfinished steps. Ungated by design: it resumes an operation the user already
+    unfinished steps. It is also refused while a clone onto the same productId is
+    running. Ungated by design: it resumes an operation the user already
     consented to.
     """
     async with session_scope() as session:

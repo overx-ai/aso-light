@@ -9,12 +9,16 @@ failure and retry.
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from datetime import datetime, timezone
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import (
@@ -46,7 +50,7 @@ from app.services.asc.clone import (
     next_versioned_product_id,
     offers_to_copy,
 )
-from app.services.asc.errors import ASCAPIError
+from app.services.asc.errors import ASCAPIError, asc_error_detail
 from app.services.asc.pricing import ASCPricingService
 from app.services.revenuecat.client import RevenueCatClient
 from app.services.revenuecat.errors import RevenueCatAPIError
@@ -236,12 +240,74 @@ def _swap_warnings(
     return warnings
 
 
-async def start_clone_operation(op: CloneOperation, session: AsyncSession) -> None:
+# A clone does not touch its row while it copies prices and offers. For 175 countries with paid
+# offers that is about 2000 Apple requests one after another, which can take an hour.
+CLONE_STALE_AFTER = timedelta(hours=2)
+CLONE_STILL_RUNNING_DETAIL = (
+    "A clone to {product_id} is still running, so nothing was started. Wait for its result. "
+    "If the server was restarted since, try again {hours} hours after the clone started."
+)
+CLONE_BROKE_OFF_DETAIL = "Unexpected error; the server log has the details."
+CLONE_CANCELLED_DETAIL = "The request was cancelled before the clone finished."
+
+
+async def _refuse_second_run(op: CloneOperation, session: AsyncSession) -> None:
+    running = await session.scalar(
+        select(CloneOperation.id)
+        .where(
+            CloneOperation.app_id == op.app_id,
+            CloneOperation.target_product_id == op.target_product_id,
+            CloneOperation.status == "running",
+            CloneOperation.updated_at > datetime.now(timezone.utc) - CLONE_STALE_AFTER,
+        )
+        .limit(1)
+    )
+    if running is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=CLONE_STILL_RUNNING_DETAIL.format(
+                product_id=op.target_product_id,
+                hours=CLONE_STALE_AFTER // timedelta(hours=1),
+            ),
+        )
+
+
+@asynccontextmanager
+async def running_clone(op: CloneOperation, session: AsyncSession) -> AsyncIterator[None]:
+    """Record ``op`` as running for the block, and as failed if the block raises."""
+    await _refuse_second_run(op, session)
     # Committed, not flushed: the Apple sequence that follows runs for minutes, and a
     # process death inside it must leave a row to retry rather than an orphaned product.
     op.status = "running"
     session.add(op)
     await session.commit()
+    op_id = op.id
+    try:
+        yield
+        # Not left to the caller: a result that cannot be saved would stay "running".
+        await session.commit()
+    except (Exception, asyncio.CancelledError) as exc:
+        if isinstance(exc, ASCAPIError):
+            detail = asc_error_detail(exc)
+        elif isinstance(exc, asyncio.CancelledError):
+            detail = CLONE_CANCELLED_DETAIL
+        else:
+            logger.exception("Clone operation %s broke off", op_id)
+            detail = CLONE_BROKE_OFF_DETAIL
+        # In a cancelled MCP call every further await is cancelled too, unless shielded.
+        with anyio.CancelScope(shield=True):
+            await session.rollback()
+            await session.execute(
+                update(CloneOperation)
+                .where(CloneOperation.id == op_id)
+                .values(status="failed", error_log_json=[detail])
+            )
+            await session.commit()
+        if detail == CLONE_BROKE_OFF_DETAIL:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=detail,
+            ) from exc
+        raise
 
 
 async def _is_new_product_approved(
@@ -615,34 +681,36 @@ async def clone_subscription(
         operation=op,
     )
     try:
-        await start_clone_operation(op, session)
-        result = await cloner.clone(
-            source=sub,
-            new_product_id=body.new_product_id,
-            new_name=body.new_name,
-            scope=body.scope.model_dump(),
-        )
+        async with running_clone(op, session):
+            result = await cloner.clone(
+                source=sub,
+                new_product_id=body.new_product_id,
+                new_name=body.new_name,
+                scope=body.scope.model_dump(),
+            )
+
+            op.target_asc_id = result.get("target_asc_id")
+            op.asc_steps_json = result.get("steps") or []
+            asc_errs = list(result.get("errors") or [])
+
+            await finalize_swap(
+                op=op,
+                app=app,
+                user_id=user_id,
+                session=session,
+                swap_revenuecat=body.swap_revenuecat,
+                old_product_id=sub.product_id,
+                new_product_id=body.new_product_id,
+                product_type="subscription",
+                asc_errs=asc_errs,
+                source_kind="subscription",
+                archive_status=result.get("archive_status"),
+            )
+            return _row_to_out(op)
+    except ASCAPIError as exc:
+        raise asc_http_exception(exc) from exc
     finally:
         await client.close()
-
-    op.target_asc_id = result.get("target_asc_id")
-    op.asc_steps_json = result.get("steps") or []
-    asc_errs = list(result.get("errors") or [])
-
-    await finalize_swap(
-        op=op,
-        app=app,
-        user_id=user_id,
-        session=session,
-        swap_revenuecat=body.swap_revenuecat,
-        old_product_id=sub.product_id,
-        new_product_id=body.new_product_id,
-        product_type="subscription",
-        asc_errs=asc_errs,
-        source_kind="subscription",
-        archive_status=result.get("archive_status"),
-    )
-    return _row_to_out(op)
 
 
 @router.post(
@@ -683,34 +751,36 @@ async def clone_iap(
         operation=op,
     )
     try:
-        await start_clone_operation(op, session)
-        result = await cloner.clone(
-            source=iap,
-            new_product_id=body.new_product_id,
-            new_name=body.new_name,
-            scope=body.scope.model_dump(),
-        )
+        async with running_clone(op, session):
+            result = await cloner.clone(
+                source=iap,
+                new_product_id=body.new_product_id,
+                new_name=body.new_name,
+                scope=body.scope.model_dump(),
+            )
+
+            op.target_asc_id = result.get("target_asc_id")
+            op.asc_steps_json = result.get("steps") or []
+            asc_errs = list(result.get("errors") or [])
+
+            await finalize_swap(
+                op=op,
+                app=app,
+                user_id=user_id,
+                session=session,
+                swap_revenuecat=body.swap_revenuecat,
+                old_product_id=iap.product_id,
+                new_product_id=body.new_product_id,
+                product_type=_IAP_TYPE_TO_RC.get(iap.iap_type, "non_consumable"),
+                asc_errs=asc_errs,
+                source_kind="iap",
+                archive_status=result.get("archive_status"),
+            )
+            return _row_to_out(op)
+    except ASCAPIError as exc:
+        raise asc_http_exception(exc) from exc
     finally:
         await client.close()
-
-    op.target_asc_id = result.get("target_asc_id")
-    op.asc_steps_json = result.get("steps") or []
-    asc_errs = list(result.get("errors") or [])
-
-    await finalize_swap(
-        op=op,
-        app=app,
-        user_id=user_id,
-        session=session,
-        swap_revenuecat=body.swap_revenuecat,
-        old_product_id=iap.product_id,
-        new_product_id=body.new_product_id,
-        product_type=_IAP_TYPE_TO_RC.get(iap.iap_type, "non_consumable"),
-        asc_errs=asc_errs,
-        source_kind="iap",
-        archive_status=result.get("archive_status"),
-    )
-    return _row_to_out(op)
 
 
 @router.get(
@@ -842,24 +912,23 @@ async def _retry_revenuecat_part(
     )
     op.target_asc_id = previous.target_asc_id
     op.asc_steps_json = previous.asc_steps_json
-    await start_clone_operation(op, session)
-
-    await finalize_swap(
-        op=op,
-        app=app,
-        user_id=user_id,
-        session=session,
-        swap_revenuecat=op.swap_revenuecat,
-        old_product_id=op.source_product_id,
-        new_product_id=op.target_product_id,
-        product_type=product_type,
-        asc_errs=[],
-        source_kind=op.source_kind,
-        archive_status=next(
-            (s["status"] for s in op.asc_steps_json if s["name"] == "archive_source"),
-            "skipped",
-        ),
-    )
+    async with running_clone(op, session):
+        await finalize_swap(
+            op=op,
+            app=app,
+            user_id=user_id,
+            session=session,
+            swap_revenuecat=op.swap_revenuecat,
+            old_product_id=op.source_product_id,
+            new_product_id=op.target_product_id,
+            product_type=product_type,
+            asc_errs=[],
+            source_kind=op.source_kind,
+            archive_status=next(
+                (s["status"] for s in op.asc_steps_json if s["name"] == "archive_source"),
+                "skipped",
+            ),
+        )
     return _row_to_out(op)
 
 
@@ -878,7 +947,8 @@ async def retry_clone_operation(
     When its App Store Connect steps all completed, only the RevenueCat part
     runs and nothing is written at Apple. Otherwise the clone runs again; the
     cloners detect the created product and skip most of what exists. A product
-    Apple has already approved is never cloned onto again.
+    Apple has already approved is never cloned onto again, and nothing starts
+    while a clone onto the same product id is running.
     """
     user_id = int(current_user["user_id"])
     # Ownership gate — raises 404 if the user does not own the app.

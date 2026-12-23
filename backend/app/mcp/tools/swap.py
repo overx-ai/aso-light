@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from fastapi import HTTPException
 from pydantic import StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,10 +25,11 @@ from app.api.v1.clone import (
     RC_SWAP_GATED_WARNING,
     _row_to_out,
     finalize_swap,
-    start_clone_operation,
+    running_clone,
 )
 from app.mcp.context import (
     get_user_id,
+    http_to_tool_error,
     resolve_app,
     resolve_iap,
     resolve_subscription,
@@ -296,33 +298,35 @@ async def swap_subscription_product(
             operation=op,
         )
         try:
-            await start_clone_operation(op, session)
-            result = await cloner.clone(
-                source=sub,
-                new_product_id=new_product_id,
-                new_name=new_name,
-                scope=scope.model_dump(),
-            )
+            async with running_clone(op, session):
+                result = await cloner.clone(
+                    source=sub,
+                    new_product_id=new_product_id,
+                    new_name=new_name,
+                    scope=scope.model_dump(),
+                )
+
+                op.target_asc_id = result.get("target_asc_id")
+                op.asc_steps_json = result.get("steps") or []
+                asc_errs = list(result.get("errors") or [])
+
+                return await _finalize_swap(
+                    op=op,
+                    app=app,
+                    user_id=user_id,
+                    session=session,
+                    swap_revenuecat=swap_revenuecat,
+                    old_product_id=sub.product_id,
+                    new_product_id=new_product_id,
+                    product_type="subscription",
+                    asc_errs=asc_errs,
+                    source_kind="subscription",
+                    archive_status=result.get("archive_status"),
+                )
+        except HTTPException as exc:
+            raise http_to_tool_error(exc) from exc
         finally:
             await client.close()
-
-        op.target_asc_id = result.get("target_asc_id")
-        op.asc_steps_json = result.get("steps") or []
-        asc_errs = list(result.get("errors") or [])
-
-        return await _finalize_swap(
-            op=op,
-            app=app,
-            user_id=user_id,
-            session=session,
-            swap_revenuecat=swap_revenuecat,
-            old_product_id=sub.product_id,
-            new_product_id=new_product_id,
-            product_type="subscription",
-            asc_errs=asc_errs,
-            source_kind="subscription",
-            archive_status=result.get("archive_status"),
-        )
 
 
 @mcp.tool(name="swap_iap")
@@ -373,33 +377,35 @@ async def swap_iap(
             operation=op,
         )
         try:
-            await start_clone_operation(op, session)
-            result = await cloner.clone(
-                source=iap,
-                new_product_id=new_product_id,
-                new_name=new_name,
-                scope=scope.model_dump(),
-            )
+            async with running_clone(op, session):
+                result = await cloner.clone(
+                    source=iap,
+                    new_product_id=new_product_id,
+                    new_name=new_name,
+                    scope=scope.model_dump(),
+                )
+
+                op.target_asc_id = result.get("target_asc_id")
+                op.asc_steps_json = result.get("steps") or []
+                asc_errs = list(result.get("errors") or [])
+
+                return await _finalize_swap(
+                    op=op,
+                    app=app,
+                    user_id=user_id,
+                    session=session,
+                    swap_revenuecat=swap_revenuecat,
+                    old_product_id=iap.product_id,
+                    new_product_id=new_product_id,
+                    product_type=_IAP_TYPE_TO_RC.get(iap.iap_type, "non_consumable"),
+                    asc_errs=asc_errs,
+                    source_kind="iap",
+                    archive_status=result.get("archive_status"),
+                )
+        except HTTPException as exc:
+            raise http_to_tool_error(exc) from exc
         finally:
             await client.close()
-
-        op.target_asc_id = result.get("target_asc_id")
-        op.asc_steps_json = result.get("steps") or []
-        asc_errs = list(result.get("errors") or [])
-
-        return await _finalize_swap(
-            op=op,
-            app=app,
-            user_id=user_id,
-            session=session,
-            swap_revenuecat=swap_revenuecat,
-            old_product_id=iap.product_id,
-            new_product_id=new_product_id,
-            product_type=_IAP_TYPE_TO_RC.get(iap.iap_type, "non_consumable"),
-            asc_errs=asc_errs,
-            source_kind="iap",
-            archive_status=result.get("archive_status"),
-        )
 
 
 @mcp.tool(name="swap_suggest_new_product_id")

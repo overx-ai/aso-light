@@ -60,6 +60,11 @@ never onto a product that is approved by then: only the archive of the old
 subscription can still run. Any other unfinished step gives a 409 that names it, and
 has to be finished in App Store Connect.
 
+**One run at a time.** While a clone onto a `productId` runs, a second one, a retry included, is
+refused (409). A clone that breaks off with an error, or whose request is cancelled, is `failed`
+with the reason and can be retried at once. If the server died, its operation stays `running`:
+retry it 2 hours later.
+
 **The new `productId` must be free.** If a product with that id already exists, the clone
 continues on it only when an earlier run of the same clone made it (the operation stores
 Apple's id as soon as the product exists). Any other product is left alone and the operation
