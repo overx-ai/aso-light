@@ -20,6 +20,7 @@ import {
   type ResultToast,
 } from "@/lib/resultToasts";
 import { saveProductTexts, type ProductTextsSave } from "@/lib/productTexts";
+import type { CredentialRequest } from "@/lib/revenueCatSave";
 import { storeSaved } from "@/lib/unsavedEdits";
 import type {
   ASCCredential,
@@ -91,7 +92,6 @@ import type {
   RCOffering,
   RCPackage,
   RCProduct,
-  RevenueCatCredentialCreate,
   RevenueCatCredentialResponse,
   ReviewListOut,
   ReviewOut,
@@ -2364,11 +2364,12 @@ export function useSaveRevenueCatCredential() {
   return useMutation({
     mutationFn: async (params: {
       appId: string;
-      body: RevenueCatCredentialCreate;
+      request: CredentialRequest;
     }): Promise<RevenueCatCredentialResponse> => {
-      const response = await api.post<RevenueCatCredentialResponse>(
+      const { method, body } = params.request;
+      const response = await api[method]<RevenueCatCredentialResponse>(
         `/apps/${params.appId}/revenuecat/credential`,
-        params.body,
+        body,
       );
       return response.data;
     },
@@ -2380,8 +2381,8 @@ export function useSaveRevenueCatCredential() {
         queryKey: queryKeys.rcApps(variables.appId),
       });
       notifications.show({
-        title: "RevenueCat connected",
-        message: "Saved RevenueCat credentials.",
+        title: "RevenueCat saved",
+        message: "The RevenueCat connection was saved.",
         color: "green",
       });
       return storeSaved(
@@ -2390,10 +2391,13 @@ export function useSaveRevenueCatCredential() {
         data,
       );
     },
-    onError: errorToast(
-      "Save failed",
-      "Could not save RevenueCat credentials.",
-    ),
+    onError: (error, variables) => {
+      errorToast("Save failed", "Could not save RevenueCat credentials.")(error);
+      // The connection may have been removed elsewhere.
+      return queryClient.invalidateQueries({
+        queryKey: queryKeys.rcCredential(variables.appId),
+      });
+    },
   });
 }
 

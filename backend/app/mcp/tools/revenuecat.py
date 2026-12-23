@@ -14,6 +14,7 @@ from fastmcp.exceptions import ToolError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.revenuecat import apply_credential_update
 from app.core.security import encrypt_value
 from app.mcp.context import get_user_id, resolve_app, session_scope
 from app.mcp.server import mcp
@@ -22,6 +23,7 @@ from app.models.revenuecat_credential import RevenueCatCredential
 from app.schemas.revenuecat import (
     RCConnectionTestResponse,
     RevenueCatCredentialResponse,
+    RevenueCatCredentialUpdate,
 )
 from app.services.revenuecat.client import RevenueCatClient
 from app.services.revenuecat.errors import RevenueCatAPIError
@@ -139,7 +141,14 @@ async def update_credential(
     rc_app_id: str | None = None,
     secret_key: str | None = None,
 ) -> RevenueCatCredentialResponse:
-    """Patch fields on the linked RevenueCat credential."""
+    """Patch fields on the linked RevenueCat credential.
+
+    A field that is left out stays as it is. An empty ``rc_app_id`` clears it.
+    """
+    given = {"name": name, "project_id": project_id, "rc_app_id": rc_app_id, "secret_key": secret_key}
+    changes = RevenueCatCredentialUpdate(
+        **{field: value for field, value in given.items() if value is not None},
+    )
     async with session_scope() as session:
         user_id = get_user_id()
         app = await resolve_app(app_id, session)
@@ -148,14 +157,7 @@ async def update_credential(
         cred = await _load_linked_cred(app, user_id, session)
         if cred is None:
             raise ToolError("Credential not found")
-        if name is not None:
-            cred.name = name
-        if project_id is not None:
-            cred.project_id = project_id
-        if rc_app_id is not None:
-            cred.rc_app_id = rc_app_id
-        if secret_key:
-            cred.secret_key_encrypted = encrypt_value(secret_key)
+        apply_credential_update(cred, changes)
         await session.flush()
         return _cred_to_response(cred)
 

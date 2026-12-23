@@ -25,6 +25,7 @@ import {
 } from "@tabler/icons-react";
 import QueryError from "@/components/QueryError";
 import { confirmAction } from "@/lib/confirm";
+import { credentialRequest, type CredentialForm } from "@/lib/revenueCatSave";
 import { dropSaved } from "@/lib/unsavedEdits";
 import {
   useRevenueCatCredential,
@@ -33,13 +34,6 @@ import {
   useTestRevenueCatCredential,
   useRevenueCatApps,
 } from "@/lib/hooks";
-
-interface CredentialForm {
-  name: string;
-  projectId: string;
-  rcAppId: string | null;
-  secretKey: string;
-}
 
 export default function RevenueCatSettingsPage() {
   const { id = "" } = useParams<{ id: string }>();
@@ -56,26 +50,18 @@ function RevenueCatSettings({ appId }: { appId: string }) {
   const [edits, setEdits] = useState<Partial<CredentialForm>>({});
   const edit = (change: Partial<CredentialForm>) =>
     setEdits((prev) => ({ ...prev, ...change }));
-  const { name, projectId, rcAppId, secretKey }: CredentialForm = {
+  const form: CredentialForm = {
     name: credQuery.data?.name ?? "",
     projectId: credQuery.data?.project_id ?? "",
     rcAppId: credQuery.data?.rc_app_id ?? null,
     secretKey: "",
     ...edits,
   };
+  const { name, projectId, rcAppId, secretKey } = form;
 
   const handleSave = () => {
-    if (!projectId || !secretKey) return;
     saveMutation.mutate(
-      {
-        appId,
-        body: {
-          name: name || projectId,
-          project_id: projectId,
-          rc_app_id: rcAppId,
-          secret_key: secretKey,
-        },
-      },
+      { appId, request: credentialRequest(form, edits) },
       { onSuccess: () => setEdits((current) => dropSaved(current, edits)) },
     );
   };
@@ -209,7 +195,7 @@ function RevenueCatSettings({ appId }: { appId: string }) {
                     <Button
                       onClick={handleSave}
                       loading={saveMutation.isPending}
-                      disabled={!projectId || (!isConnected && !secretKey)}
+                      disabled={!projectId.trim() || (!isConnected && !secretKey.trim())}
                     >
                       {isConnected ? "Save changes" : "Connect"}
                     </Button>

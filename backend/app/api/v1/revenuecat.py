@@ -150,6 +150,19 @@ async def get_credential(
     return _cred_to_response(cred) if cred else None
 
 
+def apply_credential_update(
+    cred: RevenueCatCredential, changes: RevenueCatCredentialUpdate,
+) -> None:
+    if changes.name is not None:
+        cred.name = changes.name
+    if changes.project_id is not None:
+        cred.project_id = changes.project_id
+    if "rc_app_id" in changes.model_fields_set:
+        cred.rc_app_id = changes.rc_app_id or None
+    if changes.secret_key:
+        cred.secret_key_encrypted = encrypt_value(changes.secret_key)
+
+
 @router.patch(
     "/{app_id}/revenuecat/credential",
     response_model=RevenueCatCredentialResponse,
@@ -179,14 +192,7 @@ async def update_credential(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Credential not found",
         )
-    if body.name is not None:
-        cred.name = body.name
-    if body.project_id is not None:
-        cred.project_id = body.project_id
-    if body.rc_app_id is not None:
-        cred.rc_app_id = body.rc_app_id
-    if body.secret_key:
-        cred.secret_key_encrypted = encrypt_value(body.secret_key)
+    apply_credential_update(cred, body)
     await session.flush()
     return _cred_to_response(cred)
 

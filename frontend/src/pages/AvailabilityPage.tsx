@@ -9,7 +9,6 @@ import {
   Group,
   Paper,
   Stack,
-  Switch,
   Text,
   TextInput,
   Title,
@@ -53,7 +52,6 @@ function AvailabilityForm({ appId }: { appId: string }) {
   const update = useUpdateAppAvailability();
 
   const [switched, setSwitched] = useState<Record<string, boolean>>({});
-  const [newTerritories, setNewTerritories] = useState<boolean | null>(null);
   const listed = useMemo(
     () => (data?.territories ?? []).filter((t) => t.listed),
     [data],
@@ -62,8 +60,6 @@ function AvailabilityForm({ appId }: { appId: string }) {
     () => disabledCodes(listed, switched),
     [listed, switched],
   );
-  const availableInNew =
-    newTerritories ?? data?.available_in_new_territories ?? true;
   const [search, setSearch] = useState("");
   const [sortStatus, setSortStatus] = useState<
     DataTableSortStatus<TerritoryAvailability>
@@ -76,11 +72,10 @@ function AvailabilityForm({ appId }: { appId: string }) {
 
   const dirty = useMemo(() => {
     if (!data) return false;
-    if (availableInNew !== data.available_in_new_territories) return true;
     if (disabled.size !== baselineDisabled.size) return true;
     for (const c of disabled) if (!baselineDisabled.has(c)) return true;
     return false;
-  }, [data, disabled, availableInNew, baselineDisabled]);
+  }, [data, disabled, baselineDisabled]);
 
   const switchAll = (available: boolean) =>
     setSwitched(
@@ -89,27 +84,17 @@ function AvailabilityForm({ appId }: { appId: string }) {
       ),
     );
 
-  const handleReset = () => {
-    setSwitched({});
-    setNewTerritories(null);
-  };
+  const handleReset = () => setSwitched({});
 
   const save = () =>
     update.mutate(
       {
         appId,
-        data: {
-          available_in_new_territories: availableInNew,
-          disabled_territories: Array.from(disabled),
-        },
+        data: { disabled_territories: Array.from(disabled) },
       },
       {
-        onSuccess: (result) => {
-          setSwitched((current) => unsavedSwitches(result.territories, current));
-          setNewTerritories((current) =>
-            current === newTerritories ? null : current,
-          );
-        },
+        onSuccess: (result) =>
+          setSwitched((current) => unsavedSwitches(result.territories, current)),
       },
     );
 
@@ -290,14 +275,27 @@ function AvailabilityForm({ appId }: { appId: string }) {
               >
                 Disable all
               </Button>
-              <Switch
-                label="Auto-enable new territories Apple adds"
-                checked={availableInNew}
-                disabled={!data}
-                onChange={(e) => setNewTerritories(e.currentTarget.checked)}
-              />
             </Group>
           </Group>
+          {data && (
+            <Text size="sm" mt="xs">
+              {data.available_in_new_territories === null
+                ? "Apple did not say whether new countries are turned on automatically."
+                : `New countries Apple adds are ${
+                    data.available_in_new_territories ? "" : "not "
+                  }turned on automatically.`}{" "}
+              Change this in{" "}
+              <Anchor
+                href={ascAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                size="sm"
+              >
+                App Store Connect
+              </Anchor>{" "}
+              under Pricing and Availability.
+            </Text>
+          )}
           {baseDisabledList.length > 0 && !dirty && (
             <Text size="xs" c="dimmed" mt="xs">
               Currently off: {baseDisabledList.join(", ")}

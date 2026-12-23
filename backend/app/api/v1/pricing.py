@@ -197,7 +197,7 @@ async def _resolve_app_target_territories(
             for t in app_av["territories"]
             if t["available"] and t["territory_code"] in ALPHA2_TO_ALPHA3
         )
-        return alpha3, app_av["available_in_new_territories"]
+        return alpha3, app_av["available_in_new_territories"] is not False
     except ASCAPIError as exc:
         if exc.status_code != 404:
             raise

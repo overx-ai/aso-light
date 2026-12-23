@@ -82,7 +82,7 @@ class ASCAvailabilityService:
     async def get_app_availability(self, asc_app_id: str) -> dict:
         """Fetch the current availability snapshot.
 
-        Returns ``{"available_in_new_territories": bool,
+        Returns ``{"available_in_new_territories": bool | None (Apple did not say),
                     "territories": [{"territory_code": "US",
                                       "available": bool,
                                       "preorder_enabled": bool}, ...]}``
@@ -92,7 +92,7 @@ class ASCAvailabilityService:
         parent = response.get("data", {})
         availability_id = parent.get("id", "")
         attrs = parent.get("attributes", {}) or {}
-        available_in_new = bool(attrs.get("availableInNewTerritories", True))
+        available_in_new = attrs.get("availableInNewTerritories")
 
         # 2. Paginate the related territoryAvailabilities.
         base_v2 = self.client.BASE_URL.replace("/v1", "/v2")
@@ -131,7 +131,6 @@ class ASCAvailabilityService:
         self,
         asc_app_id: str,
         available_alpha2_codes: list[str],
-        available_in_new_territories: bool,  # noqa: ARG002 — see docstring
     ) -> AvailabilityUpdate:
         """Bring the app's per-territory availability to the desired state.
 
@@ -144,10 +143,8 @@ class ASCAvailabilityService:
         Raises when every territory failed, or when nothing was turned off because no
         country that should stay on is on, with the most common reason or the outage.
 
-        The ``availableInNewTerritories`` flag lives on the parent
-        ``appAvailabilities`` resource which Apple marks read-only after
-        creation, so this argument is currently accepted but not
-        propagated. Surface it as a v1 limitation in the UI.
+        ``availableInNewTerritories`` cannot be changed here: Apple documents no update for the
+        parent ``appAvailabilities``.
         """
         unknown = [
             c for c in available_alpha2_codes if c not in ALPHA2_TO_ALPHA3

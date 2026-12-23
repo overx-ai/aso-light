@@ -293,7 +293,7 @@ async def test_an_outage_stops_the_update_instead_of_retrying_every_territory(mo
     monkeypatch.setattr("app.services.asc.availability._PATCH_CONCURRENCY", 1)
     apple = _Apple(monkeypatch, _Store({"DE": failure}))
 
-    update = await ASCAvailabilityService(apple.client).set_app_availability("APP_1", ["AE"], True)
+    update = await ASCAvailabilityService(apple.client).set_app_availability("APP_1", ["AE"])
 
     assert update.failures == dict.fromkeys(["DE", "FR", "JP"], reason)
     patched = {r.url.path for r in apple.requests if r.method == "PATCH"}
@@ -335,6 +335,16 @@ async def test_countries_are_turned_on_before_the_others_are_turned_off(monkeypa
     assert result["failed_territories"] == []
     assert store.sent[0] == ("JP", True)
     assert store.on_sale == {"US": False, "DE": False, "FR": False, "JP": True, "AE": False}
+
+
+async def test_a_missing_setting_for_new_countries_is_not_reported_as_on(monkeypatch):
+    apple = _Apple(monkeypatch, _Store({}))
+
+    raw = await ASCAvailabilityService(apple.client).get_app_availability("APP_1")
+
+    assert availability_routes._build_response(raw, {}).available_in_new_territories is None
+    _, for_new_products = await pricing_routes._resolve_app_target_territories(apple.client, "APP_1")
+    assert for_new_products is True
 
 
 def test_a_country_apple_does_not_list_is_marked():

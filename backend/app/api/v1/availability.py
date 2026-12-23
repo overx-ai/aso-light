@@ -53,7 +53,7 @@ def _build_response(
             )
         )
     return AppAvailabilityResponse(
-        available_in_new_territories=bool(raw["available_in_new_territories"]),
+        available_in_new_territories=raw["available_in_new_territories"],
         territories=rows,
         failed_territories=[
             TerritoryAvailabilityFailure(
@@ -126,7 +126,6 @@ async def update_availability(
             update = await service.set_app_availability(
                 app.asc_app_id,
                 sorted(ALPHA2_TO_ALPHA3.keys() - disabled),
-                body.available_in_new_territories,
             )
         except ASCAPIError as exc:
             logger.warning(

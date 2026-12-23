@@ -58,6 +58,9 @@ async def update_availability_tool(
     ``listed: false`` marks a territory Apple does not list for this app: it can be
     neither on nor off.
 
+    Whether new territories are turned on automatically (``available_in_new_territories``)
+    can only be read here; the user changes it in App Store Connect.
+
     An update can succeed in part: ``failed_territories`` lists each territory
     Apple did not change or confirm, and why. Report them; the same call retries only those.
 
@@ -80,7 +83,6 @@ async def update_availability_tool(
                 update = await service.set_app_availability(
                     app.asc_app_id,
                     sorted(ALPHA2_TO_ALPHA3.keys() - disabled),
-                    body.available_in_new_territories,
                 )
             except ASCAPIError as exc:
                 raise ToolError(f"Apple rejected availability update: {asc_error_detail(exc)}")

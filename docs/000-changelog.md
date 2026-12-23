@@ -12,6 +12,10 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — settings that were not saved (2026-12-23)
+- RevenueCat settings can be changed without entering the key again, and the RevenueCat app can be cleared ([bug 107](bugs/107-settings-that-report-success-but-do-nothing.md)).
+- The availability page shows whether Apple turns on new countries automatically and links to App Store Connect. The switch it had was never sent. `available_in_new_territories` is no longer part of the update (REST and `availability_update`).
+
 ### Fixed — removed product texts are deleted at Apple (2026-12-23)
 - Removing a language of a subscription or in-app purchase and saving now deletes its text in App Store Connect, after a question that names the languages ([bug 106](bugs/106-removed-product-text-is-not-deleted.md)).
 

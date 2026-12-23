@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # ---------------------------------------------------------------------------
@@ -22,8 +22,12 @@ class RevenueCatCredentialCreate(BaseModel):
 
 
 class RevenueCatCredentialUpdate(BaseModel):
-    name: str | None = Field(default=None, max_length=255)
-    project_id: str | None = Field(default=None, max_length=255)
+    """A field that is left out stays as it is; ``rc_app_id: null`` clears it."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    project_id: str | None = Field(default=None, min_length=1, max_length=255)
     rc_app_id: str | None = Field(default=None, max_length=255)
     secret_key: str | None = None
 

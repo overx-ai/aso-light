@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from pydantic import BaseModel, computed_field
+from pydantic import BaseModel, ConfigDict, computed_field
 
 CHINA_MAINLAND_CODE = "CN"
 CHINA_COMPLIANCE_DEADLINE = date(2027, 1, 31)
@@ -71,7 +71,7 @@ CHINA_COMPLIANCE_NOTICE = ChinaComplianceNotice(
 
 
 class AppAvailabilityResponse(BaseModel):
-    available_in_new_territories: bool
+    available_in_new_territories: bool | None  # None: Apple did not say
     territories: list[TerritoryAvailability]
     # Territories an update did not change or confirm; always empty on a read.
     failed_territories: list[TerritoryAvailabilityFailure] = []
@@ -86,5 +86,7 @@ class AppAvailabilityResponse(BaseModel):
 
 
 class AppAvailabilityUpdateRequest(BaseModel):
-    available_in_new_territories: bool = True
+    # Refuses ``available_in_new_territories`` instead of ignoring it: Apple documents no update for it.
+    model_config = ConfigDict(extra="forbid")
+
     disabled_territories: list[str]  # alpha-2 codes the user wants OFF

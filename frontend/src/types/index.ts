@@ -415,14 +415,13 @@ export interface ChinaComplianceNotice {
 }
 
 export interface AppAvailabilityResponse {
-  available_in_new_territories: boolean;
+  available_in_new_territories: boolean | null;
   territories: TerritoryAvailability[];
   failed_territories: TerritoryAvailabilityFailure[];
   china_compliance: ChinaComplianceNotice | null;
 }
 
 export interface AppAvailabilityUpdateRequest {
-  available_in_new_territories: boolean;
   disabled_territories: string[];
 }
 
@@ -1263,6 +1262,8 @@ export interface RevenueCatCredentialCreate {
   rc_app_id?: string | null;
   secret_key: string;
 }
+
+export type RevenueCatCredentialUpdate = Partial<RevenueCatCredentialCreate>;
 
 export interface RCConnectionTestResponse {
   success: boolean;

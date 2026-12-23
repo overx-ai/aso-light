@@ -17,7 +17,7 @@ from app.services.asc.errors import ASCRequestInvalidError
 
 async def test_an_unknown_country_raises_request_invalid():
     with pytest.raises(ASCRequestInvalidError):
-        await ASCAvailabilityService(client=None).set_app_availability("a", ["ZZ"], True)
+        await ASCAvailabilityService(client=None).set_app_availability("a", ["ZZ"])
 
 
 async def test_malformed_apple_body_is_not_reported_as_a_bad_request(monkeypatch):
