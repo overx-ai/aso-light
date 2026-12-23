@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a clone retry compares prices (2026-12-23)
+- A country where the new subscription has another price than the old one is named, and the old product stays on sale ([bug 152](bugs/152-clone-retry-keeps-a-different-price.md)).
+
 ### Fixed — "Force" is for one price (2026-12-23)
 - A forced price no longer passes its force on to the next price of that country, and the confirmation names the forced countries with their prices ([bug 145](bugs/145-force-switch-survives-a-new-price.md)).
 

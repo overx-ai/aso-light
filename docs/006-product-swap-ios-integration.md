@@ -88,7 +88,14 @@ operation is `partial`, and the old product stays on sale. Fix the cause and
 call `clone_retry_operation`; a retry that completes archives the source. The
 prices are read from Apple, so no price sync is needed first. For a subscription, a
 country whose first price starts later is named and not copied: add that price to
-the new product in App Store Connect, then retry. An IAP is copied with its planned
+the new product in App Store Connect, then retry. A country where the new product already
+has another price is named with both amounts and left alone ([bug 152](bugs/152-clone-retry-keeps-a-different-price.md)).
+If that price is intended and no other price error is listed, clone to the same `productId`
+again with prices off (`price_schedule=false`). Turn off every other part the new product
+already has too: once Apple has approved it, a clone that copies anything is refused. Set the
+archive and RevenueCat options as before; the web window starts with the archive off. The MCP
+swap tools cannot leave prices out, so use the web window or REST. If the prices of either
+product cannot be read, the step fails and no price is sent: retry later. An IAP is copied with its planned
 changes and base territory ([bug 087](bugs/087-iap-clone-without-prices-reports-success.md)).
 
 An introductory offer whose country Apple does not name is reported and not copied. If a

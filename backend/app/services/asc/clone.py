@@ -38,7 +38,6 @@ from app.services.asc.errors import (
 from app.services.asc.price_point_cache import compute_price_point_id, decode_tier_num
 from app.services.asc.pricing import (
     APPLE_PRICING_TZ,
-    NO_UPFRONT_PRICE,
     STANDARD_PLAN_TYPES,
     ASCPricingService,
 )
@@ -91,6 +90,13 @@ PRODUCT_ID_TAKEN_DETAIL = (
 PRICE_STARTS_LATER_DETAIL = (
     "The old product's first price there starts on {date}, which a clone does not copy. "
     "Add it to the new product in App Store Connect, then retry."
+)
+PRICE_DIFFERS_DETAIL = (
+    "The new product already has other prices, which a clone does not change: {countries}. "
+    "Correct them in App Store Connect, then retry. If they are intended and no other price "
+    "error is listed, clone to the same product ID again in the web window or by REST, with the "
+    "same archive and RevenueCat options, but without prices and any other part that the new "
+    "product already has."
 )
 PRICE_TERRITORY_MISSING_DETAIL = "Apple returned a price without its country."
 SCREENSHOT_NOT_COPIED_DETAIL = "source screenshot could not be downloaded"
@@ -311,6 +317,10 @@ def offers_to_copy(listed: list[dict]) -> tuple[list[dict], str | None]:
     return copied, " ".join(notes) or None
 
 
+def _is_same_amount(a: float, b: float) -> bool:
+    return abs(float(a) - float(b)) < 0.005
+
+
 async def _find_target_price_point_id(
     pricing: ASCPricingService,
     target_asc_sub_id: str,
@@ -328,9 +338,8 @@ async def _find_target_price_point_id(
     points = await pricing.get_price_points(
         target_asc_sub_id, territory_code=territory_alpha3,
     )
-    target = float(target_customer_price)
     for p in points:
-        if abs(float(p.get("customer_price", 0)) - target) < 0.005:
+        if _is_same_amount(p.get("customer_price", 0), target_customer_price):
             return p.get("price_point_id")
     return None
 
@@ -391,44 +400,40 @@ class SubscriptionCloner:
     async def _copy_prices(
         self, source_asc_id: str, new_asc_id: str, step: dict, errors: list[str],
     ) -> None:
-        """Give the target every current price of the source that it lacks.
+        """Give the target every current price of the source that it lacks, and compare the rest.
 
-        Raises when the source cannot be read; anything else goes to ``errors``.
+        Raises when either product cannot be read; anything else goes to ``errors``.
         """
-        prices = await self.pricing.get_subscription_prices(source_asc_id)
-        first_dates = await self.pricing.get_subscription_price_territories(source_asc_id)
-        try:
-            target_dates = await self.pricing.get_subscription_price_territories(new_asc_id)
-        except ASCAPIError as exc:
-            # Not fatal: a price sent again is the source's own, or Apple refuses it.
-            logger.warning("Prices of clone target %s could not be read: %s", new_asc_id, exc)
-            target_dates = {}
-        # A price without its country proves nothing about the country of the source's.
-        target_dates.pop(None, None)
-
-        current = {price["territory_code"] for price in prices}
-        starting_later = {
-            code: start for code, start in first_dates.items()
-            if code not in current and start != NO_UPFRONT_PRICE
+        prices = await self.pricing.get_subscription_prices(source_asc_id, with_upcoming=True)
+        target = {
+            price["territory_code"]: price
+            for price in await self.pricing.get_subscription_prices(new_asc_id, with_upcoming=True)
         }
-        step.update(completed=0, total=len(prices) + len(starting_later))
-        for code, start in starting_later.items():
-            if target_dates.get(code, NO_UPFRONT_PRICE) != NO_UPFRONT_PRICE:
-                step["completed"] += 1
-            else:
-                errors.append(f"prices[{code}]: {PRICE_STARTS_LATER_DETAIL.format(date=start)}")
+        # A price without its country proves nothing about the country of the source's.
+        target.pop(None, None)
 
-        today = _apple_today()
+        step.update(completed=0, total=len(prices))
+        different = []
         for price in prices:
             code = price["territory_code"]
-            if target_dates.get(code, NO_UPFRONT_PRICE) <= today:
-                step["completed"] += 1
+            held = target.get(code)
+            starts_on = price.get("starts_on")
+            if held and (starts_on or "starts_on" not in held):
+                if _is_same_amount(held["customer_price"], price["customer_price"]):
+                    step["completed"] += 1
+                else:
+                    different.append(f"{code} ({held['customer_price']} instead of {price['customer_price']})")
                 continue
-            problem = await self._copy_price(new_asc_id, code, price["customer_price"])
+            if starts_on:
+                problem = PRICE_STARTS_LATER_DETAIL.format(date=starts_on)
+            else:
+                problem = await self._copy_price(new_asc_id, code, price["customer_price"])
             if problem:
                 errors.append(f"prices[{code}]: {problem}")
             else:
                 step["completed"] += 1
+        if different:
+            errors.append(f"prices: {PRICE_DIFFERS_DETAIL.format(countries=named_territories(different))}")
         step["status"] = "done" if step["completed"] == step["total"] else "partial"
 
     async def _copy_price(
