@@ -40,6 +40,9 @@ def test_a_dated_price_carries_its_start_date_and_an_initial_one_does_not():
     sent: list[dict] = []
 
     class _Client:
+        async def _get(self, path, params=None):
+            return {"data": []}
+
         async def _post(self, path, json):
             sent.append(json["data"]["attributes"])
             return {}

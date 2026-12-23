@@ -56,7 +56,8 @@ def _unreadable_iap_schedule() -> ASCAPIError:
 # A yearly subscription can also be sold as a monthly plan with a 12-month commitment, with
 # prices and offers of its own. Everything stored and priced here is the upfront plan.
 MONTHLY_PLAN = "MONTHLY"
-STANDARD_PLAN_TYPES = frozenset({None, "UPFRONT"})
+UPFRONT_PLAN = "UPFRONT"
+STANDARD_PLAN_TYPES = frozenset({None, UPFRONT_PLAN})
 # Sorts after every real date: a price exists, but no upfront one is in effect.
 NO_UPFRONT_PRICE = "9999-12-31"
 
@@ -74,6 +75,7 @@ class ASCPricingService:
 
     def __init__(self, client: ASCClient):
         self.client = client
+        self._sells_monthly_plan: dict[str, bool | ASCAPIError] = {}
 
     @property
     def base_v2(self) -> str:
@@ -331,7 +333,28 @@ class ASCPricingService:
                 "limit": 200,
             },
         )
-        return await self._all_pages(response)
+        prices, included = await self._all_pages(response)
+        self._sells_monthly_plan[subscription_id] = any(
+            price.get("attributes", {}).get("planType") == MONTHLY_PLAN for price in prices
+        )
+        return prices, included
+
+    async def _needs_plan_named(self, subscription_id: str) -> bool:
+        """Whether Apple holds monthly prices for it. Apple documents no default plan for a
+        request that names none; all other subscriptions are priced without naming one.
+
+        A failed read is remembered: an apply asks once per country, and the client
+        already retries each read for half a minute or more.
+        """
+        if subscription_id not in self._sells_monthly_plan:
+            try:
+                await self._subscription_price_schedule(subscription_id)
+            except ASCAPIError as exc:
+                self._sells_monthly_plan[subscription_id] = exc
+        known = self._sells_monthly_plan[subscription_id]
+        if isinstance(known, ASCAPIError):
+            raise known
+        return known
 
     @staticmethod
     def _price_territory(price: dict) -> str | None:
@@ -423,6 +446,8 @@ class ASCPricingService:
         }
         if territory_code:
             params["filter[territory]"] = territory_code
+        if await self._needs_plan_named(subscription_id):
+            params["filter[planType]"] = UPFRONT_PLAN
 
         response = await self.client._get(
             f"/subscriptions/{subscription_id}/pricePoints",
@@ -471,7 +496,7 @@ class ASCPricingService:
         preserve_current_price: bool = False,
         start_date: date | None = None,
     ) -> dict:
-        """Set a new price for a subscription territory.
+        """Set a new upfront price for a subscription territory.
 
         ``POST /v1/subscriptionPrices``
 
@@ -490,6 +515,8 @@ class ASCPricingService:
         attributes: dict[str, bool | str] = {"preserveCurrentPrice": preserve_current_price}
         if start_date is not None:
             attributes["startDate"] = start_date.isoformat()
+        if await self._needs_plan_named(subscription_id):
+            attributes["planType"] = UPFRONT_PLAN
         body = {
             "data": {
                 "type": "subscriptionPrices",

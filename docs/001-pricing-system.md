@@ -241,6 +241,10 @@ Apple's current prices once, before any write:
 - The read fails: nothing is written, and the Apple error is returned.
 - A territory code we do not know: the whole apply is refused (400 / `ToolError`) before any call.
 
+An apply also reads Apple's price list once, before its first price, to see whether the subscription has monthly-plan prices. If so,
+each price names the upfront plan ([bug 120](bugs/120-price-writes-and-price-points-name-no-plan.md)). If that
+read fails, no price is sent and every territory is reported as failed.
+
 An apply does not write subscription prices back to the local rows. A second apply to the same new territories
 therefore needs a sync first, and so does the first apply to a subscription created by a clone or swap.
 

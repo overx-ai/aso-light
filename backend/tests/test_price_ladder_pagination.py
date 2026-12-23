@@ -51,7 +51,9 @@ def _service(monkeypatch, responses: list[httpx.Response]) -> ASCPricingService:
         return http
 
     monkeypatch.setattr(client, "_get_client", get_client)
-    return ASCPricingService(client)
+    service = ASCPricingService(client)
+    service._sells_monthly_plan["sub-1"] = False  # Known, so the first answer is the ladder's.
+    return service
 
 
 async def _ladder(service: ASCPricingService, kind: str) -> list[dict]:

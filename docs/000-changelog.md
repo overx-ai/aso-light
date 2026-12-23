@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — prices name the plan (2026-12-23)
+- For a subscription that also sells the monthly plan, a price apply and the list of possible prices name the upfront plan ([bug 120](bugs/120-price-writes-and-price-points-name-no-plan.md)).
+
 ### Fixed — the old product waits for the whole monthly plan (2026-12-23)
 - A clone takes the old subscription off sale only when the new one sells the monthly plan in all its countries; up to five missing ones are named. If the old product still sells the plan afterwards, the step says so, and a retry runs only the archive ([bug 119](bugs/119-archive-checks-the-monthly-plan-by-price-only.md)).
 

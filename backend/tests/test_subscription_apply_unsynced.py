@@ -235,14 +235,14 @@ def test_a_territory_with_no_price_at_apple_applies_undated(
     assert apple.submitted_prices() == [("pp-near", False)]
 
 
-def test_no_extra_read_when_every_requested_territory_is_synced(monkeypatch, apple, surface):
+def test_one_read_finds_the_plans_when_every_requested_territory_is_synced(monkeypatch, apple, surface):
     apple.priced = ["USA", "DEU"]
 
     async def go():
         return await surface.apply(await _seed(monkeypatch, ["US"]), _request("pp-near", "US"))
 
     assert run_async(go()).applied == 1
-    assert apple.price_reads == 0
+    assert apple.price_reads == 1
 
 
 def test_a_failed_read_writes_nothing(monkeypatch, apple, surface):

@@ -1,19 +1,19 @@
 ---
 id: 120
 title: "Price writes and price points do not name the plan"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
 source: bug 080 review
 repo: aso-light
-files: backend/app/services/asc/pricing.py, backend/app/services/asc/price_point_cache.py, backend/tests/test_subscription_price_start_date.py
+files: backend/app/services/asc/pricing.py, backend/tests/test_price_names_its_plan.py
 release:
 ---
 
 # BUG 120 - Price writes and price points do not name the plan
 
-> **TL;DR** — For a yearly subscription that also sells the monthly plan, a new price is sent without saying which plan it is for, and the list of possible prices might mix both plans. After an apply to such a subscription, check the yearly price in App Store Connect.
+> **TL;DR** — For a yearly subscription that also sells the monthly plan, a new price was sent without saying which plan it is for. It now names the upfront plan, for the price and for the list of possible prices. Subscriptions with one plan are sent as before. Built from Apple's documentation, not tried against the live API: after the first apply to such a subscription, check the price in App Store Connect.
 
 ## Symptom
 
@@ -28,8 +28,15 @@ In a country with only the monthly plan, an apply sends the upfront price as an 
 
 ## Fix
 
-Check a real response for a subscription with both plans first. If the plans are mixed, send `planType: UPFRONT` and `filter[planType]=UPFRONT`. Make sure that Apple accepts both for subscriptions with one plan.
+- The service reads from Apple's price list whether a subscription also has prices for the monthly plan. If so, `create_subscription_price` sends `planType: UPFRONT` and `get_price_points` asks with `filter[planType]=UPFRONT`.
+- Without monthly prices nothing is added. Apple's guide says to include `planType` "to match the plan you made available", but not what applies to a subscription that never declared a plan.
+- Not covered: a monthly plan that is available but has no price yet. Its subscription is still priced without naming a plan.
+- If the price list cannot be read, no price is sent. The read is tried once per apply, not once per country.
+- This costs one more read of the price list per apply. A clone has read it already.
+- The price point lists in `backend/.cache/price_points/subscription/` are shared by all subscriptions of all apps. Lists cached before this fix, or loaded through a subscription without monthly prices, were asked for without the filter and may hold points of both plans. "Sync Price Tiers" skips countries it has: to load filtered lists, delete that folder and sync from the subscription with both plans. A point of the monthly plan sent as `UPFRONT` should be refused by Apple, not applied; that is an assumption.
+
+Apple documents both parameters as optional and gives neither a default nor a request example with `UPFRONT`. A country where Apple refuses the price fails with Apple's reason and keeps its price; if the list is refused, it fails with "failed to fetch price tiers".
 
 ## Regression test
 
-The write and the price point list name the upfront plan.
+`backend/tests/test_price_names_its_plan.py`: with monthly prices the write and the list name the upfront plan, with one read for several prices; without them nothing changes; without a readable price list nothing is sent, and it is read only once.
