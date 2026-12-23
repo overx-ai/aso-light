@@ -31,6 +31,7 @@ import {
   IconTargetArrow,
 } from "@tabler/icons-react";
 import { notifications } from "@mantine/notifications";
+import QueryError from "@/components/QueryError";
 import { confirmAction } from "@/lib/confirm";
 import {
   useIndexStatus,
@@ -105,7 +106,8 @@ function formatRelative(dateStr: string | null): string {
 }
 
 function ASACredentialsSection() {
-  const { data: creds, isLoading } = useASACredentials();
+  const credsQuery = useASACredentials();
+  const { data: creds, isLoading } = credsQuery;
   const createMutation = useCreateASACredential();
   const deleteMutation = useDeleteASACredential();
   const testMutation = useTestASACredential();
@@ -215,12 +217,13 @@ function ASACredentialsSection() {
         and never shown again after upload.
       </Text>
 
+      <QueryError query={credsQuery} what="your Apple Ads keys" />
       {isLoading ? (
         <Stack p="md" pt={0}>
           <Skeleton height={36} />
           <Skeleton height={36} />
         </Stack>
-      ) : creds && creds.length > 0 ? (
+      ) : credsQuery.isLoadingError ? null : creds && creds.length > 0 ? (
         <Table striped highlightOnHover>
           <Table.Thead>
             <Table.Tr>
@@ -386,7 +389,8 @@ function ASACredentialsSection() {
 }
 
 function EconomicIndicesSection() {
-  const { data: status, isLoading } = useIndexStatus();
+  const statusQuery = useIndexStatus();
+  const { data: status, isLoading } = statusQuery;
   const refreshMutation = useRefreshIndices();
 
   if (isLoading) {
@@ -425,7 +429,8 @@ function EconomicIndicesSection() {
         Economic indices used for calculating territory-specific pricing.
       </Text>
 
-      {indexEntries.length === 0 ? (
+      <QueryError query={statusQuery} what="the economic indices" />
+      {statusQuery.isLoadingError ? null : indexEntries.length === 0 ? (
         <Text c="dimmed" size="sm" p="md" ta="center">
           No indices configured. Click "Refresh All Indices" to populate data.
         </Text>
@@ -475,7 +480,8 @@ function EconomicIndicesSection() {
 }
 
 function PersonalAccessTokensSection() {
-  const { data: tokens, isLoading } = usePersonalAccessTokens();
+  const tokensQuery = usePersonalAccessTokens();
+  const { data: tokens, isLoading } = tokensQuery;
   const createMutation = useCreatePersonalAccessToken();
   const revokeMutation = useRevokePersonalAccessToken();
   const [name, setName] = useState("");
@@ -532,12 +538,13 @@ function PersonalAccessTokensSection() {
         </Button>
       </Group>
 
+      <QueryError query={tokensQuery} what="your access tokens" />
       {isLoading ? (
         <Stack p="md" pt={0}>
           <Skeleton height={36} />
           <Skeleton height={36} />
         </Stack>
-      ) : tokens && tokens.length > 0 ? (
+      ) : tokensQuery.isLoadingError ? null : tokens && tokens.length > 0 ? (
         <Table striped highlightOnHover>
           <Table.Thead>
             <Table.Tr>

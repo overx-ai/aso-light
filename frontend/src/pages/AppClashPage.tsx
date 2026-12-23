@@ -18,8 +18,8 @@ import {
   IconStarFilled,
   IconSwords,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import TrackedKeywordIntelPanel from "@/components/keywords/TrackedKeywordIntelPanel";
-import { apiErrorMessage } from "@/lib/api";
 import { useApp, useAppClash, useTrackedKeywords } from "@/lib/hooks";
 import type { ClashRow } from "@/types";
 
@@ -187,9 +187,7 @@ export default function AppClashPage() {
 
       <Stack gap="sm">
         <TrackedKeywordIntelPanel
-          trackings={trackedKeywords.data}
-          isLoading={trackedKeywords.isLoading}
-          isError={trackedKeywords.isError}
+          query={trackedKeywords}
           hideWhenEmpty
         />
 
@@ -205,7 +203,7 @@ export default function AppClashPage() {
               allowDeselect={false}
             />
             {clashQuery.isLoading && <Loader size="xs" mt="xl" />}
-            {!clashQuery.error && (
+            {!clashQuery.isLoadingError && (
               <Text size="xs" c="dimmed" mt="xl">
                 {rows.length} app{rows.length === 1 ? "" : "s"}
               </Text>
@@ -213,11 +211,8 @@ export default function AppClashPage() {
           </Group>
         </Paper>
 
-        {clashQuery.error ? (
-          <Alert color="red" icon={<IconAlertCircle size={16} />}>
-            {apiErrorMessage(clashQuery.error, "Could not load clash data.")}
-          </Alert>
-        ) : rows.length === 0 ? (
+        <QueryError query={clashQuery} what="the comparison" />
+        {clashQuery.isLoadingError ? null : rows.length === 0 ? (
           <Alert color="yellow" icon={<IconAlertCircle size={16} />}>
             No competitors yet — add some on the Keywords page → Competitors
             tab, then come back here.

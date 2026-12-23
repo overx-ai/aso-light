@@ -1,10 +1,12 @@
 import { useRef } from "react";
 import { Paper, Group, Stack, Text, Image, Button, FileButton } from "@mantine/core";
 import { IconPhoto, IconUpload } from "@tabler/icons-react";
+import { NOT_LOADED } from "@/components/QueryError";
 import type { ReviewScreenshot } from "@/types";
 
 interface ReviewScreenshotUploadProps {
   screenshot: ReviewScreenshot | null | undefined;
+  notLoaded: boolean;
   onUpload: (file: File) => void;
   isUploading: boolean;
   isLoading: boolean;
@@ -12,6 +14,7 @@ interface ReviewScreenshotUploadProps {
 
 export default function ReviewScreenshotUpload({
   screenshot,
+  notLoaded,
   onUpload,
   isUploading,
   isLoading,
@@ -61,7 +64,7 @@ export default function ReviewScreenshotUpload({
             >
               <Stack align="center" gap={4}>
                 <IconPhoto size={32} />
-                <Text size="xs">No screenshot</Text>
+                <Text size="xs">{notLoaded ? NOT_LOADED : "No screenshot"}</Text>
               </Stack>
             </div>
           )}

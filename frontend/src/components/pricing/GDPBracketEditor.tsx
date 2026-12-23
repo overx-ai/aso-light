@@ -19,6 +19,7 @@ import {
   IconSearch,
 } from "@tabler/icons-react";
 import { DataTable, type DataTableSortStatus } from "mantine-datatable";
+import QueryError, { NOT_LOADED } from "@/components/QueryError";
 import { useGDPData, useRefreshGDP } from "@/lib/hooks";
 import type { GDPBracketConfig, GDPDataRow, GDPTier } from "@/types";
 
@@ -71,7 +72,8 @@ export default function GDPBracketEditor({
   value,
   onChange,
 }: GDPBracketEditorProps) {
-  const { data: gdpData = [], isLoading } = useGDPData();
+  const gdpQuery = useGDPData();
+  const { data: gdpData = [], isLoading, isLoadingError } = gdpQuery;
   const refreshGDP = useRefreshGDP();
   const [search, setSearch] = useState("");
   const [sortStatus, setSortStatus] = useState<DataTableSortStatus<GDPDataRow>>({
@@ -278,7 +280,8 @@ export default function GDPBracketEditor({
                 </Button>
               </Group>
             </Group>
-            {gdpData.length === 0 && !isLoading && (
+            <QueryError query={gdpQuery} what="the GDP data" />
+            {gdpData.length === 0 && !isLoading && !isLoadingError && (
               <Alert color="yellow" icon={<IconAlertCircle size={16} />}>
                 No GDP data yet. Click "Refresh GDP data" to fetch from the
                 World Bank.
@@ -288,6 +291,7 @@ export default function GDPBracketEditor({
               minHeight={300}
               height={400}
               fetching={isLoading}
+              noRecordsText={isLoadingError ? NOT_LOADED : undefined}
               records={filteredRows}
               idAccessor="territory_code"
               sortStatus={sortStatus}

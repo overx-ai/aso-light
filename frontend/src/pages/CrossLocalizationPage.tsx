@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import {
-  Alert,
   Badge,
   Box,
   Button,
@@ -16,7 +15,8 @@ import {
   Title,
   Tooltip,
 } from "@mantine/core";
-import { IconAlertCircle, IconLanguage, IconWand } from "@tabler/icons-react";
+import { IconLanguage, IconWand } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import { useAppMetadata, useCrossLocalizationGrid } from "@/lib/hooks";
 import type {
   AppMetadataSnapshot,
@@ -84,11 +84,13 @@ function collectLocalesWithMetadata(
 export default function CrossLocalizationPage() {
   const { id } = useParams<{ id: string }>();
   const appId = id ? Number(id) : 0;
-  const inAppContext = appId > 0;
 
-  const { data: grid, isLoading, error } = useCrossLocalizationGrid();
+  const gridQuery = useCrossLocalizationGrid();
+  const { data: grid, isLoading } = gridQuery;
   // useAppMetadata gates on `enabled: !!appId`, so passing 0 is a no-op.
-  const { data: snapshot } = useAppMetadata(appId);
+  const metadataQuery = useAppMetadata(appId);
+  const { data: snapshot } = metadataQuery;
+  const inAppContext = appId > 0 && !metadataQuery.isLoadingError;
 
   const [sortBy, setSortBy] = useState<"gdp" | "territory">("gdp");
   const [fixOpened, setFixOpened] = useState(false);
@@ -143,15 +145,13 @@ export default function CrossLocalizationPage() {
         </Text>
       </div>
 
+      <QueryError query={gridQuery} what="the language table" />
+      <QueryError query={metadataQuery} what="your app's languages" />
       {isLoading ? (
         <Group justify="center" py="xl">
           <Loader />
         </Group>
-      ) : error ? (
-        <Alert color="red" icon={<IconAlertCircle size={16} />} title="Failed to load">
-          Could not load cross-localization data. Please refresh and try again.
-        </Alert>
-      ) : (
+      ) : gridQuery.isLoadingError ? null : (
         <Stack gap="md">
           <Group justify="space-between" wrap="wrap">
             <Switch

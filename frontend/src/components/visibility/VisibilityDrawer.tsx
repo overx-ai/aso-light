@@ -9,6 +9,7 @@ import {
   Text,
   Tooltip,
 } from "@mantine/core";
+import QueryError from "@/components/QueryError";
 import { useVisibilitySnapshots } from "@/lib/hooks";
 import type { VisibilityWatchOut } from "@/types";
 
@@ -132,6 +133,7 @@ export default function VisibilityDrawer({
               </Text>
               {snapshotsQuery.isLoading && <Loader size="xs" />}
             </Group>
+            <QueryError query={snapshotsQuery} what="the history" />
             <Stack gap={2}>
               {(snapshotsQuery.data?.items ?? []).map((snap) => (
                 <Group

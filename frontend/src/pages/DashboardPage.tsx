@@ -18,6 +18,7 @@ import {
   IconDeviceMobile,
   IconPlus,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import { useApps, useSyncApps } from "@/lib/hooks";
 import {
   usePlayApps,
@@ -122,10 +123,15 @@ function SkeletonCards() {
 
 function PlayAppsSection() {
   const navigate = useNavigate();
-  const { data: credentials } = usePlayCredentials();
-  const { data: apps, isLoading, isError } = usePlayApps();
+  const credentialsQuery = usePlayCredentials();
+  const { data: credentials } = credentialsQuery;
+  const playApps = usePlayApps();
+  const { data: apps, isLoading } = playApps;
   const syncMutation = useSyncPlayApps();
 
+  if (credentialsQuery.isLoadingError) {
+    return <QueryError query={credentialsQuery} what="your Google Play keys" />;
+  }
   if (!credentials || credentials.length === 0) return null;
 
   return (
@@ -145,11 +151,10 @@ function PlayAppsSection() {
           Sync Google Play
         </Button>
       </Group>
+      <QueryError query={playApps} what="your Google Play apps" />
       {isLoading ? (
         <SkeletonCards />
-      ) : isError ? (
-        <Text c="red">Could not load your Google Play apps.</Text>
-      ) : !apps || apps.length === 0 ? (
+      ) : playApps.isLoadingError ? null : !apps || apps.length === 0 ? (
         <Text c="dimmed">No Google Play apps synced yet.</Text>
       ) : (
         <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
@@ -168,7 +173,8 @@ function PlayAppsSection() {
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const { data: apps, isLoading } = useApps();
+  const appsQuery = useApps();
+  const { data: apps, isLoading } = appsQuery;
   const syncMutation = useSyncApps();
 
   return (
@@ -189,9 +195,10 @@ export default function DashboardPage() {
         </Button>
       </Group>
 
+      <QueryError query={appsQuery} what="your apps" />
       {isLoading ? (
         <SkeletonCards />
-      ) : !apps || apps.length === 0 ? (
+      ) : appsQuery.isLoadingError ? null : !apps || apps.length === 0 ? (
         <Card withBorder p="xl" ta="center" radius="md">
           <Stack align="center" gap="sm">
             <IconApps size={48} color="var(--mantine-color-dimmed)" />

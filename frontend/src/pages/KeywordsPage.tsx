@@ -37,6 +37,7 @@ import {
   IconUpload,
 } from "@tabler/icons-react";
 import { DataTable } from "mantine-datatable";
+import QueryError, { NOT_LOADED } from "@/components/QueryError";
 import {
   useApp,
   useTrackedKeywords,
@@ -185,11 +186,8 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
     ? chosenCountry
     : null;
   const [moverFilter, setMoverFilter] = useState<MoverFilter>("all");
-  const {
-    data: allTrackings,
-    isLoading,
-    isError,
-  } = useTrackedKeywords(appId, country);
+  const trackedQuery = useTrackedKeywords(appId, country);
+  const { data: allTrackings, isLoading, isLoadingError } = trackedQuery;
   const trackings = useMemo(
     () => movers(allTrackings ?? [], moverFilter),
     [allTrackings, moverFilter],
@@ -405,6 +403,9 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
           </Text>
         </Group>
 
+        {/* Without a country it is the query of the panel above the tabs. */}
+        {country && <QueryError query={trackedQuery} what="the tracked keywords" />}
+        <QueryError query={paidJoin} what="the paid metrics" />
         <Paper withBorder radius="md">
           <DataTable
             minHeight={150}
@@ -412,8 +413,8 @@ function TrackedKeywordsTab({ appId }: { appId: string }) {
             records={pageOf(trackings, page)}
             idAccessor="id"
             noRecordsText={
-              isError
-                ? "Could not load the keywords"
+              isLoadingError
+                ? NOT_LOADED
                 : moverFilter !== "all"
                   ? "No keyword moved this way since the check before"
                   : "No keywords tracked yet"
@@ -732,14 +733,17 @@ function RankHistoryPanel({
   appId: string;
   trackingId: number;
 }) {
-  const { data: histories, isLoading } = useKeywordRankings(
-    appId,
-    String(trackingId),
-  );
+  const historyQuery = useKeywordRankings(appId, String(trackingId));
 
   return (
     <div style={{ padding: "var(--mantine-spacing-sm)" }}>
-      <RankHistoryChart histories={histories ?? []} isLoading={isLoading} />
+      <QueryError query={historyQuery} what="the rank history" />
+      {!historyQuery.isLoadingError && (
+        <RankHistoryChart
+          histories={historyQuery.data ?? []}
+          isLoading={historyQuery.isLoading}
+        />
+      )}
     </div>
   );
 }
@@ -941,17 +945,26 @@ function SearchTab({ appId }: { appId: string }) {
 // ---- Cross-Localization Tab ----
 
 function CrossLocalizationTab() {
-  const { data, isLoading } = useCrossLocalization();
+  const query = useCrossLocalization();
 
   return (
-    <CrossLocalizationMatrix data={data ?? []} isLoading={isLoading} />
+    <>
+      <QueryError query={query} what="the language table" />
+      {!query.isLoadingError && (
+        <CrossLocalizationMatrix
+          data={query.data ?? []}
+          isLoading={query.isLoading}
+        />
+      )}
+    </>
   );
 }
 
 // ---- Competitors Tab ----
 
 function CompetitorsTab({ appId }: { appId: string }) {
-  const { data: competitors, isLoading } = useCompetitors(appId);
+  const competitorsQuery = useCompetitors(appId);
+  const { data: competitors, isLoading } = competitorsQuery;
   const removeMutation = useRemoveCompetitor();
   const checkKeywordsMutation = useCompetitorKeywords();
   const [resultsPage, setResultsPage] = useState(1);
@@ -992,13 +1005,18 @@ function CompetitorsTab({ appId }: { appId: string }) {
           </Button>
         </Group>
 
+        <QueryError query={competitorsQuery} what="the competitors" />
         <Paper withBorder radius="md">
           <DataTable
             minHeight={150}
             fetching={isLoading}
             records={competitors ?? []}
             idAccessor="id"
-            noRecordsText="No competitors added yet"
+            noRecordsText={
+              competitorsQuery.isLoadingError
+                ? NOT_LOADED
+                : "No competitors added yet"
+            }
             columns={[
               {
                 accessor: "name",
@@ -1493,9 +1511,7 @@ export default function KeywordsPage() {
 
       <Stack gap="md">
         <TrackedKeywordIntelPanel
-          trackings={trackedKeywords.data}
-          isLoading={trackedKeywords.isLoading}
-          isError={trackedKeywords.isError}
+          query={trackedKeywords}
           emptyMessage="Track a keyword to see cached keyword-intel states here."
         />
 

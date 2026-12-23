@@ -25,6 +25,7 @@ import {
   IconSearch,
 } from "@tabler/icons-react";
 import { DataTable, type DataTableSortStatus } from "mantine-datatable";
+import QueryError, { NOT_LOADED } from "@/components/QueryError";
 import {
   useAppAvailability,
   useApps,
@@ -47,8 +48,8 @@ function AvailabilityForm({ appId }: { appId: string }) {
     ? `https://appstoreconnect.apple.com/apps/${app.asc_app_id}`
     : "https://appstoreconnect.apple.com";
 
-  const { data, isLoading, error, refetch, isFetching } =
-    useAppAvailability(appId);
+  const availabilityQuery = useAppAvailability(appId);
+  const { data, isLoading, refetch, isFetching } = availabilityQuery;
   const update = useUpdateAppAvailability();
 
   const [switched, setSwitched] = useState<Record<string, boolean>>({});
@@ -199,11 +200,7 @@ function AvailabilityForm({ appId }: { appId: string }) {
           </Group>
         </Group>
 
-        {error && (
-          <Alert color="red" icon={<IconAlertCircle size={16} />}>
-            Failed to load availability from Apple.
-          </Alert>
-        )}
+        <QueryError query={availabilityQuery} what="the availability from Apple" />
 
         {data && availableCount === 0 && (
           <Alert color="yellow" icon={<IconAlertCircle size={16} />}>
@@ -321,6 +318,9 @@ function AvailabilityForm({ appId }: { appId: string }) {
             <DataTable
               minHeight={400}
               fetching={isLoading}
+              noRecordsText={
+                availabilityQuery.isLoadingError ? NOT_LOADED : "No countries found"
+              }
               records={filteredRows}
               idAccessor="territory_code"
               sortStatus={sortStatus}

@@ -38,6 +38,7 @@ import {
   IconTrash,
   IconUpload,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import { confirmAction } from "@/lib/confirm";
 import { useApp } from "@/lib/hooks";
 import {
@@ -179,7 +180,8 @@ function ManageTreatments({
   appId: number;
   experiment: Experiment;
 }) {
-  const { data: treatments, isLoading } = useTreatments(appId, experiment.id);
+  const treatmentsQuery = useTreatments(appId, experiment.id);
+  const { data: treatments, isLoading } = treatmentsQuery;
   const createTreatment = useCreateTreatment(appId, experiment.id);
   const deleteTreatment = useDeleteTreatment(appId, experiment.id);
   const [name, setName] = useState("");
@@ -209,8 +211,13 @@ function ManageTreatments({
     );
   }
 
+  if (treatmentsQuery.isLoadingError) {
+    return <QueryError query={treatmentsQuery} what="the treatments" />;
+  }
+
   return (
     <Stack>
+      <QueryError query={treatmentsQuery} what="the treatments" />
       {(treatments ?? []).map((t: Treatment) => (
         <Card key={t.id} withBorder padding="sm">
           <Group justify="space-between" mb="xs">
@@ -295,7 +302,8 @@ export default function ExperimentsPage() {
   const { id } = useParams<{ id: string }>();
   const appId = Number(id);
   const { data: app } = useApp(id ?? "");
-  const { data: experiments, isLoading } = useExperiments(appId);
+  const experimentsQuery = useExperiments(appId);
+  const { data: experiments, isLoading } = experimentsQuery;
 
   const createExperiment = useCreateExperiment(appId);
   const updateExperiment = useUpdateExperiment(appId);
@@ -367,11 +375,12 @@ export default function ExperimentsPage() {
         .
       </Alert>
 
+      <QueryError query={experimentsQuery} what="the experiments" />
       {isLoading ? (
         <Center py="xl">
           <Loader />
         </Center>
-      ) : (experiments?.length ?? 0) === 0 ? (
+      ) : experimentsQuery.isLoadingError ? null : (experiments?.length ?? 0) === 0 ? (
         <Card withBorder padding="xl">
           <Center>
             <Stack align="center" gap="xs">

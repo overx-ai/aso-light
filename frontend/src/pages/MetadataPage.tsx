@@ -9,6 +9,7 @@ import {
   Tabs,
 } from "@mantine/core";
 import { IconAlertCircle, IconLanguage, IconList } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import {
   useApp,
   useAppMetadata,
@@ -29,7 +30,8 @@ export default function MetadataPage() {
   // useApp() expects a string; we coerce on the way in to keep the rest of
   // the metadata hooks numeric (matches their declared signatures).
   const { data: app } = useApp(id ?? "");
-  const { data: snapshot, isLoading, error } = useAppMetadata(appId);
+  const metadataQuery = useAppMetadata(appId);
+  const { data: snapshot, isLoading } = metadataQuery;
   const sync = useSyncMetadata();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("single");
@@ -57,12 +59,10 @@ export default function MetadataPage() {
   }
 
   // With a snapshot in hand the editor stays mounted: it holds unsaved text.
-  if (error && !snapshot) {
+  if (metadataQuery.isLoadingError) {
     return (
       <Container size="xl">
-        <Alert color="red" icon={<IconAlertCircle size={16} />} title="Failed to load metadata">
-          {(error as Error).message ?? "Unknown error"}
-        </Alert>
+        <QueryError query={metadataQuery} what="the metadata" />
       </Container>
     );
   }
@@ -70,6 +70,7 @@ export default function MetadataPage() {
   if (snapshot == null) {
     return (
       <Container size="xl">
+        <QueryError query={metadataQuery} what="the metadata" />
         <EmptyState
           onSync={() => sync.mutate(appId)}
           loading={sync.isPending}
@@ -87,11 +88,7 @@ export default function MetadataPage() {
           syncing={sync.isPending}
           onSync={() => sync.mutate(appId)}
         />
-        {error && (
-          <Alert color="red" icon={<IconAlertCircle size={16} />} title="Could not refresh metadata">
-            The values below may be out of date. Unsaved edits are kept.
-          </Alert>
-        )}
+        <QueryError query={metadataQuery} what="the metadata" />
         <Tabs
           value={activeTab}
           onChange={(v) => setActiveTab((v as ActiveTab) ?? "single")}

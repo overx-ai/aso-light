@@ -72,6 +72,7 @@ interface PriceGridProps {
   prices: PricePoint[];
   previewItems: PricePreviewItem[] | null;
   isLoading: boolean;
+  noRecordsText?: string;
   manualTerritories?: Set<string>;
   onToggleManual?: (territoryCode: string) => void;
   onManualPriceChange?: (territoryCode: string, price: number) => void;
@@ -224,6 +225,7 @@ export default function PriceGrid({
   prices,
   previewItems,
   isLoading,
+  noRecordsText = "No pricing data available",
   manualTerritories,
   onToggleManual,
   onManualPriceChange,
@@ -595,7 +597,7 @@ export default function PriceGrid({
               ]
             : []),
         ]}
-        noRecordsText="No pricing data available"
+        noRecordsText={noRecordsText}
       />
     </Paper>
   );

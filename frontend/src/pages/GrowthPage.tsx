@@ -22,6 +22,7 @@ import {
   IconCoin,
   IconInfoCircle,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import { useApp, useGrowthRecommendations } from "@/lib/hooks";
 import type {
   GrowthRecommendation,
@@ -159,15 +160,12 @@ export default function GrowthPage() {
         </Text>
       </div>
 
+      <QueryError query={recommendationsQuery} what="the recommendations" />
       {recommendationsQuery.isLoading ? (
         <Group justify="center" py="xl">
           <Loader />
         </Group>
-      ) : recommendationsQuery.error ? (
-        <Alert color="red" icon={<IconAlertCircle size={16} />}>
-          Could not load growth recommendations.
-        </Alert>
-      ) : (
+      ) : recommendationsQuery.isLoadingError ? null : (
         <Stack gap="md">
           <Group gap="sm" wrap="wrap">
             <Paper withBorder radius="sm" p="xs" px="md">

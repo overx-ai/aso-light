@@ -28,6 +28,7 @@ import {
   IconInfoCircle,
   IconEyeOff,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import {
   useApp,
   useASACredentials,
@@ -93,6 +94,9 @@ function PaidCoverageSection({ appId }: { appId: number }) {
 
   if (credsLoaded && !hasCreds && !anyPaid) return null;
   if (join.isLoading) return null;
+  if (join.isLoadingError) {
+    return <QueryError query={join} what="the paid coverage" />;
+  }
 
   const tracked = rows;
   const withPaid = tracked.filter((r) => r.paid_impressions_30d > 0);
@@ -345,15 +349,12 @@ export default function AsoCheckPage() {
         </Text>
       </div>
 
+      <QueryError query={auditQuery} what="the audit" />
       {auditQuery.isLoading ? (
         <Group justify="center" py="xl">
           <Loader />
         </Group>
-      ) : auditQuery.error ? (
-        <Alert color="red" icon={<IconAlertCircle size={16} />}>
-          Could not run audit.
-        </Alert>
-      ) : (
+      ) : auditQuery.isLoadingError ? null : (
         <Stack gap="sm">
           <Group gap="md" wrap="wrap">
             <Paper withBorder p="xs" px="md">

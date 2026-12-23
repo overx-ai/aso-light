@@ -27,6 +27,7 @@ import {
   IconTargetArrow,
 } from "@tabler/icons-react";
 import { DataTable } from "mantine-datatable";
+import QueryError, { NOT_LOADED } from "@/components/QueryError";
 import {
   useASACampaigns,
   useASACredentials,
@@ -85,18 +86,6 @@ function NoASAState() {
     <Alert color="blue" icon={<IconAlertCircle size={16} />}>
       <Text size="sm">
         Connect Apple Search Ads in <strong>Settings</strong> to see paid data.
-      </Text>
-    </Alert>
-  );
-}
-
-// ----- Error state shown when an analytics query fails (vs. genuinely empty) -----
-
-function ErrorState({ message }: { message?: string }) {
-  return (
-    <Alert color="red" icon={<IconAlertCircle size={16} />}>
-      <Text size="sm">
-        {message ?? "Couldn't load paid data. Please try again."}
       </Text>
     </Alert>
   );
@@ -198,12 +187,13 @@ function OverviewTab({ appId }: { appId: number }) {
     );
   }
 
-  if (perf.isError) {
-    return <ErrorState message="Couldn't load paid performance data." />;
+  if (perf.isLoadingError) {
+    return <QueryError query={perf} what="the paid performance" />;
   }
 
   return (
     <Stack gap="md">
+      <QueryError query={perf} what="the paid performance" />
       <Group gap="md" wrap="wrap">
         <Paper withBorder p="md" miw={170}>
           <Text size="xs" c="dimmed">
@@ -285,18 +275,20 @@ function OverviewTab({ appId }: { appId: number }) {
           <Text size="xs" c="dimmed" px="md" mb="xs">
             Search terms with high paid taps that you don't track organically yet.
           </Text>
-          {organicCandidates.isError && (
-            <Box px="md" pb="xs">
-              <ErrorState message="Couldn't load organic-tracking candidates." />
-            </Box>
-          )}
+          <Box px="md">
+            <QueryError query={organicCandidates} what="the terms to track" />
+          </Box>
           <DataTable<ASAOrganicCandidate>
             withTableBorder={false}
             striped
             minHeight={(organicCandidates.data ?? []).length === 0 ? 120 : undefined}
             records={(organicCandidates.data ?? []).slice(0, 5)}
             idAccessor="text"
-            noRecordsText="Nothing to suggest yet."
+            noRecordsText={
+              organicCandidates.isLoadingError
+                ? NOT_LOADED
+                : "Nothing to suggest yet."
+            }
             columns={[
               { accessor: "text", title: "Term" },
               {
@@ -342,18 +334,20 @@ function OverviewTab({ appId }: { appId: number }) {
           <Text size="xs" c="dimmed" px="md" mb="xs">
             Search terms with paid spend but very low conversion — consider blocking.
           </Text>
-          {negativeCandidates.isError && (
-            <Box px="md" pb="xs">
-              <ErrorState message="Couldn't load negative-keyword candidates." />
-            </Box>
-          )}
+          <Box px="md">
+            <QueryError query={negativeCandidates} what="the terms to block" />
+          </Box>
           <DataTable<ASANegativeCandidate>
             withTableBorder={false}
             striped
             minHeight={(negativeCandidates.data ?? []).length === 0 ? 120 : undefined}
             records={(negativeCandidates.data ?? []).slice(0, 5)}
             idAccessor="search_term_id"
-            noRecordsText="Nothing to suggest yet."
+            noRecordsText={
+              negativeCandidates.isLoadingError
+                ? NOT_LOADED
+                : "Nothing to suggest yet."
+            }
             columns={[
               { accessor: "text", title: "Term" },
               {
@@ -401,10 +395,12 @@ function OverviewTab({ appId }: { appId: number }) {
 // ----- Campaigns tab -----
 
 function CampaignsTab({ appId }: { appId: number }) {
-  const { data, isLoading } = useASACampaigns(appId);
+  const campaignsQuery = useASACampaigns(appId);
+  const { data, isLoading } = campaignsQuery;
 
   return (
     <Paper withBorder radius="md">
+      <QueryError query={campaignsQuery} what="the campaigns" />
       <DataTable<ASACampaignOut>
         withTableBorder={false}
         striped
@@ -413,7 +409,11 @@ function CampaignsTab({ appId }: { appId: number }) {
         minHeight={(data ?? []).length === 0 ? 200 : undefined}
         records={data ?? []}
         idAccessor="id"
-        noRecordsText="No ASA campaigns linked to this app yet."
+        noRecordsText={
+          campaignsQuery.isLoadingError
+            ? NOT_LOADED
+            : "No ASA campaigns linked to this app yet."
+        }
         columns={[
           {
             accessor: "name",
@@ -577,6 +577,7 @@ function AddNegativeModal({
           required
         />
 
+        <QueryError query={adGroups} what="the ad groups" />
         {scope === "AD_GROUP" && (
           <Select
             label="Ad group"
@@ -669,6 +670,9 @@ function KeywordsTab({ appId }: { appId: number }) {
         />
       </Group>
 
+      <QueryError query={campaigns} what="the campaigns" />
+      <QueryError query={adGroups} what="the ad groups" />
+      <QueryError query={keywords} what="the keywords" />
       <Paper withBorder radius="md">
         <DataTable<ASAKeywordOut>
           withTableBorder={false}
@@ -679,7 +683,9 @@ function KeywordsTab({ appId }: { appId: number }) {
           records={keywords.data ?? []}
           idAccessor="id"
           noRecordsText={
-            adGroupId
+            keywords.isLoadingError
+              ? NOT_LOADED
+              : adGroupId
               ? "No keywords in this ad group."
               : "Pick a campaign and ad group to list keywords."
           }
@@ -780,9 +786,8 @@ function SearchTermsTab({ appId }: { appId: number }) {
         />
       </Group>
 
-      {report.isError && (
-        <ErrorState message="Couldn't load search-term data." />
-      )}
+      <QueryError query={campaigns} what="the campaigns" />
+      <QueryError query={report} what="the search terms" />
 
       <Paper withBorder radius="md">
         <DataTable<ASASearchTermReportRow>
@@ -793,7 +798,11 @@ function SearchTermsTab({ appId }: { appId: number }) {
           minHeight={(report.data?.rows ?? []).length === 0 ? 200 : undefined}
           records={report.data?.rows ?? []}
           idAccessor="search_term_id"
-          noRecordsText="No paid search-term data in the selected range."
+          noRecordsText={
+            report.isLoadingError
+              ? NOT_LOADED
+              : "No paid search-term data in the selected range."
+          }
           columns={[
             { accessor: "text", title: "Search term" },
             {
@@ -989,6 +998,9 @@ function NegativesTab({ appId }: { appId: number }) {
         </Button>
       </Group>
 
+      <QueryError query={campaigns} what="the campaigns" />
+      <QueryError query={adGroups} what="the ad groups" />
+      <QueryError query={negatives} what="the negative keywords" />
       <Paper withBorder radius="md">
         <DataTable<ASANegativeKeywordOut>
           withTableBorder={false}
@@ -999,7 +1011,9 @@ function NegativesTab({ appId }: { appId: number }) {
           records={negatives.data ?? []}
           idAccessor="id"
           noRecordsText={
-            scopeId
+            negatives.isLoadingError
+              ? NOT_LOADED
+              : scopeId
               ? "No negatives at this scope yet."
               : "Pick a scope to see existing negatives."
           }
@@ -1123,8 +1137,7 @@ export default function PaidSearchPage() {
   const { data: app } = useApp(id ?? "");
   const creds = useASACredentials();
 
-  const noASA =
-    !creds.isLoading && (creds.data ?? []).length === 0;
+  const noASA = creds.data?.length === 0;
 
   if (!Number.isFinite(appId) || appId <= 0) {
     return (
@@ -1149,7 +1162,8 @@ export default function PaidSearchPage() {
         </Text>
       </div>
 
-      {noASA ? (
+      <QueryError query={creds} what="your Apple Ads keys" />
+      {creds.isLoadingError ? null : noASA ? (
         <NoASAState />
       ) : (
         <Tabs defaultValue="overview">

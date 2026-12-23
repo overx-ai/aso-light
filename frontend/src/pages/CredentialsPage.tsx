@@ -24,6 +24,7 @@ import {
   IconKey,
   IconUpload,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import {
   useCredentials,
   useCreateCredential,
@@ -45,7 +46,8 @@ export default function CredentialsPage() {
   const [modalOpened, { open: openModal, close: closeModal }] =
     useDisclosure(false);
 
-  const { data: credentials, isLoading } = useCredentials();
+  const credentialsQuery = useCredentials();
+  const { data: credentials, isLoading } = credentialsQuery;
   const createMutation = useCreateCredential();
   const deleteMutation = useDeleteCredential();
   const testMutation = useTestCredential();
@@ -120,6 +122,7 @@ export default function CredentialsPage() {
         </Button>
       </Group>
 
+      <QueryError query={credentialsQuery} what="your App Store Connect keys" />
       {isLoading ? (
         <Paper withBorder p="md">
           <Stack>
@@ -128,7 +131,7 @@ export default function CredentialsPage() {
             <Skeleton height={40} />
           </Stack>
         </Paper>
-      ) : !credentials || credentials.length === 0 ? (
+      ) : credentialsQuery.isLoadingError ? null : !credentials || credentials.length === 0 ? (
         <Paper withBorder p="xl" ta="center">
           <Stack align="center" gap="sm">
             <IconKey size={48} color="var(--mantine-color-dimmed)" />

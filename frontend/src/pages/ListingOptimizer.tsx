@@ -27,6 +27,7 @@ import {
   IconSparkles,
   IconWand,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import {
   useAddKeyword,
   useApplyBulkMetadata,
@@ -425,13 +426,10 @@ export default function ListingOptimizerPage() {
               {result ? "Re-run brainstorm" : "Run brainstorm"}
             </Button>
           </Group>
+          <QueryError query={brainstorm} what={`the brainstorm for ${storefront}`} />
           {brainstorm.isLoading ? (
             <Loader size="sm" />
-          ) : brainstorm.error ? (
-            <Alert color="red" icon={<IconAlertCircle size={16} />}>
-              Could not load the brainstorm for {storefront}.
-            </Alert>
-          ) : (
+          ) : brainstorm.isLoadingError ? null : (
             <BrainstormResult
               result={result}
               storefront={storefront}
@@ -455,12 +453,9 @@ export default function ListingOptimizerPage() {
               Refresh rankings in live markets
             </Button>
           </Group>
+          <QueryError query={gaps} what="the market grid" />
           {gaps.isLoading ? (
             <Loader size="sm" />
-          ) : gaps.error ? (
-            <Alert color="red" icon={<IconAlertCircle size={16} />}>
-              Could not load the market grid.
-            </Alert>
           ) : gaps.data ? (
             <GapBoard {...gaps.data} />
           ) : null}

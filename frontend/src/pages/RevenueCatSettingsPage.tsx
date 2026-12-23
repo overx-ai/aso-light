@@ -23,6 +23,7 @@ import {
   IconKey,
   IconTrash,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import { confirmAction } from "@/lib/confirm";
 import { dropSaved } from "@/lib/unsavedEdits";
 import {
@@ -113,7 +114,7 @@ function RevenueCatSettings({ appId }: { appId: string }) {
             <Badge size="lg" color="green" variant="light">
               Connected
             </Badge>
-          ) : (
+          ) : credQuery.isLoadingError ? null : (
             <Badge size="lg" color="gray" variant="light">
               Not connected
             </Badge>
@@ -132,9 +133,10 @@ function RevenueCatSettings({ appId }: { appId: string }) {
 
         <Paper withBorder p="md" radius="md">
           <Stack gap="md">
+            <QueryError query={credQuery} what="the RevenueCat connection" />
             {credQuery.isLoading ? (
               <Skeleton height={200} />
-            ) : (
+            ) : credQuery.isLoadingError ? null : (
               <>
                 <TextInput
                   label="Display name"

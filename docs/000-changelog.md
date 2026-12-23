@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a failed request no longer looks like missing data (2026-12-23)
+- Every page now says what could not be loaded and why, with a "Try again" button, instead of "nothing found" ([bug 053](bugs/053-query-failures-render-as-empty-states.md)). After a failed refresh, the loaded data and typed text stay on screen.
+
 ### Fixed — negative keywords no longer stop an Apple Ads sync (2026-12-23)
 - A sync stopped at the first negative keyword and never completed ([bug 127](bugs/127-negative-keywords-break-the-ads-sync.md)). A migration adds two unique indexes and removes duplicate negatives, keeping the newest.
 

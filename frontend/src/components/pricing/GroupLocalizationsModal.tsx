@@ -11,6 +11,7 @@ import {
   ActionIcon,
 } from "@mantine/core";
 import { IconCheck, IconPencil, IconX } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import {
   useGroupLocalizations,
   useCreateGroupLocalization,
@@ -32,10 +33,11 @@ export default function GroupLocalizationsModal({
   onClose,
 }: Props) {
   const groupId = group ? String(group.id) : "";
-  const { data: localizations = [], isLoading } = useGroupLocalizations(
+  const localizationsQuery = useGroupLocalizations(
     appId,
     opened ? groupId : "",
   );
+  const { data: localizations = [], isLoading } = localizationsQuery;
   const createMutation = useCreateGroupLocalization(appId, groupId);
   const updateMutation = useUpdateGroupLocalization(appId, groupId);
 
@@ -112,9 +114,10 @@ export default function GroupLocalizationsModal({
           <Text size="sm" fw={500}>
             Existing localizations
           </Text>
+          <QueryError query={localizationsQuery} what="the localizations" />
           {isLoading ? (
             <Skeleton height={120} />
-          ) : localizations.length === 0 ? (
+          ) : localizationsQuery.isLoadingError ? null : localizations.length === 0 ? (
             <Text c="dimmed" size="sm">
               No localizations yet.
             </Text>

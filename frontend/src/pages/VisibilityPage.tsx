@@ -26,6 +26,7 @@ import {
   IconPlus,
   IconTrash,
 } from "@tabler/icons-react";
+import QueryError, { NOT_LOADED } from "@/components/QueryError";
 import { confirmAction } from "@/lib/confirm";
 import {
   useAddVisibilityWatch,
@@ -253,6 +254,7 @@ export default function VisibilityPage() {
           </Group>
         </Paper>
 
+        <QueryError query={watchesQuery} what="your watches" />
         <DataTable<VisibilityWatchOut>
           withTableBorder
           highlightOnHover
@@ -261,7 +263,11 @@ export default function VisibilityPage() {
           idAccessor="id"
           fetching={watchesQuery.isLoading}
           minHeight={watches.length === 0 ? 160 : undefined}
-          noRecordsText="No watches yet — add one above."
+          noRecordsText={
+            watchesQuery.isLoadingError
+              ? NOT_LOADED
+              : "No watches yet — add one above."
+          }
           onRowClick={({ record }) => handleRowClick(record)}
           columns={[
             {
@@ -364,7 +370,8 @@ export default function VisibilityPage() {
             </Text>
             {anomaliesQuery.isLoading && <Loader size="xs" />}
           </Group>
-          {(anomaliesQuery.data?.items ?? []).every(
+          <QueryError query={anomaliesQuery} what="the anomalies" />
+          {anomaliesQuery.isLoadingError ? null : (anomaliesQuery.data?.items ?? []).every(
             (w) => w.anomalies.length === 0,
           ) ? (
             <Text size="xs" c="dimmed">
@@ -436,6 +443,7 @@ export default function VisibilityPage() {
             </Text>
             {sovQuery.isLoading && <Loader size="xs" />}
           </Group>
+          <QueryError query={sovQuery} what="the share of voice" />
           {sovQuery.data?.items?.length === 0 ? (
             <Text size="xs" c="dimmed">
               No data yet. Poll a watch a few times to start collecting.

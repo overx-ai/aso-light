@@ -46,6 +46,7 @@ import {
   IconUpload,
   IconX,
 } from "@tabler/icons-react";
+import QueryError, { NOT_LOADED } from "@/components/QueryError";
 import {
   useCompareImage,
   useCpps,
@@ -687,7 +688,8 @@ function CreateCppForm({ appId }: { appId: number }) {
 }
 
 function CppListPanel({ appId }: { appId: number }) {
-  const { data: cpps, isLoading, error } = useCpps(appId);
+  const cppsQuery = useCpps(appId);
+  const { data: cpps, isLoading } = cppsQuery;
 
   return (
     <Stack gap="md">
@@ -697,15 +699,12 @@ function CppListPanel({ appId }: { appId: number }) {
           <Text fw={600} size="sm">
             Custom Product Pages
           </Text>
+          <QueryError query={cppsQuery} what="the custom product pages" />
           {isLoading ? (
             <Center mih={80}>
               <Loader size="sm" />
             </Center>
-          ) : error ? (
-            <Alert color="red" icon={<IconAlertCircle size={16} />}>
-              {errorMessage(error, "Could not load Custom Product Pages.")}
-            </Alert>
-          ) : !cpps || cpps.length === 0 ? (
+          ) : cppsQuery.isLoadingError ? null : !cpps || cpps.length === 0 ? (
             <Text size="sm" c="dimmed">
               No Custom Product Pages yet. Create one above.
             </Text>
@@ -739,7 +738,8 @@ function CppListPanel({ appId }: { appId: number }) {
 }
 
 function CppComparePanel({ appId }: { appId: number }) {
-  const { data: cpps } = useCpps(appId);
+  const cppsQuery = useCpps(appId);
+  const { data: cpps } = cppsQuery;
   const [cppId, setCppId] = useState<string | null>(null);
   const [locale, setLocale] = useState<string | null>("en-US");
   const [displayType, setDisplayType] = useState<string | null>(
@@ -776,7 +776,9 @@ function CppComparePanel({ appId }: { appId: number }) {
             value={cppId}
             onChange={setCppId}
             searchable
-            nothingFoundMessage="No Custom Product Pages"
+            nothingFoundMessage={
+              cppsQuery.isLoadingError ? NOT_LOADED : "No Custom Product Pages"
+            }
           />
           <Select
             label="Locale"

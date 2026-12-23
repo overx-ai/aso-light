@@ -33,6 +33,7 @@ import {
   IconStarFilled,
   IconAlertCircle,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import { confirmAction } from "@/lib/confirm";
 import {
   useRevenueCatCredential,
@@ -142,9 +143,13 @@ function EntitlementsPanel({ appId }: { appId: string }) {
   };
 
   if (entQuery.isLoading) return <Skeleton height={200} />;
+  if (entQuery.isLoadingError) {
+    return <QueryError query={entQuery} what="the entitlements" />;
+  }
 
   return (
     <Stack gap="md">
+      <QueryError query={entQuery} what="the entitlements" />
       <Group justify="space-between">
         <Text size="sm" c="dimmed">
           Entitlements grant access to features. Attach products to grant the
@@ -298,6 +303,7 @@ function EntitlementsPanel({ appId }: { appId: string }) {
         centered
       >
         <Stack gap="md">
+          <QueryError query={productsQuery} what="the products" />
           <MultiSelect
             label="Products"
             data={productOptions}
@@ -571,9 +577,10 @@ function OfferingCard({
         </Group>
       </Group>
       <Divider my="sm" />
+      <QueryError query={packagesQuery} what="the packages" />
       {packagesQuery.isLoading ? (
         <Skeleton height={60} />
-      ) : (packagesQuery.data ?? []).length === 0 ? (
+      ) : packagesQuery.isLoadingError ? null : (packagesQuery.data ?? []).length === 0 ? (
         <Text size="sm" c="dimmed">
           No packages yet.
         </Text>
@@ -670,9 +677,14 @@ function OfferingsPanel({ appId }: { appId: string }) {
   const currentKey = offQuery.data?.find((o) => o.is_current)?.lookup_key;
 
   if (offQuery.isLoading) return <Skeleton height={200} />;
+  if (offQuery.isLoadingError) {
+    return <QueryError query={offQuery} what="the offerings" />;
+  }
 
   return (
     <Stack gap="md">
+      <QueryError query={offQuery} what="the offerings" />
+      <QueryError query={productsQuery} what="the products" />
       <Group justify="space-between">
         <Text size="sm" c="dimmed">
           Offerings group packages of products that the app surfaces in a
@@ -777,9 +789,13 @@ function OfferingsPanel({ appId }: { appId: string }) {
 function ProductsPanel({ appId }: { appId: string }) {
   const productsQuery = useRevenueCatProducts(appId);
   if (productsQuery.isLoading) return <Skeleton height={200} />;
+  if (productsQuery.isLoadingError) {
+    return <QueryError query={productsQuery} what="the products" />;
+  }
   const products: RCProduct[] = productsQuery.data ?? [];
   return (
     <Stack gap="md">
+      <QueryError query={productsQuery} what="the products" />
       <Text size="sm" c="dimmed">
         Products are mirrored from RevenueCat. Use the &ldquo;Clone &amp;
         version-bump&rdquo; action on the Pricing page to mint new
@@ -844,9 +860,18 @@ export default function RevenueCatEntitlementsPage() {
     );
   }
 
+  if (credQuery.isLoadingError) {
+    return (
+      <Container size="md" py="md">
+        <QueryError query={credQuery} what="the RevenueCat connection" />
+      </Container>
+    );
+  }
+
   if (!credQuery.data) {
     return (
       <Container size="md" py="md">
+        <QueryError query={credQuery} what="the RevenueCat connection" />
         <Alert
           icon={<IconAlertCircle size={16} />}
           color="orange"
@@ -873,6 +898,7 @@ export default function RevenueCatEntitlementsPage() {
   return (
     <Container size="lg" py="md">
       <Stack gap="lg">
+        <QueryError query={credQuery} what="the RevenueCat connection" />
         <Group justify="space-between" align="flex-end">
           <div>
             <Title order={2}>RevenueCat</Title>

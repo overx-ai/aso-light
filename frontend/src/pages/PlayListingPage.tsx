@@ -25,6 +25,7 @@ import {
   IconPlus,
   IconUpload,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import CharLimitCounter from "@/components/metadata/CharLimitCounter";
 import {
   applyTranslation,
@@ -174,14 +175,18 @@ function PlayImagesSection({
   appId: number;
   language: string;
 }) {
-  const { data, isLoading, isError } = usePlayImages(appId, language);
+  const imagesQuery = usePlayImages(appId, language);
+  const { data, isLoading } = imagesQuery;
   const [replacing, setReplacing] = useState<ImageTypeOption | null>(null);
 
   if (isLoading) return <Loader size="sm" />;
-  if (isError) return <Text c="red">Could not load the images.</Text>;
+  if (imagesQuery.isLoadingError) {
+    return <QueryError query={imagesQuery} what="the images" />;
+  }
 
   return (
     <Stack>
+      <QueryError query={imagesQuery} what="the images" />
       {IMAGE_TYPES.map((entry) => {
         const images = data?.images[entry.type] ?? [];
         return (
@@ -233,8 +238,8 @@ export default function PlayListingPage() {
 
 function PlayListingEditor({ appId }: { appId: number }) {
   const { data: apps } = usePlayApps();
-  const { data, isLoading, isError, refetch, isFetching } =
-    usePlayListing(appId);
+  const listingQuery = usePlayListing(appId);
+  const { data, isLoading } = listingQuery;
   const update = useUpdatePlayListing(appId);
   const translate = useTranslatePlayListing(appId);
 
@@ -315,7 +320,7 @@ function PlayListingEditor({ appId }: { appId: number }) {
   const reload = async () => {
     setEdits({});
     update.reset();
-    await refetch();
+    await listingQuery.refetch();
   };
 
   const publish = () =>
@@ -332,15 +337,9 @@ function PlayListingEditor({ appId }: { appId: number }) {
     );
 
   if (isLoading) return <Loader />;
-  if (isError)
-    return (
-      <Stack align="flex-start">
-        <Text c="red">Could not load the Google Play listing.</Text>
-        <Button size="xs" loading={isFetching} onClick={() => refetch()}>
-          Try again
-        </Button>
-      </Stack>
-    );
+  if (listingQuery.isLoadingError) {
+    return <QueryError query={listingQuery} what="the Google Play listing" />;
+  }
 
   const appName = apps?.find((a) => a.id === appId)?.name;
   const isDirty = (language: string) =>
@@ -368,6 +367,7 @@ function PlayListingEditor({ appId }: { appId: number }) {
         </Button>
       </Group>
 
+      <QueryError query={listingQuery} what="the Google Play listing" />
       {isConflict(update.error) && (
         <Alert
           color="orange"
@@ -382,7 +382,7 @@ function PlayListingEditor({ appId }: { appId: number }) {
                 "The listing changed since you loaded it.",
               )}
             </Text>
-            <Button size="xs" loading={isFetching} onClick={reload}>
+            <Button size="xs" loading={listingQuery.isFetching} onClick={reload}>
               Reload the live listing (discards your edits)
             </Button>
           </Stack>

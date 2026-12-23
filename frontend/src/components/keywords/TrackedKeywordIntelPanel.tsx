@@ -1,5 +1,4 @@
 import {
-  Alert,
   Badge,
   Group,
   Loader,
@@ -7,8 +6,9 @@ import {
   Stack,
   Text,
 } from "@mantine/core";
-import { IconAlertCircle } from "@tabler/icons-react";
+import type { UseQueryResult } from "@tanstack/react-query";
 
+import QueryError from "@/components/QueryError";
 import type { KeywordTrackingResponse } from "@/types";
 
 import KeywordIntelBadge, {
@@ -53,9 +53,7 @@ export function buildTrackedKeywordIntelItems(
 }
 
 interface TrackedKeywordIntelPanelProps {
-  trackings: KeywordTrackingResponse[] | undefined;
-  isLoading?: boolean;
-  isError?: boolean;
+  query: UseQueryResult<KeywordTrackingResponse[]>;
   title?: string;
   hideWhenEmpty?: boolean;
   emptyMessage?: string;
@@ -95,16 +93,15 @@ function TrackedKeywordIntelChip({
 }
 
 export default function TrackedKeywordIntelPanel({
-  trackings,
-  isLoading = false,
-  isError = false,
+  query,
   title = "Tracked keyword intel",
   hideWhenEmpty = false,
   emptyMessage = "Track a keyword to see cached keyword intel here.",
 }: TrackedKeywordIntelPanelProps) {
-  const items = buildTrackedKeywordIntelItems(trackings);
+  const { isLoading, isLoadingError } = query;
+  const items = buildTrackedKeywordIntelItems(query.data);
 
-  if (!isLoading && !isError && hideWhenEmpty && items.length === 0) {
+  if (!isLoading && !query.isError && hideWhenEmpty && items.length === 0) {
     return null;
   }
 
@@ -116,7 +113,7 @@ export default function TrackedKeywordIntelPanel({
             {title}
           </Text>
           <Text size="xs" c="dimmed">
-            {isError
+            {isLoadingError
               ? "Unavailable"
               : isLoading
                 ? "Loading…"
@@ -124,12 +121,8 @@ export default function TrackedKeywordIntelPanel({
           </Text>
         </Group>
 
-        {isError ? (
-          <Alert color="yellow" icon={<IconAlertCircle size={16} />}>
-            Tracked keyword intel is temporarily unavailable. Try again in a
-            moment.
-          </Alert>
-        ) : isLoading ? (
+        <QueryError query={query} what="the tracked keywords" />
+        {isLoadingError ? null : isLoading ? (
           <Group gap="xs">
             <Loader size="xs" />
             <Text size="sm" c="dimmed">

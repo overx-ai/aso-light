@@ -1,31 +1,39 @@
 ---
 id: 053
 title: "Failed queries render as "nothing found""
-status: open
+status: fixed
 priority: p2
 created: 2026-12-02
-updated: 2026-12-02
+updated: 2026-12-23
 source: review 2026-12-02
 repo: aso-light
-files: frontend/src/components/QueryError.tsx, frontend/src/pages/PricingPage.tsx, frontend/src/pages/DashboardPage.tsx, frontend/src/pages/CredentialsPage.tsx, frontend/src/pages/SettingsPage.tsx, frontend/src/pages/Experiments.tsx, frontend/src/pages/VisibilityPage.tsx, frontend/src/pages/MetadataPage.tsx, frontend/src/pages/ReviewsPage.tsx, frontend/src/pages/RevenueCatSettingsPage.tsx, frontend/src/pages/RevenueCatEntitlementsPage.tsx
+files: frontend/src/components/QueryError.tsx, frontend/src/components/QueryError.test.tsx, frontend/src/pages/, frontend/src/components/Layout.tsx, frontend/src/components/keywords/TrackedKeywordIntelPanel.tsx, frontend/src/components/play/PlayCredentialsSection.tsx, frontend/src/components/pricing/GroupLocalizationsModal.tsx, frontend/src/components/pricing/IntroOffersModal.tsx, frontend/src/components/pricing/PriceGrid.tsx, frontend/src/components/pricing/ReviewScreenshotUpload.tsx, frontend/src/components/pricing/GDPBracketEditor.tsx, frontend/src/components/reviews/ReviewDrawer.tsx, frontend/src/components/visibility/VisibilityDrawer.tsx
 ---
 
 # BUG 053 - Failed queries render as "nothing found"
 
-> **TL;DR** — Pages ignore `isError`, so a failed list query shows "No subscriptions found" / "No in-app purchases found" and the user concludes the data is gone. Add one `<QueryError>` (message via `apiErrorMessage`, retry button) and render it before the empty state.
+> **TL;DR** — When a request failed, pages said "No subscriptions found", "No credentials yet" or "Not connected", as if the data were gone. They now say what could not be loaded and why, with a "Try again" button. Nothing to do.
 
 ## Symptom
 
-Stop the backend and open Pricing: "No subscriptions found" (`PricingPage.tsx:167, 413, 713, 933`). `MetadataPage.tsx:63` and `ReviewsPage.tsx:143` print raw `error.message`.
+Stop the backend and open Pricing: "No subscriptions found". The page test, with every request failed, showed an empty state or a message without the reason on 19 of the 20 pages that load data (Compare loads on its second tab). Metadata and Reviews showed the raw `error.message`.
+
+Two could mislead into an action: RevenueCat settings offered to connect an app that was connected, and the localization editor looked empty.
 
 ## Root cause
 
-No shared error state; `PaidSearchPage` is the only page that handles it.
+No shared error state. Each page had to handle a failure itself; most did not, and TanStack Query then gives `data: undefined`, the same as "nothing".
 
 ## Fix
 
-`components/QueryError.tsx` modelled on PaidSearchPage's error state; each listed page renders it when its primary query has `isError`.
+- `components/QueryError.tsx`: what failed, the backend's reason (`apiErrorMessage`) and "Try again". It renders nothing while the query is fine.
+- The empty state is hidden on `isLoadingError`: the data was never loaded. Tables say "Could not be loaded" (`NOT_LOADED`).
+- A failed refresh keeps the loaded data and typed text on screen and says that it may be out of date.
+- Used on every page, and in the dialogs and drawers with an empty state.
+
+Not covered: values beside the main content, such as the app's name in a title, still fall back silently.
 
 ## Regression test
 
-Component vitest: renders the API detail and calls `refetch` on click.
+- `frontend/src/pages/failedQueries.test.tsx` renders every page with all requests failed. A new page is covered without a change. It sees only what a page shows at once: not dialogs, drawers, a second tab that loads later, or tabs behind a failed key or connection check.
+- `frontend/src/components/QueryError.test.tsx`.

@@ -27,6 +27,7 @@ import {
   IconCopy,
 } from "@tabler/icons-react";
 import { ActionIcon, Button, Tooltip } from "@mantine/core";
+import QueryError, { NOT_LOADED } from "@/components/QueryError";
 import SubscriptionGroupFormModal from "@/components/pricing/SubscriptionGroupFormModal";
 import GroupLocalizationsModal from "@/components/pricing/GroupLocalizationsModal";
 import SubscriptionFormModal from "@/components/pricing/SubscriptionFormModal";
@@ -147,12 +148,11 @@ function SubscriptionsTab({ appId }: { appId: string }) {
   const [introOffersOpen, setIntroOffersOpen] = useState(false);
   const [cloneOpen, setCloneOpen] = useState(false);
 
-  const { data: groups, isLoading: groupsLoading } = useSubscriptions(appId);
+  const groupsQuery = useSubscriptions(appId);
+  const { data: groups, isLoading: groupsLoading } = groupsQuery;
   const { data: territories = [] } = useTerritories();
-  const {
-    data: priceData,
-    isLoading: pricesLoading,
-  } = useSubscriptionPrices(appId, selectedSubId ?? "");
+  const pricesQuery = useSubscriptionPrices(appId, selectedSubId ?? "");
+  const { data: priceData, isLoading: pricesLoading } = pricesQuery;
   const previewMutation = usePreviewPrices();
   const { reset: cancelPreview } = previewMutation;
   // Without the reset, a preview still being calculated would arrive later, maybe on another product.
@@ -169,10 +169,8 @@ function SubscriptionsTab({ appId }: { appId: string }) {
     appId,
     selectedSubId ?? "",
   );
-  const { data: introOffers = [] } = useIntroOffers(
-    appId,
-    selectedSubId ?? "",
-  );
+  const introOffersQuery = useIntroOffers(appId, selectedSubId ?? "");
+  const { data: introOffers = [] } = introOffersQuery;
   const { data: subAvailability } = useSubscriptionAvailability(
     appId,
     selectedSubId ?? "",
@@ -307,9 +305,14 @@ function SubscriptionsTab({ appId }: { appId: string }) {
     );
   }
 
+  if (groupsQuery.isLoadingError) {
+    return <QueryError query={groupsQuery} what="the subscriptions" />;
+  }
+
   if (!groups || groups.length === 0) {
     return (
       <>
+        <QueryError query={groupsQuery} what="the subscriptions" />
         <Paper withBorder p="xl" ta="center" radius="md">
           <Stack align="center" gap="md">
             <IconReceipt size={48} color="var(--mantine-color-dimmed)" />
@@ -340,6 +343,7 @@ function SubscriptionsTab({ appId }: { appId: string }) {
 
   return (
     <Stack gap="md">
+      <QueryError query={groupsQuery} what="the subscriptions" />
       <Group align="flex-end">
         <Group grow align="flex-end" style={{ flex: 1, maxWidth: 600 }}>
           <Select
@@ -517,13 +521,19 @@ function SubscriptionsTab({ appId }: { appId: string }) {
             />
           </Group>
 
+          <QueryError query={pricesQuery} what="the prices" />
+          <QueryError query={introOffersQuery} what="the introductory offers" />
           <PriceGrid
             prices={priceData?.prices ?? []}
             previewItems={mergedPreviewItems}
             isLoading={pricesLoading}
             {...manual.grid}
+            noRecordsText={pricesQuery.isLoadingError ? NOT_LOADED : undefined}
             introOffers={introOffers}
-            availableTerritories={subAvailability?.territories}
+            // Without the prices, every available country would be flagged "No price".
+            availableTerritories={
+              pricesQuery.isLoadingError ? undefined : subAvailability?.territories
+            }
             territoryNameMap={territoryNameMap}
           />
         </>
@@ -594,12 +604,11 @@ function IAPsTab({ appId }: { appId: string }) {
   const [previewRequest, setPreviewRequest] = useState<PricePreviewRequest | null>(null);
   const [cloneIapOpen, setCloneIapOpen] = useState(false);
 
-  const { data: iaps, isLoading: iapsLoading } = useIAPs(appId);
+  const iapsQuery = useIAPs(appId);
+  const { data: iaps, isLoading: iapsLoading } = iapsQuery;
   const { data: territories = [] } = useTerritories();
-  const {
-    data: priceData,
-    isLoading: pricesLoading,
-  } = useIAPPrices(appId, selectedIapId ?? "");
+  const pricesQuery = useIAPPrices(appId, selectedIapId ?? "");
+  const { data: priceData, isLoading: pricesLoading } = pricesQuery;
   const previewMutation = usePreviewIAPPrices();
   const { reset: cancelPreview } = previewMutation;
   // Without the reset, a preview still being calculated would arrive later, maybe on another product.
@@ -730,25 +739,33 @@ function IAPsTab({ appId }: { appId: string }) {
     );
   }
 
+  if (iapsQuery.isLoadingError) {
+    return <QueryError query={iapsQuery} what="the in-app purchases" />;
+  }
+
   if (!iaps || iaps.length === 0) {
     return (
-      <Paper withBorder p="xl" ta="center" radius="md">
-        <Stack align="center" gap="sm">
-          <IconCoin size={48} color="var(--mantine-color-dimmed)" />
-          <Title order={4} c="dimmed">
-            No in-app purchases found
-          </Title>
-          <Text c="dimmed" size="sm" maw={400}>
-            Sync your app data from App Store Connect to see in-app purchases
-            and their pricing.
-          </Text>
-        </Stack>
-      </Paper>
+      <>
+        <QueryError query={iapsQuery} what="the in-app purchases" />
+        <Paper withBorder p="xl" ta="center" radius="md">
+          <Stack align="center" gap="sm">
+            <IconCoin size={48} color="var(--mantine-color-dimmed)" />
+            <Title order={4} c="dimmed">
+              No in-app purchases found
+            </Title>
+            <Text c="dimmed" size="sm" maw={400}>
+              Sync your app data from App Store Connect to see in-app purchases
+              and their pricing.
+            </Text>
+          </Stack>
+        </Paper>
+      </>
     );
   }
 
   return (
     <Stack gap="md">
+      <QueryError query={iapsQuery} what="the in-app purchases" />
       <Group align="flex-end">
         <Group grow align="flex-end" style={{ flex: 1, maxWidth: 400 }}>
           <Select
@@ -848,10 +865,12 @@ function IAPsTab({ appId }: { appId: string }) {
             />
           </Group>
 
+          <QueryError query={pricesQuery} what="the prices" />
           <PriceGrid
             prices={gridPrices}
             previewItems={mergedPreviewItems}
             isLoading={pricesLoading}
+            noRecordsText={pricesQuery.isLoadingError ? NOT_LOADED : undefined}
             {...manual.grid}
           />
         </>
@@ -880,23 +899,25 @@ function LocalizationsTab({ appId }: { appId: string }) {
   const [selectedIapId, setSelectedIapId] = useState<string | null>(null);
   const [mode, setMode] = useState<"subscription" | "iap">("subscription");
 
-  const { data: groups, isLoading: groupsLoading } = useSubscriptions(appId);
-  const { data: iaps } = useIAPs(appId);
+  const groupsQuery = useSubscriptions(appId);
+  const { data: groups, isLoading: groupsLoading } = groupsQuery;
+  const iapsQuery = useIAPs(appId);
+  const { data: iaps } = iapsQuery;
 
-  const { data: subLocalizations = [], isLoading: subLocsLoading } =
-    useSubscriptionLocalizations(appId, selectedSubId ?? "");
+  const subLocsQuery = useSubscriptionLocalizations(appId, selectedSubId ?? "");
+  const { data: subLocalizations = [], isLoading: subLocsLoading } = subLocsQuery;
   const saveSubLocs = useSaveSubscriptionLocalizations();
 
-  const { data: iapLocalizations = [], isLoading: iapLocsLoading } =
-    useIAPLocalizations(appId, selectedIapId ?? "");
+  const iapLocsQuery = useIAPLocalizations(appId, selectedIapId ?? "");
+  const { data: iapLocalizations = [], isLoading: iapLocsLoading } = iapLocsQuery;
   const saveIapLocs = useSaveIAPLocalizations();
 
-  const { data: subScreenshot, isLoading: subScreenshotLoading } =
-    useSubscriptionScreenshot(appId, selectedSubId ?? "");
+  const subScreenshotQuery = useSubscriptionScreenshot(appId, selectedSubId ?? "");
+  const { data: subScreenshot, isLoading: subScreenshotLoading } = subScreenshotQuery;
   const uploadSubScreenshot = useUploadSubscriptionScreenshot();
 
-  const { data: iapScreenshot, isLoading: iapScreenshotLoading } =
-    useIAPScreenshot(appId, selectedIapId ?? "");
+  const iapScreenshotQuery = useIAPScreenshot(appId, selectedIapId ?? "");
+  const { data: iapScreenshot, isLoading: iapScreenshotLoading } = iapScreenshotQuery;
   const uploadIapScreenshot = useUploadIAPScreenshot();
 
   const groupOptions = useMemo(
@@ -956,7 +977,8 @@ function LocalizationsTab({ appId }: { appId: string }) {
     [appId, selectedIapId, saveIapLocs],
   );
 
-  if (groupsLoading) {
+  // A retry of the subscriptions must not unmount the in-app purchase editor.
+  if (groupsLoading && mode === "subscription") {
     return <Skeleton height={200} />;
   }
 
@@ -970,6 +992,11 @@ function LocalizationsTab({ appId }: { appId: string }) {
         value={mode}
         onChange={(v) => setMode(v as "subscription" | "iap")}
         size="sm"
+      />
+
+      <QueryError
+        query={mode === "iap" ? iapsQuery : groupsQuery}
+        what={mode === "iap" ? "the in-app purchases" : "the subscriptions"}
       />
 
       {mode === "subscription" && (
@@ -999,8 +1026,10 @@ function LocalizationsTab({ appId }: { appId: string }) {
 
           {selectedSubId && (
             <>
+              <QueryError query={subScreenshotQuery} what="the review screenshot" />
               <ReviewScreenshotUpload
                 screenshot={subScreenshot}
+                notLoaded={subScreenshotQuery.isLoadingError}
                 onUpload={(file) =>
                   uploadSubScreenshot.mutate({
                     appId,
@@ -1011,13 +1040,16 @@ function LocalizationsTab({ appId }: { appId: string }) {
                 isUploading={uploadSubScreenshot.isPending}
                 isLoading={subScreenshotLoading}
               />
-              <LocalizationEditor
-                key={selectedSubId}
-                localizations={subLocalizations}
-                onSave={handleSaveSubLocs}
-                isSaving={saveSubLocs.isPending}
-                isLoading={subLocsLoading}
-              />
+              <QueryError query={subLocsQuery} what="the localizations" />
+              {!subLocsQuery.isLoadingError && (
+                <LocalizationEditor
+                  key={selectedSubId}
+                  localizations={subLocalizations}
+                  onSave={handleSaveSubLocs}
+                  isSaving={saveSubLocs.isPending}
+                  isLoading={subLocsLoading}
+                />
+              )}
             </>
           )}
         </>
@@ -1038,8 +1070,10 @@ function LocalizationsTab({ appId }: { appId: string }) {
 
           {selectedIapId && (
             <>
+              <QueryError query={iapScreenshotQuery} what="the review screenshot" />
               <ReviewScreenshotUpload
                 screenshot={iapScreenshot}
+                notLoaded={iapScreenshotQuery.isLoadingError}
                 onUpload={(file) =>
                   uploadIapScreenshot.mutate({
                     appId,
@@ -1050,13 +1084,16 @@ function LocalizationsTab({ appId }: { appId: string }) {
                 isUploading={uploadIapScreenshot.isPending}
                 isLoading={iapScreenshotLoading}
               />
-              <LocalizationEditor
-                key={selectedIapId}
-                localizations={iapLocalizations}
-                onSave={handleSaveIapLocs}
-                isSaving={saveIapLocs.isPending}
-                isLoading={iapLocsLoading}
-              />
+              <QueryError query={iapLocsQuery} what="the localizations" />
+              {!iapLocsQuery.isLoadingError && (
+                <LocalizationEditor
+                  key={selectedIapId}
+                  localizations={iapLocalizations}
+                  onSave={handleSaveIapLocs}
+                  isSaving={saveIapLocs.isPending}
+                  isLoading={iapLocsLoading}
+                />
+              )}
             </>
           )}
         </>

@@ -25,6 +25,7 @@ import {
   IconStarFilled,
   IconTrash,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import { answerConfirm, confirmAction } from "@/lib/confirm";
 import {
   useCreateReply,
@@ -81,7 +82,8 @@ export default function ReviewDrawer({
   opened,
   onClose,
 }: ReviewDrawerProps) {
-  const { data: review, isLoading } = useReview(appId, reviewId);
+  const reviewQuery = useReview(appId, reviewId);
+  const { data: review, isLoading } = reviewQuery;
 
   return (
     <Drawer
@@ -109,6 +111,7 @@ export default function ReviewDrawer({
         )
       }
     >
+      <QueryError query={reviewQuery} what="the review" />
       {review ? (
         // The key drops the answer to a request that was started for another review.
         <ReviewContent key={review.id} appId={appId} review={review} />
@@ -116,7 +119,7 @@ export default function ReviewDrawer({
         <Group justify="center" py="xl">
           <Loader />
         </Group>
-      ) : (
+      ) : reviewQuery.isLoadingError ? null : (
         <Text c="dimmed" size="sm">
           Pick a review to view.
         </Text>

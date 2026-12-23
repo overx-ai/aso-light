@@ -20,6 +20,7 @@ import {
   IconMessage,
   IconStarFilled,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import { useApp, useReviews } from "@/lib/hooks";
 import {
   REVIEW_THEME_COLORS,
@@ -137,14 +138,8 @@ export default function ReviewsPage() {
           </Group>
         </Paper>
 
-        {reviewsQuery.error ? (
-          <Alert color="red" icon={<IconAlertCircle size={16} />}>
-            Could not load reviews.
-            {(reviewsQuery.error as Error).message
-              ? ` ${(reviewsQuery.error as Error).message}`
-              : ""}
-          </Alert>
-        ) : (
+        <QueryError query={reviewsQuery} what="the reviews" />
+        {!reviewsQuery.isLoadingError && (
           <DataTable<ReviewOut>
             withTableBorder
             highlightOnHover

@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   ActionIcon,
-  Alert,
   Button,
   FileInput,
   Group,
@@ -23,6 +22,7 @@ import {
   IconTrash,
   IconUpload,
 } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import {
   useCreatePlayCredential,
   useDeletePlayCredential,
@@ -39,7 +39,8 @@ interface FormValues {
 export default function PlayCredentialsSection() {
   const [addOpened, { open: openAdd, close: closeAdd }] = useDisclosure(false);
   const [toDelete, setToDelete] = useState<PlayCredential | null>(null);
-  const { data: credentials, isLoading, isError } = usePlayCredentials();
+  const credentialsQuery = usePlayCredentials();
+  const { data: credentials, isLoading } = credentialsQuery;
   const createMutation = useCreatePlayCredential();
   const deleteMutation = useDeletePlayCredential();
   const testMutation = useTestPlayCredential();
@@ -79,11 +80,10 @@ export default function PlayCredentialsSection() {
         </Button>
       </Group>
 
+      <QueryError query={credentialsQuery} what="your Google Play keys" />
       {isLoading ? (
         <Skeleton height={80} />
-      ) : isError ? (
-        <Alert color="red">Could not load your Google Play keys.</Alert>
-      ) : !credentials || credentials.length === 0 ? (
+      ) : credentialsQuery.isLoadingError ? null : !credentials || credentials.length === 0 ? (
         <Paper withBorder p="lg" ta="center">
           <Text c="dimmed" size="sm">
             No Google Play keys yet.

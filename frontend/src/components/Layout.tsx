@@ -22,6 +22,7 @@ import {
   IconUser,
   IconApps,
 } from "@tabler/icons-react";
+import { NOT_LOADED } from "@/components/QueryError";
 import { useAuth } from "@/lib/auth";
 import { useApps } from "@/lib/hooks";
 import { usePlayApps } from "@/lib/play-hooks";
@@ -58,8 +59,12 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useAuth();
-  const { data: apps, isLoading: appsLoading } = useApps();
-  const { data: playApps } = usePlayApps();
+  const {
+    data: apps,
+    isLoading: appsLoading,
+    isLoadingError: appsFailed,
+  } = useApps();
+  const { data: playApps, isLoadingError: playAppsFailed } = usePlayApps();
 
   const handleLogout = () => {
     logout();
@@ -150,7 +155,7 @@ export default function Layout() {
           </Stack>
         ) : !apps?.length && !playApps?.length ? (
           <Text size="xs" c="dimmed" px="sm">
-            No apps synced yet.
+            {appsFailed || playAppsFailed ? NOT_LOADED : "No apps synced yet."}
           </Text>
         ) : (
           <>

@@ -13,6 +13,7 @@ import {
   ActionIcon,
 } from "@mantine/core";
 import { IconTrash } from "@tabler/icons-react";
+import QueryError from "@/components/QueryError";
 import {
   useIntroOffers,
   useSubscriptionPrices,
@@ -69,10 +70,8 @@ export default function IntroOffersModal({
   onClose,
 }: Props) {
   const subId = subscription ? String(subscription.id) : "";
-  const { data: loadedOffers, isLoading } = useIntroOffers(
-    appId,
-    opened ? subId : "",
-  );
+  const offersQuery = useIntroOffers(appId, opened ? subId : "");
+  const { data: loadedOffers, isLoading } = offersQuery;
   const offers = loadedOffers ?? [];
   const { data: prices } = useSubscriptionPrices(appId, opened ? subId : "");
   const { data: territories = [] } = useTerritories();
@@ -190,9 +189,10 @@ export default function IntroOffersModal({
           <Text size="sm" fw={500}>
             Existing offers
           </Text>
+          <QueryError query={offersQuery} what="the introductory offers" />
           {isLoading ? (
             <Skeleton height={120} />
-          ) : offers.length === 0 ? (
+          ) : offersQuery.isLoadingError ? null : offers.length === 0 ? (
             <Text c="dimmed" size="sm">
               No introductory offers yet.
             </Text>
