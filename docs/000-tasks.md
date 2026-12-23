@@ -123,3 +123,6 @@ updated: 2026-12-23
 | B-064 | After a review reply the page says "live", although Apple can still report `PENDING_PUBLISH` and needs some time (`useCreateReply`, `useUpdateReply` in lib/hooks.ts) | Frontend | low | bug 113 review 2026-12-23 |
 | B-065 | `services/reviews/serialize.py` is an unused third copy of the review serializer; keep one for REST and MCP | Backend | low | bug 113 review 2026-12-23 |
 | B-066 | A RevenueCat-only retry does not check who made the new product, so an operation from before bug 123 can point RevenueCat to a foreign one (`_retry_revenuecat_part` in api/v1/clone.py) | Backend | low | bug 123 review 2026-12-23 |
+| B-067 | The Apple Ads MCP tools answer someone else's id differently from an unused one, so it can be detected; `asa_list_campaigns` loads all users' campaigns and filters in Python (mcp/tools/asa.py) | Backend | low | bug 125 review 2026-12-23 |
+| B-068 | A revoked Apple Ads key gives a bare 500 when negative keywords are changed: `ASAClient.from_credential` is outside the `try` (api/v1/asa_app.py, mcp/tools/asa.py) | Backend | low | bug 125 review 2026-12-23 |
+| B-069 | A failed removal of a negative keyword shows nothing (`useRemoveNegativeKeyword` in lib/hooks.ts has no `onError`) | Frontend | low | bug 125 review 2026-12-23 |

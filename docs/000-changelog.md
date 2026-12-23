@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — Apple Ads data is private to its owner (2026-12-23)
+- Users with the same app saw the Apple Ads campaigns, budgets, keywords and bids that another user had synced. Each user sees only the data behind their own keys now ([bug 125](bugs/125-users-of-the-same-app-see-each-others-apple-ads-campaigns.md)).
+
 ### Fixed — a clone never writes onto a product it did not make (2026-12-23)
 - If the new product id already belonged to another product in preparation, the clone overwrote its texts, prices and screenshot. It is refused now. A clone can no longer fill a product made by hand ([bug 123](bugs/123-a-clone-can-write-onto-an-unrelated-product.md)).
 

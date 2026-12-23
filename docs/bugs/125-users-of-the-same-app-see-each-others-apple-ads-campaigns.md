@@ -1,13 +1,13 @@
 ---
 id: 125
 title: "Users of the same app see each other's Apple Ads campaigns"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23
 source: bug 108 review
 repo: aso-light
-files: backend/app/api/v1/asa_app.py, backend/app/mcp/tools/asa.py, backend/tests/test_asa_app_ownership.py
+files: backend/app/api/v1/asa_app.py, backend/tests/test_asa_app_ownership.py
 release:
 ---
 
