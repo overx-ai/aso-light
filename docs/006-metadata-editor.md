@@ -40,6 +40,8 @@ The App Store splits text metadata into two trees with different mutability rule
 
 **Editable version states**: `PREPARE_FOR_SUBMISSION`, `READY_FOR_SUBMISSION`, `WAITING_FOR_REVIEW` (limited), `DEVELOPER_REJECTED`, `REJECTED`, `METADATA_REJECTED`.
 
+**Platform**: an app with a Mac, TV or Vision version next to its iPhone one is edited through its iOS version only, for texts, screenshots and previews. Without any iOS version, the newest version of any platform is used ([bug 094](bugs/094-ios-texts-can-go-to-the-mac-version.md)).
+
 **Field char limits** (enforced both server- and client-side):
 
 | Field | Limit | Tree |
@@ -218,7 +220,7 @@ America, `en-GB` in nearly every storefront, `en-US` only in the US and Japan.
 
 ## Known Limitations / Backlog
 
-- `MetadataSnapshotService` makes 2 ASC list calls when no editable version exists (rare path; consider caching).
+- The Mac, TV or Vision texts of an app that is also on the iPhone cannot be edited here.
 - `AbstractTranslator.model_name` not yet a formal property — `getattr(translator, "_model", "unknown")` reaches into impl. Formalize when DeepL/OpenAI plug in.
 - Pre-existing `pytest-asyncio` marker issue in `test_preview_endpoint.py` and `test_preview_pricing.py` (unrelated to this phase) — backlog T-024.
 

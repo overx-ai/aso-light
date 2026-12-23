@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.metadata import AppMetadataState
+from app.services.metadata.client import EDITABLE_VERSION_STATES, MetadataNotEditableError
 
 
 class FieldsNotEditableError(Exception):
@@ -41,7 +42,8 @@ class FieldsNotEditableError(Exception):
         joined = ", ".join(locked_fields)
         super().__init__(
             "Fields not editable in the current version state: "
-            f"{joined}. Only the fields in editable_fields may be written."
+            f"{joined}. Only the fields in editable_fields may be written. "
+            "Sync the metadata if the version has changed."
         )
 
 
@@ -82,6 +84,20 @@ async def assert_fields_editable(
     locked = [field for field in attempted if field not in editable]
     if locked:
         raise FieldsNotEditableError(locked)
+
+
+async def assert_locale_deletable(session: AsyncSession, app_id: int, kind: str) -> None:
+    """Refuse to delete version texts unless the last sync found an editable version."""
+    if kind != "version":
+        return
+    state = await session.scalar(
+        select(AppMetadataState.editable_version_state).where(AppMetadataState.app_id == app_id)
+    )
+    if state not in EDITABLE_VERSION_STATES:
+        raise MetadataNotEditableError(
+            "Version texts can only be deleted from an editable App Store version. "
+            "Sync the metadata, or create a new version in App Store Connect first."
+        )
 
 
 # Snake_case fields that may appear on a metadata write body, partitioned by

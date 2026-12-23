@@ -12,6 +12,11 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — iPhone texts and screenshots no longer go to the Mac version (2026-12-23)
+- An app with an iPhone and a Mac version in preparation is edited through its iPhone version only. Before, the newer one was used ([bug 094](bugs/094-ios-texts-can-go-to-the-mac-version.md)).
+- **After this update, sync the metadata of each app once.** Until then the version texts (description, keywords and so on) are read-only, because the stored version could be the Mac one.
+- Deleting a language of a version that is not editable is refused with a reason.
+
 ### Fixed — a failed popularity lookup is unknown, not 0 (2026-12-23)
 - When Apple refuses a search-hints request, the keyword's popularity is "Unknown". A 0 is no longer saved over a known score, and keyword packs name the terms they had to leave out ([bug 090](bugs/090-failed-hints-lookup-scores-popularity-zero.md)).
 - `keyword_intel_refresh_providers` reports `failed_lookups`; keyword suggestions answer with an error instead of an empty list.

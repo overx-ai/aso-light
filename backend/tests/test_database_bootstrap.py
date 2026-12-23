@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.data.territories import TERRITORIES
+from app.models.metadata import AppMetadataLocalization, AppMetadataState
 from app.models.territory import Territory
 
 
@@ -154,6 +155,44 @@ def test_metric_grain_migration_keeps_the_newest_of_each_null_storefront_grain()
 
     assert upgraded == [3, 4, 5, 6]
     assert downgraded == [3, 4, 5, 6, 7]
+
+
+def test_stored_versions_are_forgotten_and_the_texts_stay():
+    from app.db.bootstrap import _alembic_config
+
+    async def go() -> tuple:
+        db_path, database_url = _temp_database_url("aso-light-stored-version")
+        engine = create_async_engine(database_url)
+        config = _alembic_config(database_url)
+        try:
+            await asyncio.to_thread(command.upgrade, config, "b5e2c8d4f6a1")
+            async with engine.begin() as conn:
+                await conn.execute(text(
+                    "INSERT INTO app_metadata_state (app_id, editable_version_id,"
+                    " editable_version_state, app_info_id, editable_fields_json)"
+                    " VALUES (1, 'mac', 'PREPARE_FOR_SUBMISSION', 'info', '[\"keywords\"]')"
+                ))
+                await conn.execute(text(
+                    "INSERT INTO app_metadata_localizations"
+                    " (app_id, kind, asc_localization_id, asc_parent_id, locale, keywords)"
+                    " VALUES (1, 'version', 'loc', 'mac', 'en-US', 'a,b')"
+                ))
+            await asyncio.to_thread(command.upgrade, config, "head")
+            async with async_sessionmaker(engine)() as session:
+                state = (await session.scalars(select(AppMetadataState))).one()
+                keywords = await session.scalar(select(AppMetadataLocalization.keywords))
+                return (
+                    state.editable_version_id, state.editable_version_state, state.app_info_id,
+                    state.editable_fields_json, keywords,
+                )
+        finally:
+            await engine.dispose()
+            if db_path.exists():
+                db_path.unlink()
+
+    assert asyncio.run(go()) == (
+        None, None, "info", ["name", "subtitle", "privacy_policy_url"], "a,b",
+    )
 
 
 def test_bootstrap_database_rejects_database_url_override_without_session_factory():

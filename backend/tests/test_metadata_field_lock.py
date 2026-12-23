@@ -18,10 +18,12 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi import HTTPException
 from fastmcp.exceptions import ToolError
+from sqlalchemy import func, select
 
 import app.mcp.tools.metadata as metadata_tools
 from app.api.v1.metadata import (
     create_locale as rest_create_locale,
+    delete_locale as rest_delete_locale,
     update_locale as rest_update_locale,
 )
 from app.db.base import Base
@@ -55,7 +57,7 @@ async def _ensure_schema() -> None:
 async def _seed(
     *,
     editable_fields: list[str],
-    editable_version_state: str = "READY_FOR_DISTRIBUTION",
+    editable_version_state: str | None = "READY_FOR_DISTRIBUTION",
 ) -> tuple[int, int]:
     """Seed a user-owned app with a state row + one version + app_info locale.
 
@@ -160,6 +162,13 @@ class _FakeAscMetadataService:
 
     async def create_version_localization(self, parent_id, locale, attrs):
         return {"id": "new-ver-loc", "attributes": {**attrs, "locale": locale}}
+
+
+    async def delete_app_info_localization(self, loc_id):
+        return None
+
+    async def delete_version_localization(self, loc_id):
+        return None
 
 
 class _FakeSnapshotService:
@@ -449,8 +458,6 @@ def test_translation_under_cap_persists_durably() -> None:
 
         # A fresh session sees the committed (durable) cache row.
         async with async_session_factory() as session:
-            from sqlalchemy import func, select
-
             count = (
                 await session.execute(
                     select(func.count())
@@ -459,5 +466,51 @@ def test_translation_under_cap_persists_durably() -> None:
                 )
             ).scalar_one()
             assert count == 1
+
+    run_async(go())
+
+
+# ----------------------------------------------------------------------
+# Deleting a locale (bug 094): version texts only from an editable version
+# ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("kind", "state", "allowed"), [
+    ("version", "PREPARE_FOR_SUBMISSION", True),
+    ("version", "READY_FOR_SALE", False),
+    ("version", None, False),
+    ("app_info", None, True),
+])
+def test_delete_locale_needs_an_editable_version(monkeypatch, kind, state, allowed) -> None:
+    _patch_rest_asc(monkeypatch)
+
+    async def go() -> None:
+        await _ensure_schema()
+        for surface in ("rest", "mcp"):
+            user_id, app_id = await _seed(editable_fields=[], editable_version_state=state)
+            error = None
+            async with async_session_factory() as session:
+                _patch_mcp(monkeypatch, await session.get(App, app_id), session)
+                try:
+                    if surface == "rest":
+                        await rest_delete_locale(
+                            app_id=app_id, kind=kind, locale="en-US",
+                            current_user={"user_id": user_id}, session=session,
+                        )
+                    else:
+                        await metadata_tools.delete_locale(app_id=app_id, kind=kind, locale="en-US")
+                        await session.commit()
+                except (HTTPException, ToolError) as exc:
+                    error = exc
+            async with async_session_factory() as session:
+                left = await session.scalar(
+                    select(func.count()).select_from(AppMetadataLocalization).where(
+                        AppMetadataLocalization.app_id == app_id,
+                        AppMetadataLocalization.kind == kind,
+                    )
+                )
+            assert (error is None, left) == (allowed, 0 if allowed else 1)
+            if not allowed:
+                assert "Sync the metadata" in str(getattr(error, "detail", error))
 
     run_async(go())

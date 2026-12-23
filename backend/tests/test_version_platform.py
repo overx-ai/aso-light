@@ -4,12 +4,14 @@ from __future__ import annotations
 import uuid
 
 import pytest
+from sqlalchemy import select
 
 from app.core.security import encrypt_value, hash_password
 from app.db.base import Base
 from app.db.session import async_session_factory, engine
 from app.models.app import App
 from app.models.credential import ASCCredential
+from app.models.metadata import AppMetadataLocalization
 from app.models.user import User
 from app.services.asc.cpp import ASCCustomProductPageService
 from app.services.asc.screenshots import ASCVersionScreenshotService, VersionNotEditableError
@@ -21,9 +23,11 @@ EDITABLE = "PREPARE_FOR_SUBMISSION"
 LIVE = "READY_FOR_SALE"
 
 
-def _version(version_id: str, platform: str, state: str, day: int) -> dict:
+def _version(
+    version_id: str, platform: str, state: str, day: int, state_key: str = "appStoreState",
+) -> dict:
     return {"id": version_id, "attributes": {
-        "platform": platform, "appStoreState": state, "versionString": version_id,
+        "platform": platform, state_key: state, "versionString": version_id,
         "createdDate": f"2026-01-{day:02}T00:00:00Z",
     }}
 
@@ -39,14 +43,15 @@ class _Client:
             states = (params or {}).get("filter[appStoreState]")
             return [
                 v for v in self.versions
-                if not states or v["attributes"]["appStoreState"] in states.split(",")
+                if not states or v["attributes"].get("appStoreState") in states.split(",")
             ]
         if path.endswith("/appStoreVersionLocalizations"):
             return [{"id": f"loc-{path.split('/')[2]}", "attributes": {"locale": "en-US"}}]
         return []
 
 
-async def _sync(client: _Client) -> tuple[SnapshotResult, str | None]:
+async def _sync(*clients: _Client) -> tuple[SnapshotResult, str | None, list[str]]:
+    """Sync one app against each client in turn: last result, version id, parents of its texts."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     suffix = uuid.uuid4().hex[:8]
@@ -63,10 +68,16 @@ async def _sync(client: _Client) -> tuple[SnapshotResult, str | None]:
         app = App(credential_id=cred.id, asc_app_id="1", bundle_id="b", name="n", platform="ios")
         session.add(app)
         await session.flush()
-        service = MetadataSnapshotService(ASCMetadataService(client), session)
-        result = await service.sync_app(app)
+        for client in clients:
+            service = MetadataSnapshotService(ASCMetadataService(client), session)
+            result = await service.sync_app(app)
         state = await service._get_state_row(app.id)
-        return result, state.editable_version_id
+        parents = await session.scalars(
+            select(AppMetadataLocalization.asc_parent_id).where(
+                AppMetadataLocalization.app_id == app.id, AppMetadataLocalization.kind == "version",
+            )
+        )
+        return result, state.editable_version_id, list(parents)
 
 
 def test_a_newer_mac_version_loses_to_the_ios_one():
@@ -76,14 +87,20 @@ def test_a_newer_mac_version_loses_to_the_ios_one():
     assert run_async(screenshots.resolve_editable_version("1")).id == "ios"
 
 
-def test_a_live_ios_version_never_falls_through_to_an_editable_mac_one():
-    client = _Client(_version("mac", "MAC_OS", EDITABLE, 2), _version("ios", "IOS", LIVE, 1))
-    result, version_id = run_async(_sync(client))
-    assert (version_id, result.editable_version_state) == ("ios", LIVE)
+@pytest.mark.parametrize(
+    ("state_key", "live"),
+    [("appStoreState", LIVE), ("appVersionState", "READY_FOR_DISTRIBUTION")],
+)
+def test_a_live_ios_version_never_falls_through_to_an_editable_mac_one(state_key, live):
+    client = _Client(
+        _version("mac", "MAC_OS", EDITABLE, 2), _version("ios", "IOS", live, 1, state_key),
+    )
+    result, version_id, _ = run_async(_sync(client))
+    assert (version_id, result.editable_version_state) == ("ios", live)
     assert result.editable_fields == ["promotional_text"]
     with pytest.raises(VersionNotEditableError) as caught:
         run_async(ASCVersionScreenshotService(client).resolve_editable_version("1"))
-    assert (caught.value.version_string, caught.value.state) == ("ios", LIVE)
+    assert (caught.value.version_string, caught.value.state) == ("ios", live)
 
 
 def test_the_comparison_reads_the_live_ios_page():
@@ -97,7 +114,12 @@ def test_a_mac_only_app_keeps_its_version():
     assert run_async(ASCVersionScreenshotService(client).resolve_editable_version("1")).id == "new"
 
 
-def test_a_version_in_review_has_no_editable_texts():
-    client = _Client(_version("ios", "IOS", "WAITING_FOR_REVIEW", 1))
-    result, version_id = run_async(_sync(client))
-    assert (version_id, result.editable_fields) == (None, [])
+def test_an_ios_version_in_review_keeps_its_own_texts_and_drops_the_mac_ones():
+    mac = _version("mac", "MAC_OS", EDITABLE, 2)
+    in_review = _Client(mac, _version("ios", "IOS", "WAITING_FOR_REVIEW", 1))
+
+    result, version_id, parents = run_async(_sync(_Client(mac), in_review))
+    assert (version_id, result.editable_fields, parents) == (None, [], [])
+
+    ios = _Client(_version("ios", "IOS", EDITABLE, 1))
+    assert run_async(_sync(ios, in_review))[1:] == (None, ["ios"])

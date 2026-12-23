@@ -34,8 +34,8 @@ EDITABLE_VERSION_STATES: frozenset[str] = frozenset({
 
 # Live / locked states where ONLY ``promotional_text`` is mutable. Apple has
 # used several names for the live/post-approval lifecycle over time; we treat
-# all of them as promo-only so the snapshot's fallback fetch (which queries
-# these states) yields ``editable_fields == ["promotional_text"]``.
+# all of them as promo-only so the snapshot's fallback to these states
+# yields ``editable_fields == ["promotional_text"]``.
 READ_ONLY_VERSION_STATES_PROMO_ONLY: frozenset[str] = frozenset({
     "READY_FOR_SALE",
     "READY_FOR_DISTRIBUTION",

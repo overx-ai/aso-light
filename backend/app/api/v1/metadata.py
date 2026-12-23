@@ -68,6 +68,7 @@ from app.services.metadata.coloring import build_coverage_items
 from app.services.metadata.guard import (
     FieldsNotEditableError,
     assert_body_fields_editable,
+    assert_locale_deletable,
 )
 from app.services.metadata.snapshot import MetadataSnapshotService
 from app.services.metadata.translate import (
@@ -574,6 +575,7 @@ async def delete_locale(
     async with await _get_asc_client_for_app(app, session) as client:
         asc_meta = ASCMetadataService(client)
         try:
+            await assert_locale_deletable(session, app_id, kind)
             if kind == "app_info":
                 await asc_meta.delete_app_info_localization(
                     row.asc_localization_id,

@@ -143,6 +143,15 @@ class MetadataSnapshotService:
                 attr_map=_VERSION_ATTR_MAP,
                 synced_at=now,
             )
+        else:
+            # Texts of a version in review stay readable, but not those of another platform's version.
+            await self.session.execute(
+                delete(AppMetadataLocalization).where(
+                    AppMetadataLocalization.app_id == app.id,
+                    AppMetadataLocalization.kind == "version",
+                    AppMetadataLocalization.asc_parent_id.not_in([v["id"] for v in versions]),
+                )
+            )
 
         # ---- Step E: upsert AppMetadataState row -----------------------
         state_row = await self._get_state_row(app.id)
