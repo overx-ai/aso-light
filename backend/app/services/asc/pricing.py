@@ -21,6 +21,10 @@ IAP_PRICE_POINT_MISSING_DETAIL = (
     "of this in-app purchase."
 )
 
+SUBSCRIPTION_PRICE_POINT_MISSING_DETAIL = (
+    "App Store Connect returned no amount for the {territory} price of this subscription."
+)
+
 IAP_SCHEDULE_UNREADABLE_DETAIL = (
     "App Store Connect returned an incomplete price schedule for this "
     "in-app purchase."
@@ -200,6 +204,7 @@ class ASCPricingService:
         started yet. Per territory, the row with the latest ``startDate``
         on or before today (Apple's Pacific day) wins; undated sorts first.
         Prices of the monthly plan with a commitment are left out.
+        Raises when Apple names a price without its amount.
         """
         today = today or datetime.now(APPLE_PRICING_TZ).date()
         rows, included = await self._subscription_price_schedule(subscription_id)
@@ -232,19 +237,19 @@ class ASCPricingService:
             )
             pp_id = pp_ref.get("id") if pp_ref else None
 
-            pp_data = price_points_map.get(pp_id, {}) if pp_id else {}
+            amounts = price_points_map.get(pp_id, {}).get("attributes", {})
+            if amounts.get("customerPrice") is None:
+                raise ASCAPIError(502, {"errors": [{
+                    "detail": SUBSCRIPTION_PRICE_POINT_MISSING_DETAIL.format(territory=territory_id),
+                }]})
             territory_data = territories_map.get(territory_id, {}) if territory_id else {}
 
             result.append({
                 "id": price["id"],
                 "price_point_id": pp_id,
                 "territory_code": territory_id,
-                "customer_price": float(
-                    pp_data.get("attributes", {}).get("customerPrice", 0)
-                ),
-                "proceeds": float(
-                    pp_data.get("attributes", {}).get("proceeds", 0)
-                ),
+                "customer_price": float(amounts["customerPrice"]),
+                "proceeds": float(amounts.get("proceeds", 0)),
                 "currency_code": territory_data.get("attributes", {}).get(
                     "currency", ""
                 ),

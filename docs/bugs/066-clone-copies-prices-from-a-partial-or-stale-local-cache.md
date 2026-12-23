@@ -1,18 +1,18 @@
 ---
 id: 066
 title: "A subscription clone copies prices from a partial or stale local cache"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-02
 updated: 2026-12-23
 source: bug 042 review
 repo: aso-light
-files: backend/app/services/asc/clone.py, backend/tests/test_clone_price_source.py
+files: backend/app/services/asc/clone.py, backend/tests/test_clone_price_source.py, backend/tests/test_clone_archive_gating.py
 ---
 
 # BUG 066 - A subscription clone copies prices from a partial or stale local cache
 
-> **TL;DR** — The cloner copies prices from the local `SubscriptionPrice` cache. Bug 042 made an empty cache fail the step when Apple holds prices, but a cache holding only some territories, or old prices, still clones as `done` and (with `auto_archive`) archives the source. Read the source prices from Apple in step 5.
+> **TL;DR** — A cloned subscription got its prices from the local copy, so countries could be missing or have old prices while the clone reported success. It now reads them from Apple. Compare the prices of products cloned earlier with the old product.
 
 ## Symptom
 
@@ -28,8 +28,11 @@ The local cache is filled only by an explicit sync, and the cloner treats it as 
 
 ## Fix
 
-Decision first: make Apple the source of truth for step 5 (`get_subscription_prices(source)`, one paginated read), or compare the territory set of the cache with Apple's and fail the step on a mismatch. The first is simpler and removes `_unsynced_prices_detail`. Go lane.
+- `SubscriptionCloner._copy_prices` reads the source's current upfront prices from Apple. No sync is needed before a clone. If Apple cannot be read, the step fails and the old product stays on sale.
+- A country whose first price starts later is not copied. It is named with its date, the clone is `partial`, and a retry counts it as done once the new product has that price.
+- A country that has a price now and a planned change gets the price of today only (backlog B-082).
+- An amount Apple leaves out stops the read ([bug 067](067-subscription-price-read-stores-zero-when-apple-omits-the-price-point.md)).
 
 ## Regression test
 
-`backend/tests/test_clone_price_source.py`: a source priced in two territories at Apple with one cached locally → both priced on the clone, or the step fails; never `done` with one.
+`backend/tests/test_clone_price_source.py`: two countries at Apple and nothing stored locally, a country priced only later, a retry, and a source that cannot be read.

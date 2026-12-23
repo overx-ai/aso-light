@@ -276,7 +276,7 @@ IAPs share the same pricing workflow as subscriptions: sync, preview, apply, man
 
 IAP price IDs are base64-encoded and contain `{s: iap_id, t: territory_alpha3, p: price_point_num}`. The service decodes these, matches against paginated v2 price points to resolve actual `customer_price` and `proceeds`.
 
-A failed price-point page, or a price point found on no page, fails the whole read with `ASCAPIError` and nothing is stored; a 0.00 price is never written for an unresolved row. On apply, a stored current price `<= 0` is skipped with `current price unknown — sync first` (a territory with no stored price stays unchecked; for subscriptions, only if Apple has no price there either).
+A failed price-point page, or a price point found on no page, fails the whole read with `ASCAPIError` and nothing is stored; a 0.00 price is never written for an unresolved row. The subscription read does the same when Apple names a price without its amount. On apply, a stored current price `<= 0` is skipped with `current price unknown — sync first` (a territory with no stored price stays unchecked; for subscriptions, only if Apple has no price there either).
 
 **File**: `backend/app/services/asc/pricing.py` — `get_iap_price_schedule()`
 

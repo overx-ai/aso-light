@@ -35,7 +35,6 @@ class _Session:
         self.results = [
             SubscriptionGroup(id=1, app_id=1, asc_group_id="g1", name="Pro"),
             Subscription(id=2, group_id=1, asc_subscription_id=TARGET_ASC_ID),
-            [],
         ]
 
     async def execute(self, _stmt) -> _Result:
@@ -78,9 +77,6 @@ class _Pricing:
             raise ASCAPIError(409, {"errors": []})
         self.availability_posts.append((subscription_id, available_alpha3_codes))
 
-    async def get_subscription_prices(self, asc_id: str) -> list[dict]:
-        return [{"territory_code": "USA"}] if asc_id == SOURCE_ASC_ID else []
-
     async def has_monthly_plan(self, asc_id: str) -> bool:
         return False
 
@@ -111,10 +107,9 @@ async def test_a_failed_step_leaves_the_source_on_sale():
     ("pricing", "scope_overrides"),
     [
         (_Pricing(target_rejects_availability=True), {}),
-        (_Pricing(), {"price_schedule": True}),
         (_Pricing(), {"screenshot": True}),
     ],
-    ids=["409-on-a-target-without-territories", "unsynced-price-cache", "undownloadable-screenshot"],
+    ids=["409-on-a-target-without-territories", "undownloadable-screenshot"],
 )
 async def test_a_step_that_copied_nothing_leaves_the_source_on_sale(pricing, scope_overrides):
     result = await _clone(pricing, **scope_overrides)

@@ -1,7 +1,7 @@
 ---
 id: 067
 title: "A subscription price read stores 0.00 when Apple omits the included price point"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-02
 updated: 2026-12-23
@@ -12,7 +12,7 @@ files: backend/app/services/asc/pricing.py, backend/tests/test_subscription_pric
 
 # BUG 067 - A subscription price read stores 0.00 when Apple omits the included price point
 
-> **TL;DR** — `get_subscription_prices` yields `customer_price = 0` when the included price point is missing from Apple's response, and the subscription sync stores it. Since bug 043 apply skips such territories (`current price unknown — sync first`), but a re-sync may store 0 again. Raise like the IAP read does.
+> **TL;DR** — If Apple named a price without its amount, a sync stored 0.00 in place of the good price. The sync now fails and keeps what is stored. No stored price here was 0.00 when this was fixed. Nothing to do.
 
 ## Symptom
 
@@ -26,8 +26,8 @@ Same as bug 043 on the IAP side: a missing read is indistinguishable from a reso
 
 ## Fix
 
-Raise `ASCAPIError` with the fixed detail used by the IAP read (`IAP_PRICE_POINT_MISSING_DETAIL`, renamed to a shared constant) instead of yielding 0.
+`get_subscription_prices` raises `ASCAPIError` with `SUBSCRIPTION_PRICE_POINT_MISSING_DETAIL`, which names the country. A sync, an apply that checks for unsynced countries and a clone all stop there. A real price of 0 is kept.
 
 ## Regression test
 
-`backend/tests/test_subscription_price_read_failures.py`: a price whose price point is absent from `included` raises and nothing is stored.
+`backend/tests/test_subscription_price_read_failures.py`: no price point, another one, or one without an amount raises; a real 0 does not.

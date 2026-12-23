@@ -82,9 +82,11 @@ The archive runs only after a complete clone. If any earlier step failed
 (availability, localizations, prices, intro offers, review screenshot), the
 `archive_source` step is `skipped` with detail `earlier steps failed`, the
 operation is `partial`, and the old product stays on sale. Fix the cause and
-call `clone_retry_operation`; a retry that completes archives the source. A
-source whose prices were never synced locally fails the price step with a
-"sync its prices and retry" detail rather than cloning unpriced.
+call `clone_retry_operation`; a retry that completes archives the source. The
+prices of a subscription are read from Apple, so it needs no price sync first; an
+IAP still does ([bug 087](bugs/087-iap-clone-without-prices-reports-success.md)). A
+country whose first price starts later is named and not copied: add that price to
+the new product in App Store Connect, then retry.
 
 A subscription that also sells the monthly plan with a 12-month commitment is not
 archived either, because a clone does not copy that plan. The result has a skipped

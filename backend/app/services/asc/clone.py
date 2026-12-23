@@ -28,15 +28,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.data.territories import ALPHA2_TO_ALPHA3
 from app.models.clone_operation import CloneOperation
 from app.models.iap import IAPPrice, InAppPurchase
-from app.models.subscription import (
-    Subscription,
-    SubscriptionGroup,
-    SubscriptionPrice,
-)
+from app.models.subscription import Subscription, SubscriptionGroup
 from app.models.territory import Territory
 from app.services.asc.errors import ASCAPIError, ASCNetworkError, asc_error_detail
 from app.services.asc.price_point_cache import compute_price_point_id, decode_tier_num
-from app.services.asc.pricing import APPLE_PRICING_TZ, STANDARD_PLAN_TYPES, ASCPricingService
+from app.services.asc.pricing import (
+    APPLE_PRICING_TZ,
+    NO_UPFRONT_PRICE,
+    STANDARD_PLAN_TYPES,
+    ASCPricingService,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -82,10 +83,11 @@ PRODUCT_ID_TAKEN_DETAIL = (
     "A product with this ID already exists, and there is no record that a clone of this source "
     "made it, so nothing was changed. Choose another product ID."
 )
-PRICES_UNSYNCED_DETAIL = (
-    "the source has prices at Apple but none are cached locally - "
-    "sync its prices and retry"
+PRICE_STARTS_LATER_DETAIL = (
+    "The old product's first price there starts on {date}, which a clone does not copy. "
+    "Add it to the new product in App Store Connect, then retry."
 )
+PRICE_TERRITORY_MISSING_DETAIL = "Apple returned a price without its country."
 SCREENSHOT_NOT_COPIED_DETAIL = "source screenshot could not be downloaded"
 OFFERS_ENDED_NOTE = "{count} ended offer(s) not copied."
 OFFERS_OTHER_PLAN_NOTE = (
@@ -343,17 +345,6 @@ class SubscriptionCloner:
         except ASCAPIError:
             return False
 
-    async def _unsynced_prices_detail(self, source: Subscription) -> str | None:
-        # Prices are copied from the local cache, which is filled only by an
-        # explicit sync: an empty cache proves nothing until Apple agrees.
-        try:
-            apple_prices = await self.pricing.get_subscription_prices(
-                source.asc_subscription_id,
-            )
-        except ASCAPIError as exc:
-            return asc_error_detail(exc)
-        return PRICES_UNSYNCED_DETAIL if apple_prices else None
-
     async def _missing_plan_detail(self, source_asc_id: str, new_asc_id: str) -> str | None:
         try:
             if (
@@ -367,6 +358,76 @@ class SubscriptionCloner:
             )
             return MONTHLY_PLAN_UNKNOWN_DETAIL
         return MONTHLY_PLAN_NOT_COPIED_DETAIL
+
+    async def _copy_prices(
+        self, source_asc_id: str, new_asc_id: str, step: dict, errors: list[str],
+    ) -> None:
+        """Give the target every current price of the source that it lacks.
+
+        Raises when the source cannot be read; anything else goes to ``errors``.
+        """
+        prices = await self.pricing.get_subscription_prices(source_asc_id)
+        first_dates = await self.pricing.get_subscription_price_territories(source_asc_id)
+        try:
+            target_dates = await self.pricing.get_subscription_price_territories(new_asc_id)
+        except ASCAPIError as exc:
+            # Not fatal: a price sent again is the source's own, or Apple refuses it.
+            logger.warning("Prices of clone target %s could not be read: %s", new_asc_id, exc)
+            target_dates = {}
+        # A price without its country proves nothing about the country of the source's.
+        target_dates.pop(None, None)
+
+        current = {price["territory_code"] for price in prices}
+        starting_later = {
+            code: start for code, start in first_dates.items()
+            if code not in current and start != NO_UPFRONT_PRICE
+        }
+        step.update(completed=0, total=len(prices) + len(starting_later))
+        for code, start in starting_later.items():
+            if target_dates.get(code, NO_UPFRONT_PRICE) != NO_UPFRONT_PRICE:
+                step["completed"] += 1
+            else:
+                errors.append(f"prices[{code}]: {PRICE_STARTS_LATER_DETAIL.format(date=start)}")
+
+        today = _apple_today()
+        for price in prices:
+            code = price["territory_code"]
+            if target_dates.get(code, NO_UPFRONT_PRICE) <= today:
+                step["completed"] += 1
+                continue
+            problem = await self._copy_price(new_asc_id, code, price["customer_price"])
+            if problem:
+                errors.append(f"prices[{code}]: {problem}")
+            else:
+                step["completed"] += 1
+        step["status"] = "done" if step["completed"] == step["total"] else "partial"
+
+    async def _copy_price(
+        self, new_asc_id: str, alpha3: str | None, customer_price: float,
+    ) -> str | None:
+        """Set one price on the target; why it failed, or None."""
+        if alpha3 is None:
+            return PRICE_TERRITORY_MISSING_DETAIL
+        try:
+            price_point_id = await _find_target_price_point_id(
+                self.pricing, new_asc_id, alpha3, customer_price,
+            )
+            if price_point_id is None:
+                return f"no price point for {customer_price} on target sub"
+            try:
+                await self.pricing.create_subscription_price(
+                    subscription_id=new_asc_id, price_point_id=price_point_id,
+                )
+            except ASCAPIError as exc:
+                if not _retry_post_once(exc):
+                    raise
+                await asyncio.sleep(1.0)
+                await self.pricing.create_subscription_price(
+                    subscription_id=new_asc_id, price_point_id=price_point_id,
+                )
+        except ASCAPIError as exc:
+            return asc_error_detail(exc)
+        return None
 
     async def clone(
         self,
@@ -573,96 +634,16 @@ class SubscriptionCloner:
                 ))
                 errors.append(f"localizations: {asc_error_detail(exc)}")
 
-        # Step 5: prices (territory -> price_point)
-        # Apple price-point IDs encode the source sub, so we re-resolve
-        # each (territory, customer_price) against the new sub's points.
-        # Idempotent: skip territories that already have a price on the
-        # target. Apple's price endpoint occasionally returns 5xx; one
-        # retry per territory clears most of those.
+        # Step 5: prices, read from Apple: the local copy can be old or lack countries
         if scope.get("price_schedule", True):
-            res = await self.session.execute(
-                select(SubscriptionPrice, Territory)
-                .join(Territory, Territory.id == SubscriptionPrice.territory_id)
-                .where(SubscriptionPrice.subscription_id == source.id)
-            )
-            source_rows = res.all()
-            already_priced_alpha3: set[str] = set()
+            steps.append(_step("prices", "running"))
             try:
-                existing = await self.pricing.get_subscription_prices(
-                    new_asc_id,
+                await self._copy_prices(
+                    source.asc_subscription_id, new_asc_id, steps[-1], errors,
                 )
-                for ep in existing:
-                    code = ep.get("territory_code")
-                    if code:
-                        already_priced_alpha3.add(code)
             except ASCAPIError as exc:
-                # Probe failure is non-fatal — we just won't be able to
-                # skip already-priced territories on this re-run.
-                logger.debug(
-                    "prices: failed to probe existing prices for %s: %s",
-                    new_asc_id, exc,
-                )
-            steps.append(_step(
-                "prices", "running",
-                completed=0, total=len(source_rows),
-            ))
-            for sp, territory in source_rows:
-                if sp.price_point_id is None:
-                    steps[-1]["completed"] += 1
-                    continue
-                alpha3 = ALPHA2_TO_ALPHA3.get(territory.code)
-                if alpha3 is None:
-                    errors.append(
-                        f"prices[{territory.code}]: no alpha-3 mapping"
-                    )
-                    continue
-                if alpha3 in already_priced_alpha3:
-                    steps[-1]["completed"] += 1
-                    continue
-                try:
-                    target_pp = await _find_target_price_point_id(
-                        self.pricing, new_asc_id, alpha3, sp.customer_price,
-                    )
-                    if target_pp is None:
-                        errors.append(
-                            f"prices[{territory.code}]: no price point for "
-                            f"{sp.customer_price} on target sub"
-                        )
-                        continue
-                    last_exc: ASCAPIError | None = None
-                    for attempt in range(2):
-                        try:
-                            await self.pricing.create_subscription_price(
-                                subscription_id=new_asc_id,
-                                price_point_id=target_pp,
-                            )
-                            last_exc = None
-                            break
-                        except ASCAPIError as exc:
-                            last_exc = exc
-                            if not _retry_post_once(exc) or attempt == 1:
-                                break
-                            await asyncio.sleep(1.0)
-                    if last_exc is not None:
-                        errors.append(
-                            f"prices[{territory.code}]: {asc_error_detail(last_exc)}"
-                        )
-                        continue
-                    steps[-1]["completed"] += 1
-                except ASCAPIError as exc:
-                    errors.append(f"prices[{territory.code}]: {asc_error_detail(exc)}")
-            steps[-1]["status"] = (
-                "done"
-                if steps[-1]["completed"] == steps[-1]["total"]
-                else "partial"
-            )
-            if not source_rows:
-                unsynced_detail = await self._unsynced_prices_detail(source)
-                if unsynced_detail:
-                    steps[-1] = _step(
-                        "prices", "failed", detail=unsynced_detail,
-                    )
-                    errors.append(f"prices: {unsynced_detail}")
+                steps[-1] = _step("prices", "failed", detail=asc_error_detail(exc))
+                errors.append(f"prices: {asc_error_detail(exc)}")
 
         # Step 6: intro offers
         # Same price-point remap as Step 5. Source startDate is often
