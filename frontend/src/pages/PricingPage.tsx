@@ -661,7 +661,6 @@ function SubscriptionsTab({ appId }: { appId: string }) {
                 kind: "subscription",
                 subId: String(selectedSub.id),
                 productId: selectedSub.product_id,
-                name: selectedSub.name,
               }
             : null
         }
@@ -1061,7 +1060,6 @@ function IAPsTab({ appId }: { appId: string }) {
                 kind: "iap",
                 iapId: String(selectedIap.id),
                 productId: selectedIap.product_id,
-                name: selectedIap.name,
               }
             : null
         }

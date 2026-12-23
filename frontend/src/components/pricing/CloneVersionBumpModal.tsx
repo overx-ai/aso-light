@@ -43,14 +43,12 @@ interface SubscriptionTarget {
   kind: "subscription";
   subId: string;
   productId: string;
-  name: string;
 }
 
 interface IAPTarget {
   kind: "iap";
   iapId: string;
   productId: string;
-  name: string;
 }
 
 interface Props {
@@ -152,7 +150,7 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
   const operationsQuery = useCloneOperations(appId);
 
   const [typedProductId, setTypedProductId] = useState<string | null>(null);
-  const [newName, setNewName] = useState(target.name);
+  const [newName, setNewName] = useState("");
   const [scope, setScope] = useState<CloneScope>(DEFAULT_SCOPE);
   const [swapRevenuecat, setSwapRevenuecat] = useState(true);
   const [operation, setOperation] = useState<CloneOperationOut | null>(null);
@@ -190,7 +188,7 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
         target: targetKey,
         body: {
           new_product_id: productId,
-          new_name: newName || null,
+          new_name: newName.trim() || null,
           scope,
           swap_revenuecat: swapRevenuecat,
         },
@@ -359,8 +357,9 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
           </Alert>
         ) : null}
         <TextInput
-          label="Display name"
-          description="If empty, the new product ID is used."
+          label="Reference name"
+          description="The internal name in App Store Connect. Apple wants a different one for each product. If empty, the new product ID is used."
+          placeholder={productId}
           value={newName}
           onChange={(e) => setNewName(e.currentTarget.value)}
           disabled={locked}
