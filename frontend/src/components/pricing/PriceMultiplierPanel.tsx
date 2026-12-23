@@ -134,15 +134,17 @@ export default function PriceMultiplierPanel({
   const isGdpBrackets = indexType === "gdp_brackets";
   const isNoChanges = indexType === "none";
 
-  // When "No changes" is selected the only thing the panel does is push
-  // the free trial — so force the toggle on (and clear the existing
-  // preview, if any, so the Apply confirm copy is correct).
+  // Without an index and without typed or imported prices, the panel only pushes the free trial.
+  // Once prices are waiting, the trial replaces existing offers only if the user asks for it.
+  const isTrialOnly = isNoChanges && !preview;
+  const includesTrial = showIntroOffer && (isTrialOnly || introOfferEnabled);
+
   useEffect(() => {
-    if (isNoChanges) {
-      setIntroOfferEnabled(true);
-      onClearPreview();
-    }
+    if (isNoChanges) onClearPreview();
   }, [isNoChanges, onClearPreview]);
+
+  // The switch is hidden in trial-only mode, so a choice made earlier must not come back with it.
+  useEffect(() => setIntroOfferEnabled(false), [subId, isTrialOnly]);
 
   const territoryOptions = territories.map((t) => ({
     value: t.code,
@@ -190,10 +192,9 @@ export default function PriceMultiplierPanel({
               force: isForced(item.territory_code) ? true : undefined,
             }));
 
-    const introOffer =
-      showIntroOffer && introOfferEnabled
-        ? { duration: introOfferDuration, number_of_periods: 1 }
-        : null;
+    const introOffer = includesTrial
+      ? { duration: introOfferDuration, number_of_periods: 1 }
+      : null;
     onApply(appId, subId, items, introOffer);
     closeConfirm();
   };
@@ -233,6 +234,11 @@ export default function PriceMultiplierPanel({
   ).length;
   const changedCount = safeChangedCount + forcedCount;
   const skippedCount = skippedItems.length - forcedCount;
+  const uncheckedCount = preview
+    ? preview.items.filter((item) => wouldChange(item) && item.current_price === null)
+        .length
+    : 0;
+  const nothingToApply = changedCount === 0 && !includesTrial;
 
   return (
     <>
@@ -363,7 +369,7 @@ export default function PriceMultiplierPanel({
 
             {showIntroOffer && (
               <Group align="flex-end" gap="sm">
-                {!isNoChanges && (
+                {!isTrialOnly && (
                   <Switch
                     label="Include free trial on apply"
                     description="Replaces any existing intro offers."
@@ -383,7 +389,7 @@ export default function PriceMultiplierPanel({
                       (v as IntroOfferDuration) ?? "ONE_MONTH",
                     )
                   }
-                  disabled={!introOfferEnabled}
+                  disabled={!includesTrial}
                   size="sm"
                   w={140}
                 />
@@ -411,15 +417,11 @@ export default function PriceMultiplierPanel({
                     color="green"
                     variant="filled"
                     size="sm"
-                    disabled={
-                      !isNoChanges &&
-                      changedCount === 0 &&
-                      !(showIntroOffer && introOfferEnabled)
-                    }
+                    disabled={nothingToApply}
                   >
                     Apply to App Store
                   </Button>
-                  {!isNoChanges && (
+                  {!isTrialOnly && (
                     <Button
                       leftSection={<IconX size={16} />}
                       onClick={onClearPreview}
@@ -452,20 +454,32 @@ export default function PriceMultiplierPanel({
             {changedCount > 0 ? (
               <>
                 This will update prices for {changedCount} territories
-                {showIntroOffer && introOfferEnabled
+                {includesTrial
                   ? " and replace any existing introductory offers with a free trial in every priced territory"
                   : ""}
                 . This action takes effect immediately.
               </>
+            ) : nothingToApply ? (
+              "There is nothing to apply."
             ) : (
               <>
-                {isNoChanges ? "Prices won't change" : "Prices already match"}
+                {isTrialOnly ? "Prices won't change" : "Prices already match"}
                 {" "}— this will replace any existing introductory offers with
                 a free trial in every priced territory. This action takes
                 effect immediately.
               </>
             )}
           </Alert>
+          {uncheckedCount > 0 && (
+            <Alert
+              icon={<IconAlertTriangle size={20} />}
+              title="No current price to compare with"
+              color="orange"
+            >
+              {uncheckedCount} territories have no known current price, so the
+              ±50% safety limit cannot check them. Double-check those prices.
+            </Alert>
+          )}
           {forcedCount > 0 && (
             <Alert
               icon={<IconAlertTriangle size={20} />}
@@ -494,6 +508,7 @@ export default function PriceMultiplierPanel({
             <Button
               color="green"
               loading={isApplyLoading}
+              disabled={nothingToApply}
               onClick={handleApply}
             >
               Confirm & Apply

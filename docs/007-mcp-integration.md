@@ -211,7 +211,7 @@ volume/difficulty providers into `keyword_intel_cache`
 **Bulk price update**
 1. `pricing_export_prices(app_id)` → CSV/Excel of current prices
 2. (Edit offline)
-3. `pricing_import_prices(app_id, file_base64)` → preview the import
+3. `pricing_import_prices(filename, file_base64)` → the prices of the file, and the territories it had to skip; changes nothing
 4. `pricing_preview_subscription_prices(app_id, sub_id, ...)` → see the diff
 5. `pricing_apply_subscription_prices(app_id, sub_id, ...)` → push to ASC
 

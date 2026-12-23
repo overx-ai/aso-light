@@ -1,10 +1,10 @@
-"""Export/import prices as Excel files using openpyxl."""
+"""Export prices as Excel files using openpyxl."""
 
 from __future__ import annotations
 
 import io
 
-from openpyxl import Workbook, load_workbook
+from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
@@ -17,7 +17,7 @@ HEADERS = ["Territory Code", "Territory Name", "Currency", "Customer Price", "Pr
 
 
 class ExcelExportService:
-    """Export/import prices as Excel files."""
+    """Export prices as Excel files."""
 
     @staticmethod
     def export_prices(
@@ -73,37 +73,3 @@ class ExcelExportService:
         buf = io.BytesIO()
         wb.save(buf)
         return buf.getvalue()
-
-    @staticmethod
-    def import_prices(file_bytes: bytes) -> list[dict]:
-        """Parse an Excel file and return a list of price dicts.
-
-        Expected format matches the export layout:
-        Territory Code | Territory Name | Currency | Customer Price | Proceeds
-
-        Returns:
-            List of ``{territory_code: str, customer_price: float}``.
-        """
-        buf = io.BytesIO(file_bytes)
-        wb = load_workbook(buf, read_only=True, data_only=True)
-        ws = wb.active
-
-        rows = list(ws.iter_rows(min_row=2, values_only=True))
-        result: list[dict] = []
-
-        for row in rows:
-            if not row or row[0] is None:
-                continue
-            territory_code = str(row[0]).strip()
-            try:
-                customer_price = float(row[3]) if row[3] is not None else 0.0
-            except (ValueError, TypeError, IndexError):
-                customer_price = 0.0
-
-            result.append({
-                "territory_code": territory_code,
-                "customer_price": customer_price,
-            })
-
-        wb.close()
-        return result

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Group, Button, Menu } from "@mantine/core";
 import {
   IconDownload,
@@ -7,25 +7,28 @@ import {
   IconFileText,
 } from "@tabler/icons-react";
 import { useExportPrices, useImportPrices } from "@/lib/hooks";
-import type { PriceExportItem, PriceImportItem } from "@/types";
+import type { PriceExportItem, PriceImportResponse } from "@/types";
 
 interface ExportImportButtonsProps {
   /** Name used for the exported file. */
   subscriptionName: string;
   /** Price data to export. */
   prices: PriceExportItem[];
-  /** Called when prices are imported from a file. */
-  onImport: (items: PriceImportItem[]) => void;
+  /** Takes over the prices of a file and tells the user what became of them. */
+  onImport: (file: PriceImportResponse) => Promise<void>;
+  importDisabled: boolean;
 }
 
 export default function ExportImportButtons({
   subscriptionName,
   prices,
   onImport,
+  importDisabled,
 }: ExportImportButtonsProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const exportMutation = useExportPrices();
   const importMutation = useImportPrices();
+  const [isMatching, setIsMatching] = useState(false);
 
   const handleExport = (format: "xlsx" | "csv") => {
     if (prices.length === 0) return;
@@ -42,7 +45,8 @@ export default function ExportImportButtons({
 
     importMutation.mutate(file, {
       onSuccess: (data) => {
-        onImport(data.items);
+        setIsMatching(true);
+        void onImport(data).finally(() => setIsMatching(false));
       },
     });
 
@@ -87,7 +91,8 @@ export default function ExportImportButtons({
         variant="light"
         size="xs"
         onClick={handleImportClick}
-        loading={importMutation.isPending}
+        loading={importMutation.isPending || isMatching}
+        disabled={importDisabled}
       >
         Import
       </Button>
@@ -95,7 +100,7 @@ export default function ExportImportButtons({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".xlsx,.xls,.csv"
+        accept=".xlsx,.csv"
         onChange={handleFileChange}
         style={{ display: "none" }}
       />

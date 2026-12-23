@@ -12,6 +12,11 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — importing a price file works (2026-12-23)
+- The prices of an imported file wait in the price table and are sent only after "Apply to App Store". Before, the import reported success and did nothing ([bug 050](bugs/050-price-import-does-nothing.md)). Rows without a usable price or in another currency are left out and named. `pricing_import_prices` also returns `currency_code` and `skipped`.
+- Selecting another subscription, or "Clear Preview", drops typed prices and force switches. Before, they stayed for the next subscription.
+- Applying typed prices no longer adds a free trial by itself; it is a switch that starts off.
+
 ### Fixed — "saved" now means saved (2026-12-23)
 - Every request stores its changes before it answers. A failed save returns an error instead of success, and a page that reloads right after a save sees the new data ([bug 047](bugs/047-session-commits-after-response-is-sent.md)).
 - The keyword brainstorm after an app sync finds newly added apps.

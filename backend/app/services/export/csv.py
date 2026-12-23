@@ -1,4 +1,4 @@
-"""Export/import prices as CSV files."""
+"""Export prices as CSV files."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ HEADERS = ["Territory Code", "Territory Name", "Currency", "Customer Price", "Pr
 
 
 class CSVExportService:
-    """Export/import prices as CSV files."""
+    """Export prices as CSV files."""
 
     @staticmethod
     def export_prices(
@@ -43,40 +43,3 @@ class CSVExportService:
             ])
 
         return buf.getvalue().encode("utf-8")
-
-    @staticmethod
-    def import_prices(file_bytes: bytes) -> list[dict]:
-        """Parse a CSV file and return a list of price dicts.
-
-        Expected format matches the export layout:
-        Territory Code, Territory Name, Currency, Customer Price, Proceeds
-
-        Returns:
-            List of ``{territory_code: str, customer_price: float}``.
-        """
-        text = file_bytes.decode("utf-8")
-        buf = io.StringIO(text)
-        reader = csv.reader(buf)
-
-        # Skip header row
-        try:
-            next(reader)
-        except StopIteration:
-            return []
-
-        result: list[dict] = []
-        for row in reader:
-            if not row or not row[0].strip():
-                continue
-            territory_code = row[0].strip()
-            try:
-                customer_price = float(row[3]) if len(row) > 3 and row[3] else 0.0
-            except (ValueError, TypeError):
-                customer_price = 0.0
-
-            result.append({
-                "territory_code": territory_code,
-                "customer_price": customer_price,
-            })
-
-        return result

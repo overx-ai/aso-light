@@ -484,6 +484,8 @@ export default function PriceGrid({
                   render: (row: PriceGridRow) =>
                     row.is_manual && onManualPriceChange ? (
                       <NumberInput
+                        // The field is uncontrolled: a new price needs a new field.
+                        key={row.suggested_price}
                         size="xs"
                         w={120}
                         min={0}

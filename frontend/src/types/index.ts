@@ -568,12 +568,15 @@ export interface PriceExportItem {
 
 export interface PriceImportItem {
   territory_code: string;
+  currency_code: string;
   customer_price: number;
 }
 
 export interface PriceImportResponse {
   items: PriceImportItem[];
   count: number;
+  /** Territories whose price in the file cannot be used. */
+  skipped: string[];
 }
 
 // ---- Subscription / group write paths ----

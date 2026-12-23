@@ -1623,20 +1623,10 @@ export function useImportPrices() {
       );
       return response.data;
     },
-    onSuccess: (data) => {
-      notifications.show({
-        title: "Import complete",
-        message: `Imported ${data.count} price(s) from file.`,
-        color: "green",
-      });
-    },
-    onError: () => {
-      notifications.show({
-        title: "Import failed",
-        message: "Could not import prices. Check the file format and try again.",
-        color: "red",
-      });
-    },
+    onError: errorToast(
+      "Import failed",
+      "Could not import prices. Check the file format and try again.",
+    ),
   });
 }
 

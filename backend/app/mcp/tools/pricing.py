@@ -9,6 +9,7 @@ they cross the JSON-only MCP transport.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 from dataclasses import asdict
@@ -104,6 +105,7 @@ from app.services.asc.pricing import (
 )
 from app.services.export.csv import CSVExportService
 from app.services.export.excel import ExcelExportService
+from app.services.export.price_file import PriceFileError, read_price_file
 from app.services.pricing.currency import effective_currency
 from app.services.pricing.intro_offers import FreeTrialResult, apply_free_trial
 from app.services.pricing.preview import build_preview_items
@@ -1989,34 +1991,20 @@ async def import_prices_tool(
     filename: str,
     file_base64: str,
 ) -> dict[str, Any]:
-    """Parse an uploaded Excel or CSV price file (decided by extension).
+    """Read an .xlsx or .csv price file in the layout of ``pricing_export_prices``. Changes nothing.
 
-    Returns ``{count, items}``; items is a list of
-    ``{territory_code, customer_price}``.
+    Returns ``{count, items, skipped}``; items is a list of ``{territory_code, currency_code,
+    customer_price}``, skipped the territories whose price cannot be used.
     """
     try:
         file_bytes = base64.b64decode(file_base64)
     except (ValueError, TypeError) as exc:
         raise ToolError(f"file_base64 is not valid base64: {exc}")
-    if not file_bytes:
-        raise ToolError("Uploaded file is empty")
-
-    fname_lower = (filename or "").lower()
-    if fname_lower.endswith(".csv"):
-        parsed = CSVExportService.import_prices(file_bytes)
-    elif fname_lower.endswith((".xlsx", ".xls")):
-        parsed = ExcelExportService.import_prices(file_bytes)
-    else:
-        raise ToolError("Unsupported file format. Use .xlsx or .csv files.")
-
-    items = [
-        {
-            "territory_code": p["territory_code"],
-            "customer_price": p["customer_price"],
-        }
-        for p in parsed
-    ]
-    return {"count": len(items), "items": items}
+    try:
+        items, skipped = await asyncio.to_thread(read_price_file, filename or "", file_bytes)
+    except PriceFileError as exc:
+        raise ToolError(str(exc)) from exc
+    return {"count": len(items), "items": items, "skipped": skipped}
 
 
 # ==================================================================

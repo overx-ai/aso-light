@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -12,6 +13,7 @@ from pydantic import BaseModel
 from app.core.security import get_current_user
 from app.services.export.csv import CSVExportService
 from app.services.export.excel import ExcelExportService
+from app.services.export.price_file import MAX_PRICE_FILE_BYTES, PriceFileError, read_price_file
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -38,12 +40,14 @@ class PriceExportRequest(BaseModel):
 
 class PriceImportItem(BaseModel):
     territory_code: str
+    currency_code: str = ""
     customer_price: float
 
 
 class PriceImportResponse(BaseModel):
     items: list[PriceImportItem]
     count: int
+    skipped: list[str]
 
 
 # ------------------------------------------------------------------
@@ -90,42 +94,13 @@ async def import_prices(
     file: UploadFile,
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> PriceImportResponse:
-    """Import prices from an uploaded Excel or CSV file.
+    """Read a price file in the layout of our exports. Nothing is stored or sent to Apple.
 
-    The file format is determined by the filename extension.
-    Returns parsed price items.
+    ``skipped`` names the territories whose price cannot be used.
     """
-    if file.filename is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Filename is required to determine format",
-        )
-
-    file_bytes = await file.read()
-    if not file_bytes:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Uploaded file is empty",
-        )
-
-    filename_lower = file.filename.lower()
-
-    if filename_lower.endswith(".csv"):
-        parsed = CSVExportService.import_prices(file_bytes)
-    elif filename_lower.endswith((".xlsx", ".xls")):
-        parsed = ExcelExportService.import_prices(file_bytes)
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Unsupported file format. Use .xlsx or .csv files.",
-        )
-
-    items = [
-        PriceImportItem(
-            territory_code=p["territory_code"],
-            customer_price=p["customer_price"],
-        )
-        for p in parsed
-    ]
-
-    return PriceImportResponse(items=items, count=len(items))
+    try:
+        data = await file.read(MAX_PRICE_FILE_BYTES + 1)
+        items, skipped = await asyncio.to_thread(read_price_file, file.filename or "", data)
+    except PriceFileError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return PriceImportResponse(items=items, count=len(items), skipped=skipped)

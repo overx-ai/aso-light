@@ -181,7 +181,12 @@ Users can save pricing configurations (index type, base price, territory, VAT, c
 **File**: `backend/app/services/export/excel.py` — `ExcelExportService`
 **File**: `backend/app/services/export/csv.py` — `CSVExportService`
 
-Both implement `export_prices(subscription_name, prices) → bytes` and `import_prices(file_bytes) → list[dict]`.
+Both implement `export_prices(subscription_name, prices) → bytes`. `read_price_file(filename, data)` in `price_file.py` reads both
+formats back and names the rows without a usable price; a missing price is never read as 0. A file with other columns, or larger
+than 1 MB, is refused. Left out as ambiguous: a written `1.200` (1.2 or 1200), a percent cell, a territory listed twice.
+
+On the Pricing page, imported and typed prices share `useManualPrices`: each gets Apple's nearest price, waits in the table and is sent
+only after "Apply to App Store". Selecting another product drops them.
 
 ## Price Point Filesystem Cache
 

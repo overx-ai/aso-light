@@ -90,8 +90,7 @@ updated: 2026-12-23
 | B-029 | Frontend tests for money paths (error-message helper and logout cache reset done with bugs 029/030) | Frontend | low | audit 2026-11-28 |
 | B-030 | idea_digest_list returns the owner's idea store to every tenant (mcp/tools/ideas.py:29) | Backend | low | audit 2026-11-28 |
 | B-031 | MCP keywords_suggestions/keywords_search lack the 30/min per-user limit of their REST twins (mcp/tools/keywords.py:85/106) | Backend | low | audit 2026-11-28 |
-| B-032 | Prices stored as float; import turns unparseable cells into 0.0; use Numeric/Decimal and reject bad rows (models/subscription.py:75, iap.py:52, export) | Backend | low | audit 2026-11-28 |
-| B-033 | Import: drop .xls, 400 on bad xlsx/CSV, parse in a thread, cap upload size (api/v1/export.py:113) | Backend | low | audit 2026-11-28 |
+| B-032 | Prices stored as float; use Numeric/Decimal (models/subscription.py:75, iap.py:52) | Backend | low | audit 2026-11-28 |
 | B-034 | availability.py:148 bare except ValueError returns raw JSONDecodeError as 400; raise ASCRequestInvalidError | Backend | low | audit 2026-11-28 |
 | B-035 | MCP subscription/IAP apply duplicates REST apply (mcp/tools/pricing.py:1038, :1985); one shared service | Backend | low | audit 2026-11-28 |
 | B-036 | 72 MCP tool sites call _get_asc_client_for_app instead of resolve_asc_client (mcp/tools/metadata.py:116 etc.) | Backend | low | audit 2026-11-28 |
@@ -135,3 +134,4 @@ updated: 2026-12-23
 | B-076 | An analytics sync downloads the whole window (30 days by default) again on every run. Remember the instances already stored and skip them | Backend | low | spec 027 review 2026-12-23 |
 | B-077 | Analytics sync, two rare cases: a second sync of the same app at the same time can write older numbers last (no lock per app), and a corrupt gzip file without a checksum ends the sync with a server error | Backend | low | bug 141 review 2026-12-23 |
 | B-078 | Give FastAPI a lower bound in `pyproject.toml` (tested with 0.135.1): `DbSession` needs `Depends(scope=...)`. Run `uv lock` with it | Backend | low | bug 047 review 2026-12-23 |
+| B-079 | Price table, small things: a typed price can keep showing when the nearest price is the one already pending; an import blames missing price tiers for any failed lookup, also a network error | Frontend | low | bug 050 review 2026-12-23 |

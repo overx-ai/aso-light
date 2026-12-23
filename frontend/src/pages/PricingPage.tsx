@@ -66,6 +66,7 @@ import PriceGrid from "@/components/pricing/PriceGrid";
 import PriceMultiplierPanel from "@/components/pricing/PriceMultiplierPanel";
 import ExportImportButtons from "@/components/pricing/ExportImportButtons";
 import LocalizationEditor from "@/components/pricing/LocalizationEditor";
+import { useManualPrices } from "@/components/pricing/useManualPrices";
 import ReviewScreenshotUpload from "@/components/pricing/ReviewScreenshotUpload";
 import type {
   IntroOfferDuration,
@@ -73,7 +74,6 @@ import type {
   PricePreviewResponse,
   PricePreviewItem,
   PriceExportItem,
-  PriceImportItem,
   PricePoint,
   LocalizationCreate,
   Subscription,
@@ -82,15 +82,14 @@ import type {
   IAPPricePreviewResponse,
 } from "@/types";
 
-// Mirrors backend SAFETY_BAND_PCT (app/api/v1/pricing.py).
-const SAFETY_BAND_PCT = 50;
-
 const MANUAL_PREVIEW_BASE: Omit<PricePreviewResponse, "items"> = {
   subscription_id: 0,
   subscription_name: "",
   index_type: "manual",
   base_price: 0,
 };
+
+const NO_ITEMS: never[] = [];
 
 function toPanelPreview(
   items: PricePreviewItem[] | null,
@@ -140,13 +139,6 @@ function SubscriptionsTab({ appId }: { appId: string }) {
 
   const [preview, setPreview] = useState<PricePreviewResponse | null>(null);
   const [previewRequest, setPreviewRequest] = useState<PricePreviewRequest | null>(null);
-  const handleClearPreview = useCallback(() => {
-    setPreview(null);
-    setPreviewRequest(null);
-  }, []);
-  const [manualTerritories, setManualTerritories] = useState<Set<string>>(new Set());
-  const [manualItems, setManualItems] = useState<Map<string, PricePreviewItem>>(new Map());
-  const [forcedTerritories, setForcedTerritories] = useState<Set<string>>(new Set());
 
   // Write-path modal state
   const [groupModalMode, setGroupModalMode] = useState<"create" | "edit" | null>(null);
@@ -155,15 +147,6 @@ function SubscriptionsTab({ appId }: { appId: string }) {
   const [introOffersOpen, setIntroOffersOpen] = useState(false);
   const [cloneOpen, setCloneOpen] = useState(false);
 
-  const handleToggleForce = useCallback((territoryCode: string) => {
-    setForcedTerritories((prev) => {
-      const next = new Set(prev);
-      if (next.has(territoryCode)) next.delete(territoryCode);
-      else next.add(territoryCode);
-      return next;
-    });
-  }, []);
-
   const { data: groups, isLoading: groupsLoading } = useSubscriptions(appId);
   const { data: territories = [] } = useTerritories();
   const {
@@ -171,6 +154,13 @@ function SubscriptionsTab({ appId }: { appId: string }) {
     isLoading: pricesLoading,
   } = useSubscriptionPrices(appId, selectedSubId ?? "");
   const previewMutation = usePreviewPrices();
+  const { reset: cancelPreview } = previewMutation;
+  // Without the reset, a preview still being calculated would arrive later, maybe on another product.
+  const handleClearPreview = useCallback(() => {
+    cancelPreview();
+    setPreview(null);
+    setPreviewRequest(null);
+  }, [cancelPreview]);
   const applyMutation = useApplyPrices();
   const syncMutation = useSyncSubscriptionPrices();
   const syncPricePointsMutation = useSyncPricePoints();
@@ -249,6 +239,16 @@ function SubscriptionsTab({ appId }: { appId: string }) {
     [previewMutation],
   );
 
+  const manual = useManualPrices({
+    productId: selectedSubId,
+    prices: priceData?.prices ?? NO_ITEMS,
+    previewItems: preview?.items ?? NO_ITEMS,
+    clearPreview: handleClearPreview,
+    resolve: (territory_code, price) =>
+      resolveMutation.mutateAsync({ appId, subId: selectedSubId ?? "", territory_code, price }),
+  });
+  const { mergedPreviewItems, discard, discardApplied } = manual;
+
   const handleApply = useCallback(
     (
       pAppId: string,
@@ -266,102 +266,11 @@ function SubscriptionsTab({ appId }: { appId: string }) {
             source_config: previewRequest,
           },
         },
-        {
-          onSuccess: () => {
-            handleClearPreview();
-            setForcedTerritories(new Set());
-            setManualTerritories(new Set());
-            setManualItems(new Map());
-          },
-        },
+        { onSuccess: () => discardApplied(pSubId) },
       );
     },
-    [applyMutation, previewRequest, handleClearPreview],
+    [applyMutation, previewRequest, discardApplied],
   );
-
-  const handleToggleManual = useCallback((territoryCode: string) => {
-    setManualTerritories((prev) => {
-      const next = new Set(prev);
-      if (next.has(territoryCode)) {
-        next.delete(territoryCode);
-        setManualItems((m) => {
-          const nm = new Map(m);
-          nm.delete(territoryCode);
-          return nm;
-        });
-      } else {
-        next.add(territoryCode);
-      }
-      return next;
-    });
-  }, []);
-
-  const handleManualPriceChange = useCallback(
-    (territoryCode: string, price: number) => {
-      if (!selectedSubId) return;
-      resolveMutation.mutate(
-        { appId, subId: selectedSubId, territory_code: territoryCode, price },
-        {
-          onSuccess: (resolved) => {
-            // Find territory info from prices or preview
-            const existing =
-              priceData?.prices.find((p) => p.territory_code === territoryCode) ??
-              preview?.items.find((i) => i.territory_code === territoryCode);
-            const currentPrice = existing
-              ? "customer_price" in existing
-                ? existing.customer_price
-                : existing.current_price
-              : null;
-            const diffPercent =
-              currentPrice && currentPrice > 0
-                ? Math.round(
-                    ((resolved.customer_price - currentPrice) / currentPrice) * 100 * 100,
-                  ) / 100
-                : null;
-
-            setManualItems((prev) => {
-              const next = new Map(prev);
-              next.set(territoryCode, {
-                territory_code: territoryCode,
-                territory_name:
-                  existing && "territory_name" in existing
-                    ? existing.territory_name
-                    : territoryCode,
-                currency_code: resolved.currency_code,
-                current_price: currentPrice ?? null,
-                suggested_price: resolved.customer_price,
-                nearest_apple_price: resolved.customer_price,
-                price_point_id: resolved.price_point_id,
-                diff_percent: diffPercent,
-                would_be_skipped:
-                  diffPercent !== null && Math.abs(diffPercent) > SAFETY_BAND_PCT,
-              });
-              return next;
-            });
-          },
-        },
-      );
-    },
-    [appId, selectedSubId, resolveMutation, priceData, preview],
-  );
-
-  // Merge auto-preview with manual overrides
-  const mergedPreviewItems = useMemo(() => {
-    if (!preview && manualItems.size === 0) return null;
-    const items = preview?.items ?? [];
-    const merged = items.map((item) =>
-      manualItems.has(item.territory_code)
-        ? manualItems.get(item.territory_code)!
-        : item,
-    );
-    // Add manual items for territories not in the preview
-    for (const [tc, item] of manualItems) {
-      if (!items.find((i) => i.territory_code === tc)) {
-        merged.push(item);
-      }
-    }
-    return merged.length > 0 ? merged : null;
-  }, [preview, manualItems]);
 
   const panelPreview = useMemo(
     () => toPanelPreview(mergedPreviewItems, preview),
@@ -388,11 +297,6 @@ function SubscriptionsTab({ appId }: { appId: string }) {
       })),
     [priceData],
   );
-
-  const handleImport = useCallback((_items: PriceImportItem[]) => {
-    // Import results are displayed via notification from the hook.
-    // Imported prices can be used for further processing in the future.
-  }, []);
 
   if (groupsLoading) {
     return (
@@ -595,10 +499,10 @@ function SubscriptionsTab({ appId }: { appId: string }) {
             subId={selectedSubId}
             territories={territories}
             preview={panelPreview}
-            forcedTerritories={forcedTerritories}
+            forcedTerritories={manual.grid.forcedTerritories}
             onPreview={handlePreview}
             onApply={handleApply}
-            onClearPreview={handleClearPreview}
+            onClearPreview={discard}
             isPreviewLoading={previewMutation.isPending}
             isApplyLoading={applyMutation.isPending}
             showIntroOffer
@@ -608,7 +512,8 @@ function SubscriptionsTab({ appId }: { appId: string }) {
             <ExportImportButtons
               subscriptionName={selectedSub?.name ?? "Prices"}
               prices={exportPrices}
-              onImport={handleImport}
+              onImport={manual.onImport}
+              importDisabled={!priceData || applyMutation.isPending}
             />
           </Group>
 
@@ -616,11 +521,7 @@ function SubscriptionsTab({ appId }: { appId: string }) {
             prices={priceData?.prices ?? []}
             previewItems={mergedPreviewItems}
             isLoading={pricesLoading}
-            manualTerritories={manualTerritories}
-            onToggleManual={handleToggleManual}
-            onManualPriceChange={handleManualPriceChange}
-            forcedTerritories={forcedTerritories}
-            onToggleForce={handleToggleForce}
+            {...manual.grid}
             introOffers={introOffers}
             availableTerritories={subAvailability?.territories}
             territoryNameMap={territoryNameMap}
@@ -691,23 +592,7 @@ function IAPsTab({ appId }: { appId: string }) {
 
   const [preview, setPreview] = useState<IAPPricePreviewResponse | null>(null);
   const [previewRequest, setPreviewRequest] = useState<PricePreviewRequest | null>(null);
-  const handleClearPreview = useCallback(() => {
-    setPreview(null);
-    setPreviewRequest(null);
-  }, []);
-  const [manualTerritories, setManualTerritories] = useState<Set<string>>(new Set());
-  const [manualItems, setManualItems] = useState<Map<string, PricePreviewItem>>(new Map());
-  const [forcedTerritories, setForcedTerritories] = useState<Set<string>>(new Set());
   const [cloneIapOpen, setCloneIapOpen] = useState(false);
-
-  const handleToggleForce = useCallback((territoryCode: string) => {
-    setForcedTerritories((prev) => {
-      const next = new Set(prev);
-      if (next.has(territoryCode)) next.delete(territoryCode);
-      else next.add(territoryCode);
-      return next;
-    });
-  }, []);
 
   const { data: iaps, isLoading: iapsLoading } = useIAPs(appId);
   const { data: territories = [] } = useTerritories();
@@ -716,6 +601,13 @@ function IAPsTab({ appId }: { appId: string }) {
     isLoading: pricesLoading,
   } = useIAPPrices(appId, selectedIapId ?? "");
   const previewMutation = usePreviewIAPPrices();
+  const { reset: cancelPreview } = previewMutation;
+  // Without the reset, a preview still being calculated would arrive later, maybe on another product.
+  const handleClearPreview = useCallback(() => {
+    cancelPreview();
+    setPreview(null);
+    setPreviewRequest(null);
+  }, [cancelPreview]);
   const applyMutation = useApplyIAPPrices();
   const syncMutation = useSyncIAPPrices();
   const syncPricePointsMutation = useSyncIAPPricePoints();
@@ -738,8 +630,6 @@ function IAPsTab({ appId }: { appId: string }) {
     (value: string | null) => {
       setSelectedIapId(value);
       handleClearPreview();
-      setManualTerritories(new Set());
-      setManualItems(new Map());
     },
     [setSelectedIapId, handleClearPreview],
   );
@@ -760,6 +650,16 @@ function IAPsTab({ appId }: { appId: string }) {
     [appId, selectedIapId, previewMutation],
   );
 
+  const manual = useManualPrices({
+    productId: selectedIapId,
+    prices: priceData?.prices ?? NO_ITEMS,
+    previewItems: preview?.items ?? NO_ITEMS,
+    clearPreview: handleClearPreview,
+    resolve: (territory_code, price) =>
+      resolveMutation.mutateAsync({ appId, iapId: selectedIapId ?? "", territory_code, price }),
+  });
+  const { mergedPreviewItems, discard, discardApplied } = manual;
+
   const handleApply = useCallback(
     (
       _pAppId: string,
@@ -769,100 +669,11 @@ function IAPsTab({ appId }: { appId: string }) {
       if (!selectedIapId) return;
       applyMutation.mutate(
         { appId, iapId: selectedIapId, data: { items, source_config: previewRequest } },
-        {
-          onSuccess: () => {
-            handleClearPreview();
-            setForcedTerritories(new Set());
-            setManualTerritories(new Set());
-            setManualItems(new Map());
-          },
-        },
+        { onSuccess: () => discardApplied(selectedIapId) },
       );
     },
-    [appId, selectedIapId, applyMutation, previewRequest, handleClearPreview],
+    [appId, selectedIapId, applyMutation, previewRequest, discardApplied],
   );
-
-  const handleToggleManual = useCallback((territoryCode: string) => {
-    setManualTerritories((prev) => {
-      const next = new Set(prev);
-      if (next.has(territoryCode)) {
-        next.delete(territoryCode);
-        setManualItems((m) => {
-          const nm = new Map(m);
-          nm.delete(territoryCode);
-          return nm;
-        });
-      } else {
-        next.add(territoryCode);
-      }
-      return next;
-    });
-  }, []);
-
-  const handleManualPriceChange = useCallback(
-    (territoryCode: string, price: number) => {
-      if (!selectedIapId) return;
-      resolveMutation.mutate(
-        { appId, iapId: selectedIapId, territory_code: territoryCode, price },
-        {
-          onSuccess: (resolved) => {
-            const existing =
-              priceData?.prices.find((p) => p.territory_code === territoryCode) ??
-              preview?.items.find((i) => i.territory_code === territoryCode);
-            const currentPrice = existing
-              ? "customer_price" in existing
-                ? existing.customer_price
-                : existing.current_price
-              : null;
-            const diffPercent =
-              currentPrice && currentPrice > 0
-                ? Math.round(
-                    ((resolved.customer_price - currentPrice) / currentPrice) * 100 * 100,
-                  ) / 100
-                : null;
-
-            setManualItems((prev) => {
-              const next = new Map(prev);
-              next.set(territoryCode, {
-                territory_code: territoryCode,
-                territory_name:
-                  existing && "territory_name" in existing
-                    ? existing.territory_name
-                    : territoryCode,
-                currency_code: resolved.currency_code,
-                current_price: currentPrice ?? null,
-                suggested_price: resolved.customer_price,
-                nearest_apple_price: resolved.customer_price,
-                price_point_id: resolved.price_point_id,
-                diff_percent: diffPercent,
-                would_be_skipped:
-                  diffPercent !== null && Math.abs(diffPercent) > SAFETY_BAND_PCT,
-              });
-              return next;
-            });
-          },
-        },
-      );
-    },
-    [appId, selectedIapId, resolveMutation, priceData, preview],
-  );
-
-  // Merge auto-preview with manual overrides
-  const mergedPreviewItems = useMemo(() => {
-    if (!preview && manualItems.size === 0) return null;
-    const items = preview?.items ?? [];
-    const merged = items.map((item) =>
-      manualItems.has(item.territory_code)
-        ? manualItems.get(item.territory_code)!
-        : item,
-    );
-    for (const [tc, item] of manualItems) {
-      if (!items.find((i) => i.territory_code === tc)) {
-        merged.push(item);
-      }
-    }
-    return merged.length > 0 ? merged : null;
-  }, [preview, manualItems]);
 
   const selectedIap = useMemo(() => {
     if (!selectedIapId) return null;
@@ -895,10 +706,6 @@ function IAPsTab({ appId }: { appId: string }) {
       })),
     [priceData],
   );
-
-  const handleImport = useCallback((_items: PriceImportItem[]) => {
-    // Import results are displayed via notification from the hook.
-  }, []);
 
   const panelPreview = useMemo(
     () =>
@@ -1024,10 +831,10 @@ function IAPsTab({ appId }: { appId: string }) {
             subId={selectedIapId}
             territories={territories}
             preview={panelPreview}
-            forcedTerritories={forcedTerritories}
+            forcedTerritories={manual.grid.forcedTerritories}
             onPreview={handlePreview}
             onApply={handleApply}
-            onClearPreview={handleClearPreview}
+            onClearPreview={discard}
             isPreviewLoading={previewMutation.isPending}
             isApplyLoading={applyMutation.isPending}
           />
@@ -1036,7 +843,8 @@ function IAPsTab({ appId }: { appId: string }) {
             <ExportImportButtons
               subscriptionName={selectedIap?.name ?? "IAP Prices"}
               prices={exportPrices}
-              onImport={handleImport}
+              onImport={manual.onImport}
+              importDisabled={!priceData || applyMutation.isPending}
             />
           </Group>
 
@@ -1044,11 +852,7 @@ function IAPsTab({ appId }: { appId: string }) {
             prices={gridPrices}
             previewItems={mergedPreviewItems}
             isLoading={pricesLoading}
-            manualTerritories={manualTerritories}
-            onToggleManual={handleToggleManual}
-            onManualPriceChange={handleManualPriceChange}
-            forcedTerritories={forcedTerritories}
-            onToggleForce={handleToggleForce}
+            {...manual.grid}
           />
         </>
       )}
