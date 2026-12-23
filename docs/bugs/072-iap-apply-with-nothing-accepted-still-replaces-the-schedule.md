@@ -1,19 +1,19 @@
 ---
 id: 072
 title: "An IAP apply with nothing accepted still replaces the schedule"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 source: bug 044 review
 repo: aso-light
-files: backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/tests/test_price_versions.py, backend/tests/test_iap_apply_stale_cache.py
+files: backend/app/services/pricing/sync.py, backend/app/services/asc/pricing.py, backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/app/schemas/pricing.py, backend/tests/test_iap_apply_stale_cache.py
 release:
 ---
 
 # BUG 072 - An IAP apply with nothing accepted still replaces the schedule
 
-> **TL;DR** — When every requested territory is skipped or fails, the apply still sends the preserved prices to Apple. That gains nothing, drops scheduled changes, and can change the IAP's base territory.
+> **TL;DR** — Applying in-app purchase prices sent the whole schedule to Apple even if every price was skipped, and made the US the base territory each time. Apple derives the prices you never set from that base. Both are fixed. If you had chosen another base territory in App Store Connect, check it there.
 
 ## Symptom
 
@@ -25,8 +25,13 @@ Both apply flows test `if price_entries`, which includes the preserved entries, 
 
 ## Fix
 
-Send only when at least one requested price was accepted; still record the version. Read the current base territory with the schedule and keep it unless the request names another one. The same territory twice in one request is refused. One test asserts today's behaviour on purpose and has to change.
+- Both apply flows write only if at least one requested price was accepted. The version is still saved, without a base territory.
+- `iap_base_territory` (`services/pricing/sync.py`) reads the base territory from `GET /v1/inAppPurchasePriceSchedules/{id}/baseTerritory` right before the write and keeps it. If it cannot be read, nothing is written.
+- `base_territory_code` of the apply request has no default any more. It changes the base only if it names a territory with a price. The Pricing page never sends it. A first apply gets the US, or else the first priced territory.
+- A territory named twice in one apply request is refused, for subscriptions too.
+
+Not tried against Apple: the endpoint comes from Apple's documentation.
 
 ## Regression test
 
-REST and MCP: an apply whose only item is skipped makes no write; an IAP based in GB keeps GB when the request names no base; a duplicate territory is refused.
+`backend/tests/test_iap_apply_stale_cache.py`, REST and MCP: nothing accepted writes nothing, the base territory is kept, changed on request or kept when the requested one has no price, an unreadable one stops the write, a repeated territory is refused.

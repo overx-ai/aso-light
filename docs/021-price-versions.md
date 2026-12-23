@@ -31,7 +31,7 @@ baseline, numbered per `(app_id, product_kind, product_ref_id)`:
 | `version` | 1, 2, 3 … per product (unique; a lost race retries with the next number) |
 | `source` | `api` (REST/UI), `mcp`, or `baseline` |
 | `config` | the `PricePreviewRequest` sent as `source_config`, verbatim; `null` if the caller sent none |
-| `base_territory_code` | IAP only: the base Apple actually received (after the fallback) |
+| `base_territory_code` | IAP only: the base territory sent to Apple; `null` if nothing was sent, and then the `preserved` prices were not resent either |
 | `intro_offer` | subscription free-trial config, if any |
 | `items` | one entry per territory: price point, customer price, currency, previous price and price point, `force`, `origin` |
 | `result` | the `PriceApplyResponse` |

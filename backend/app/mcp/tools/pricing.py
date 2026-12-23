@@ -36,7 +36,6 @@ from app.api.v1.pricing import (
     _parse_localization,
     _parse_screenshot,
     _resolve_app_target_territories,
-    _resolve_iap_base_territory,
     _unique_territories,
     _upsert_iap_row,
 )
@@ -115,6 +114,7 @@ from app.services.pricing.sync import (
     read_iap_prices,
     refresh_iap_prices_for_apply,
     store_applied_iap_prices,
+    iap_base_territory,
     submit_iap_schedule,
     sync_iap_prices as sync_iap_price_rows,
     sync_subscription_prices as sync_subscription_price_rows,
@@ -1746,6 +1746,8 @@ async def apply_iap_prices(
 
     Only today's price changes. Changes scheduled in App Store Connect stay, also in the
     territories applied here; ``notices`` names those, and any Apple does not list afterwards.
+    Territories without a price of their own follow the base territory. It stays as it is
+    unless ``base_territory_code`` names another one that has a price.
     """
     body = PriceApplyRequest.model_validate(request)
     async with session_scope() as session:
@@ -1847,13 +1849,13 @@ async def apply_iap_prices(
         price_entries = base.todays_entries(price_entries, territory_by_id)
         notices: list[str] = []
 
-        base_alpha3 = _resolve_iap_base_territory(
-            body.base_territory_code, price_entries,
-        )
-
-        if price_entries and base_alpha3 is not None:
+        base_alpha3: str | None = None
+        if submitted_codes:
             async with await _get_asc_client_for_app(app, session) as client:
                 try:
+                    base_alpha3 = await iap_base_territory(
+                        client, iap, base, price_entries, body.base_territory_code,
+                    )
                     notices = await submit_iap_schedule(
                         client, iap, base, price_entries, base_alpha3,
                         submitted_codes,
@@ -1887,7 +1889,7 @@ async def apply_iap_prices(
             applied=submitted_codes if applied else (),
             submitted=price_entries,
             base_territory_code=(
-                ALPHA3_TO_ALPHA2[base_alpha3] if base_alpha3 else None
+                ALPHA3_TO_ALPHA2.get(base_alpha3) if base_alpha3 else None
             ),
         )
         if applied:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -228,12 +229,9 @@ class PriceApplyRequest(BaseModel):
 
     items: list[PriceApplyItem]
     intro_offer: IntroOfferApplyConfig | None = None
-    # IAP-only: alpha-2 territory whose price acts as Apple's master
-    # fallback for any territory the schedule omits. Apple rejects the
-    # whole ``inAppPurchasePriceSchedule`` when the baseTerritory has no
-    # manual price, so the IAP apply path ensures it is present in the
-    # submitted ``manualPrices``. Ignored by the subscription apply path.
-    base_territory_code: str = "US"
+    # IAP-only: alpha-2 territory from which Apple derives the prices the schedule
+    # leaves out. ``None`` keeps the one the IAP has; see ``iap_base_territory``.
+    base_territory_code: str | None = None
     # The preview request that produced ``items``, stored verbatim on the
     # saved price version so the exact config can be re-run later.
     source_config: PricePreviewRequest | None = None
@@ -241,6 +239,14 @@ class PriceApplyRequest(BaseModel):
     # Subscription-only: existing subscribers keep their price wherever this
     # apply raises it. Ignored by the IAP apply path.
     preserve_current_price_on_increase: bool = False
+
+    @field_validator("items")
+    @classmethod
+    def _one_price_per_territory(cls, items: list[PriceApplyItem]) -> list[PriceApplyItem]:
+        counts = Counter(item.territory_code for item in items)
+        if repeated := [code for code, count in counts.items() if count > 1]:
+            raise ValueError(f"territories named more than once: {', '.join(repeated)}")
+        return items
 
 
 ProductKind = Literal["subscription", "iap"]

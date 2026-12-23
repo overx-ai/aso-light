@@ -25,7 +25,7 @@ From reading the code, not reproduced. Clone an IAP that has prices at Apple and
 
 ## Fix
 
-Read the schedule from Apple, as `SubscriptionCloner._copy_prices` does, and skip only if Apple has no prices either. A stale or partial cache is then no problem. Make a screenshot that exists but cannot be downloaded a failed step, as for subscriptions. Then remove the two IAP texts from `REPAIRABLE_SKIP_DETAILS`.
+Read the schedule from Apple, as `SubscriptionCloner._copy_prices` does, and skip only if Apple has no prices either. A stale or partial cache is then no problem. Also take the base territory from Apple (`get_iap_base_territory`): the clone uses the US if priced, so the prices of an IAP with another base can differ in every territory without its own price. Make a screenshot that exists but cannot be downloaded a failed step, as for subscriptions. Then remove the two IAP texts from `REPAIRABLE_SKIP_DETAILS`.
 
 ## Regression test
 

@@ -564,22 +564,6 @@ def test_set_iap_price_uses_requested_base_territory():
     assert "${DE}" in local_ids
 
 
-def test_resolve_iap_base_territory_falls_back_to_first_priced():
-    from app.api.v1.pricing import _resolve_iap_base_territory
-
-    entries = [
-        {"territory_code": "DE", "price_point_id": "pp-de"},
-        {"territory_code": "GB", "price_point_id": "pp-gb"},
-    ]
-    # Requested US is not among the priced territories -> fall back to the
-    # first priced territory (DE -> DEU) so the schedule baseTerritory has
-    # a manual price.
-    assert _resolve_iap_base_territory("US", entries) == "DEU"
-    # Requested DE is present -> use it.
-    assert _resolve_iap_base_territory("DE", entries) == "DEU"
-    assert _resolve_iap_base_territory("GB", entries) == "GBR"
-
-
 # ----------------------------------------------------------------------
 # B-M5: intro-offer parse with missing/blank offerMode does not 500
 # ----------------------------------------------------------------------

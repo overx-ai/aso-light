@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 from fastmcp.exceptions import ToolError
+from pydantic import ValidationError
 from sqlalchemy import delete, select, update
 
 from app.api.v1 import pricing as pricing_routes
@@ -50,6 +51,9 @@ class _FakeApple:
         self.schedule: list[dict] = []
         self.reads = 0
         self.submitted: list[dict[str, str]] = []
+        self.base = "USA"
+        self.sent_bases: list[str] = []
+        self.base_error: ASCAPIError | None = None
         self.read_error: ASCAPIError | None = None
         self.write_error: ASCAPIError | None = None
         self.during_read: Callable[[], Awaitable[None]] | None = None
@@ -86,7 +90,13 @@ def apple(monkeypatch) -> _FakeApple:
             await fake.during_read()
         return fake.read()
 
+    async def _base(self, iap_id):
+        if fake.base_error:
+            raise fake.base_error
+        return fake.base
+
     async def _set(self, iap_id, price_entries, base_territory_alpha3="USA"):
+        fake.sent_bases.append(base_territory_alpha3)
         return fake.replace(price_entries)
 
     async def _tiers(self, alpha2, product_asc_id):
@@ -98,6 +108,7 @@ def apple(monkeypatch) -> _FakeApple:
     monkeypatch.setattr(pricing_routes, "_get_asc_client_for_app", _client)
     monkeypatch.setattr(mcp_pricing, "_get_asc_client_for_app", _client)
     monkeypatch.setattr(ASCPricingService, "get_iap_price_schedule", _schedule)
+    monkeypatch.setattr(ASCPricingService, "get_iap_base_territory", _base)
     monkeypatch.setattr(ASCPricingService, "set_iap_price", _set)
     monkeypatch.setattr(PricePointCache, "get_with_price_point_ids", _tiers)
     return fake
@@ -268,7 +279,83 @@ def test_the_safety_band_compares_against_the_live_price(monkeypatch, apple, sur
 
     result = run_async(go())
     assert [s.current_price for s in result.skipped_items] == [19.99]
-    assert apple.submitted == [{"US": "pp-high"}]
+    assert apple.submitted == []
+
+
+def test_an_apply_with_nothing_accepted_writes_nothing_but_is_a_version(monkeypatch, apple, surface):
+    apple.schedule = [_live("US", "pp-low"), _live("DE", "pp-low")]
+
+    async def go():
+        ids = await _seed(monkeypatch, ["US", "DE"])
+        result = await surface.apply(ids, {"items": [
+            {"territory_code": "US", "price_point_id": "pp-high"},
+            {"territory_code": "DE", "price_point_id": "pp-unknown"},
+        ]})
+        async with async_session_factory() as session:
+            versions = await list_versions(
+                session, app_id=ids[0], product_kind="iap", product_ref_id=ids[1],
+            )
+        return result, versions
+
+    result, [version] = run_async(go())
+    assert (result.applied, result.skipped, result.failed) == (0, 1, 1)
+    assert apple.submitted == []
+    assert version.base_territory_code is None
+
+
+@pytest.mark.parametrize("requested, sent", [
+    (None, "FRA"),
+    ("DE", "DEU"),
+    ("GB", "FRA"),
+], ids=["kept", "changed-on-request", "requested-without-a-price"])
+def test_the_base_territory_at_apple_is_kept(monkeypatch, apple, surface, requested, sent):
+    apple.base = "FRA"
+    apple.schedule = [_live("FR", "pp-low"), _live("DE", "pp-low")]
+
+    async def go():
+        ids = await _seed(monkeypatch, ["FR", "DE"])
+        request = _items("pp-mid", "US") | ({"base_territory_code": requested} if requested else {})
+        await surface.apply(ids, request)
+
+    run_async(go())
+    assert apple.sent_bases == [sent]
+
+
+def test_a_first_apply_takes_the_us_as_base_wherever_it_is_listed(monkeypatch, apple, surface):
+    apple.base_error = ASCAPIError(404, {"errors": [{"detail": "no schedule"}]})
+
+    async def go():
+        await surface.apply(await _seed(monkeypatch, []), _items("pp-mid", "DE", "US"))
+
+    run_async(go())
+    assert apple.sent_bases == ["USA"]
+
+
+def test_an_unreadable_base_territory_stops_the_write(monkeypatch, apple, surface):
+    apple.schedule = [_live("DE", "pp-low")]
+    apple.base_error = ASCAPIError(500, {"errors": [{"detail": "server error"}]})
+
+    async def go():
+        return await surface.apply(await _seed(monkeypatch, ["DE"]), _items("pp-mid", "DE"))
+
+    result = run_async(go())
+    assert (result.applied, result.failed) == (0, 1)
+    assert apple.submitted == []
+
+
+def test_a_territory_named_twice_is_refused():
+    with pytest.raises(ValidationError, match="US"):
+        PriceApplyRequest.model_validate(_items("pp-low", "US", "DE", "US"))
+
+
+async def test_the_base_territory_is_read_from_the_schedule():
+    client = _RecordingClient()
+    client.http.responses = {
+        "/inAppPurchasePriceSchedules/S1/baseTerritory": (200, {"data": {"type": "territories", "id": "GBR"}}),
+        "/iapPriceSchedule": (200, {"data": {"type": "inAppPurchasePriceSchedules", "id": "S1"}}),
+    }
+
+    assert await ASCPricingService(client).get_iap_base_territory("IAP_1") == "GBR"  # type: ignore[arg-type]
 
 
 def test_the_empty_cache_guard_reads_once_and_stores_nothing(monkeypatch, apple, surface):

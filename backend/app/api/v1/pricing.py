@@ -102,6 +102,7 @@ from app.services.pricing.sync import (
     read_iap_prices,
     refresh_iap_prices_for_apply,
     store_applied_iap_prices,
+    iap_base_territory,
     submit_iap_schedule,
     sync_iap_prices as sync_iap_price_rows,
     sync_subscription_prices as sync_subscription_price_rows,
@@ -124,29 +125,6 @@ _INTRO_OFFER_DURATIONS: frozenset[str] = frozenset(get_args(IntroOfferDuration))
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-
-
-def _resolve_iap_base_territory(
-    requested_alpha2: str, price_entries: list[dict],
-) -> str | None:
-    """Pick the alpha-3 baseTerritory for an IAP price schedule.
-
-    Apple rejects an ``inAppPurchasePriceSchedule`` whose ``baseTerritory``
-    has no manual price in the submission. Prefer the requested alpha-2
-    territory when it is both valid and present in ``price_entries``;
-    otherwise fall back to the first submitted territory that maps to an
-    alpha-3. Returns ``None`` only when no submitted territory maps (the
-    caller then skips the submit). Mirrors the IAP clone path.
-    """
-    final_codes = {entry["territory_code"] for entry in price_entries}
-    base_alpha3 = ALPHA2_TO_ALPHA3.get(requested_alpha2)
-    if base_alpha3 is not None and requested_alpha2 in final_codes:
-        return base_alpha3
-    for entry in price_entries:
-        code = entry["territory_code"]
-        if code in ALPHA2_TO_ALPHA3:
-            return ALPHA2_TO_ALPHA3[code]
-    return None
 
 
 # ------------------------------------------------------------------
@@ -1591,17 +1569,13 @@ async def apply_iap_prices(
     price_entries = base.todays_entries(price_entries, territory_by_id)
     notices: list[str] = []
 
-    # Apple's price schedule requires a ``baseTerritory`` with a manual
-    # price in the submission; derive it from the requested base (alpha-2),
-    # falling back to the first priced territory.
-    base_alpha3 = _resolve_iap_base_territory(
-        body.base_territory_code, price_entries,
-    )
-
-    # Submit all accepted prices in a single batch via price schedule
-    if price_entries and base_alpha3 is not None:
+    base_alpha3: str | None = None
+    if submitted_codes:
         async with await _get_asc_client_for_app(app, session) as client:
             try:
+                base_alpha3 = await iap_base_territory(
+                    client, iap, base, price_entries, body.base_territory_code,
+                )
                 notices = await submit_iap_schedule(
                     client, iap, base, price_entries, base_alpha3,
                     submitted_codes,
@@ -1640,7 +1614,7 @@ async def apply_iap_prices(
         applied=submitted_codes if applied else (),
         submitted=price_entries,
         base_territory_code=(
-            ALPHA3_TO_ALPHA2[base_alpha3] if base_alpha3 else None
+            ALPHA3_TO_ALPHA2.get(base_alpha3) if base_alpha3 else None
         ),
     )
     if applied:

@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — applying in-app purchase prices leaves the rest alone (2026-12-23)
+- An apply keeps the base territory chosen at Apple instead of setting it to the US, and writes nothing when no price was accepted. A territory named twice in one request is refused ([bug 072](bugs/072-iap-apply-with-nothing-accepted-still-replaces-the-schedule.md)).
+
 ### Fixed — a cloned subscription gets the prices Apple holds (2026-12-23)
 - Cloning or swapping a subscription reads its prices from Apple instead of the local copy, and names countries whose first price starts later ([bug 066](bugs/066-clone-copies-prices-from-a-partial-or-stale-local-cache.md)).
 - A price that Apple lists without an amount is no longer stored as 0.00 ([bug 067](bugs/067-subscription-price-read-stores-zero-when-apple-omits-the-price-point.md)).

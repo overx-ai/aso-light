@@ -230,6 +230,35 @@ class IAPApplyBase:
         return out
 
 
+async def iap_base_territory(
+    client: ASCClient,
+    iap: InAppPurchase,
+    base: IAPApplyBase,
+    todays_entries: list[dict[str, Any]],
+    requested: str | None,
+) -> str:
+    """The alpha-3 ``baseTerritory`` to send with ``todays_entries``.
+
+    Apple derives the price of every territory without one of its own from the base
+    territory, so the one it has stays unless ``requested`` (alpha-2) names another that
+    has a price. An IAP without prices gets the US, or else the first priced territory.
+    """
+    priced = [
+        entry["territory_code"] for entry in todays_entries
+        if entry["territory_code"] in ALPHA2_TO_ALPHA3
+    ]
+    if requested in priced:
+        return ALPHA2_TO_ALPHA3[requested]
+    if base.prices:
+        return await ASCPricingService(client).get_iap_base_territory(iap.asc_iap_id)
+    if not priced:
+        codes = [entry["territory_code"] for entry in todays_entries]
+        raise _refused_schedule(
+            TERRITORY_CODE_UNKNOWN_DETAIL.format(territories=named_territories(codes)),
+        )
+    return ALPHA2_TO_ALPHA3["US" if "US" in priced else priced[0]]
+
+
 async def submit_iap_schedule(
     client: ASCClient,
     iap: InAppPurchase,

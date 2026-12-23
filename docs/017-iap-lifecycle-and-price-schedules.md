@@ -111,6 +111,9 @@ therefore a sync: it also deletes rows, and two prices in effect for one territo
 - A schedule with dates is read back once (`submit_iap_schedule`). `notices` in the response names the changes that
   still apply in a changed territory and those Apple does not list yet. A failed read-back is a notice, not an error,
   because Apple has already changed. That Apple honours the dates is documented but not confirmed on a live IAP.
+- The base territory stays the one the IAP has at Apple, unless the request names another that has a price
+  (`iap_base_territory`). Apple derives the price of every territory without one of its own from it ([bug 072](bugs/072-iap-apply-with-nothing-accepted-still-replaces-the-schedule.md)).
+- An apply in which every price is skipped or fails writes nothing. It is still saved as a version.
 - A price in a territory missing from our `territories` table cannot be re-submitted, so the apply is refused
   with a 502 that names the code. An explicit sync logs a warning and continues.
 - Territories and price points always come from Apple, but the amount of a price point already stored locally

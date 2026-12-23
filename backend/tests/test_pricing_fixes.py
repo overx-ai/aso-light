@@ -329,6 +329,10 @@ def _patch_asc(monkeypatch, *, live_schedule: list[dict]) -> list[dict]:
     monkeypatch.setattr(
         PricePointCache, "get_with_price_point_ids", _tiers,
     )
+    async def _base(self, iap_id):
+        return "USA"
+
+    monkeypatch.setattr(ASCPricingService, "get_iap_base_territory", _base)
     monkeypatch.setattr(ASCPricingService, "set_iap_price", _set)
     return submitted
 

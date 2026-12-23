@@ -1027,6 +1027,23 @@ class ASCPricingService:
         except ValueError as exc:
             raise _unreadable_iap_schedule() from exc
 
+    async def get_iap_base_territory(self, iap_id: str) -> str:
+        """Alpha-3 territory from which Apple derives the prices the schedule leaves out.
+
+        ``GET /v1/inAppPurchasePriceSchedules/{id}/baseTerritory``; the IAP must have prices.
+        """
+        schedule = await self._get_iap_schedule_page(
+            f"{self.base_v2}/inAppPurchases/{iap_id}/iapPriceSchedule"
+        )
+        try:
+            schedule_id = schedule["data"]["id"]
+            territory = await self._get_iap_schedule_page(
+                f"/inAppPurchasePriceSchedules/{schedule_id}/baseTerritory"
+            )
+            return territory["data"]["id"]
+        except (KeyError, TypeError) as exc:
+            raise _unreadable_iap_schedule() from exc
+
     async def get_iap_price_schedule(
         self,
         iap_id: str,
