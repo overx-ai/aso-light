@@ -1,7 +1,7 @@
 ---
 id: 108
 title: "A deleted Apple Ads key leaves its metrics and access token behind"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23
@@ -30,7 +30,7 @@ A second way, reproduced too: user A adds a key that Apple rejects. The row is r
 - Both delete paths (REST and MCP) use `delete_with_dependents`, so no metrics or sync history stay behind.
 - The token cache is keyed by the ciphertext of the stored key, which differs for every saved key, instead of the row id. Clearing the token on delete would not have covered rejected keys, nor a sync that is still running and stores the token again. Backlog B-037 is done with it.
 
-**Limits.** Rows left behind by an earlier delete stay, and on SQLite a key that gets that id shows them. A sync that is running while its key is deleted can still write rows.
+**Limits.** Rows left behind by an earlier delete stay, and on SQLite a key that gets that id shows them. On SQLite a delete during a running sync of any key fails with "database is locked" and removes nothing; try again when the sync is done. On PostgreSQL the delete waits for the sync and then removes its rows too (from reading the code). Only a sync that has read the key but not yet written anything when the delete commits can still leave rows, on SQLite.
 
 ## Regression test
 

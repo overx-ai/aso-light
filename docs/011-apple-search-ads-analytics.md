@@ -1,7 +1,7 @@
 ---
 status: current
 created: 2026-06-01
-updated: 2026-08-26
+updated: 2026-12-23
 ---
 
 # 011 - Apple Search Ads Analytics
@@ -34,7 +34,7 @@ Apple Search Ads uses a two-step OAuth2 flow with ES256-signed JWTs:
 ```
 
 Key files:
-- **`backend/app/services/asa/auth.py`** — `get_access_token(cred)`, per-process LRU cache, client_secret TTL 2h
+- **`backend/app/services/asa/auth.py`** — `fetch_access_token(...)`, `AccessTokenCache` (per process, keyed by the stored key, not by its id), client_secret TTL 2h
 - **`backend/app/services/asa/client.py`** — `ASAClient(base_url, access_token, org_id)`, retry/backoff middleware
 
 ## DB Models

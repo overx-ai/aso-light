@@ -121,3 +121,13 @@ def test_access_token_cache_get_set_invalidate():
 
 def test_get_token_cache_returns_singleton():
     assert get_token_cache() is get_token_cache()
+
+
+def test_access_token_cache_drops_expired_tokens_nobody_asks_for():
+    async def go() -> AccessTokenCache:
+        cache = AccessTokenCache()
+        await cache.set("deleted-key", "old", expires_at=time.time() - 1)
+        await cache.set("key", "tok", expires_at=time.time() + 1000)
+        return cache
+
+    assert list(asyncio.run(go())._tokens) == ["key"]

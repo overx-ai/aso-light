@@ -122,7 +122,10 @@ class AccessTokenCache:
     async def set(
         self, stored_key: str, token: str, expires_at: float,
     ) -> None:
+        now = time.time()
         async with self._lock:
+            # Nobody asks again for the token of a deleted or rejected key, so get() never drops it.
+            self._tokens = {k: v for k, v in self._tokens.items() if v[1] > now}
             self._tokens[stored_key] = (token, expires_at)
 
     async def invalidate(self, stored_key: str) -> None:

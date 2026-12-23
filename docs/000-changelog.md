@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — Apple Ads keys leave nothing to the next key (2026-12-23)
+- On SQLite, a new key could show the metrics of a deleted one and use the access token of a deleted or rejected one, even another user's ([bug 108](bugs/108-deleted-apple-ads-key-leaves-metrics-and-token.md)).
+
 ### Fixed — the clone dialog keeps its result (2026-12-23)
 - After a clone the dialog could lose the result and offer the same clone again. It keeps the result, stays open while a clone runs, and refuses an id that was already cloned to ([bug 104](bugs/104-clone-dialog-forgets-a-finished-clone.md)).
 - The second click on a "What to copy" checkbox crashed the page.

@@ -16,7 +16,7 @@ import app.mcp.tools.asa as asa_tools
 from app.api.v1.asa import create_credential, delete_credential
 from app.db.base import Base
 from app.db.session import async_session_factory
-from app.models.asa import ASACredential, ASAMetricDaily, ASASyncOperation
+from app.models.asa import ASAAdGroup, ASACredential, ASAMetricDaily, ASASyncOperation
 from app.models.user import User
 from app.schemas.asa import ASACredentialCreate
 from tests._async_harness import run_async
@@ -52,6 +52,7 @@ def test_a_deleted_key_leaves_no_row_behind(monkeypatch, surface):
 
         async with async_session_factory() as session:
             assert await session.get(ASACredential, credential_id) is None
+            assert await session.get(ASAAdGroup, ad_group_id) is None
             return [
                 str(fk.parent)
                 for table in Base.metadata.tables.values()
@@ -97,9 +98,11 @@ def test_a_key_never_uses_the_token_of_a_rejected_one(monkeypatch):
 
     async def go() -> None:
         await _ensure_schema()
+        async with async_session_factory() as session:
+            last_id = await session.scalar(select(func.max(ASACredential.id))) or 0
         with pytest.raises(HTTPException):
             await add_key("rejected")
-        await add_key("mine")
+        assert await add_key("mine") == last_id + 1, "the rejected key's id was not reused"
 
     run_async(go())
     assert asked_with == ["Bearer token-of-rejected", "Bearer token-of-mine"]
