@@ -99,7 +99,8 @@ async def keyword_suggestions(
     ``country`` is a two-letter storefront code ("us", "de", …) and selects both
     the store and the language of the hints. ``locale`` is a deprecated alias
     ("en_us" → "us") that applies only while ``country`` is left at its "us"
-    default — an explicit ``country`` always wins.
+    default — an explicit ``country`` always wins. An empty list means Apple has no
+    hints; a failed request is an error.
     """
     if not term:
         raise ToolError("term must be non-empty")
@@ -409,8 +410,8 @@ async def score_free_keyword_intel(
     Popularity comes from search-hint prefix depth (0-100, relative, not volume) and is
     replaced by ASA popularity only where ASA is above its floor of 5;
     ``popularity_source`` says which. Difficulty uses the iTunes top 10 (rating counts,
-    titles carrying all the term's words; filler like free/app/best is ignored); it is null when the search
-    failed, which says nothing about the term. ``candidates`` are 1-2-grams mined from those titles and the
+    titles carrying all the term's words; filler like free/app/best is ignored); popularity
+    and difficulty are null when their lookup failed, which says nothing about the term. ``candidates`` are 1-2-grams mined from those titles and the
     app's registered competitors, minus stopwords and the brand token (default: first
     word of the app name). Nothing is tracked or written. Terms are capped per call.
     """
@@ -472,7 +473,8 @@ async def pack_keyword_fields(
     ``name``/``subtitle`` add a planned name/subtitle to that exclusion. Pass
     ``bulk_preview`` to ``metadata_bulk_preview`` to review the diff. ``warnings`` also
     names target locales the app does not have yet, terms packed untranslated because no
-    translation could be had, and terms left out because their App Store search failed.
+    translation could be had, and terms left out because their popularity lookup or App Store
+    search failed.
     """
     cleaned = _clean_terms(terms, MAX_PACK_TERMS)
     storefront = _clean_storefront(storefront)

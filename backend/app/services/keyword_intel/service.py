@@ -76,6 +76,7 @@ async def run_providers(
     by_source: dict[str, int] = {}
     skipped: dict[str, str] = {}
     total = 0
+    failed_lookups = 0
     for factory in factories:
         instance = factory()
         try:
@@ -92,18 +93,21 @@ async def run_providers(
         await instance.after_upsert(session)
         by_source[instance.name] = written
         total += written
+        failed_lookups += instance.failed_lookups
 
     logger.info(
-        "Keyword-intel refresh app=%s wrote=%d by_source=%s skipped=%s",
+        "Keyword-intel refresh app=%s wrote=%d by_source=%s skipped=%s failed_lookups=%d",
         app_id,
         total,
         by_source,
         skipped,
+        failed_lookups,
     )
     return KeywordIntelRefreshOut(
         written_total=total,
         by_source=by_source,
         skipped_sources=skipped,
+        failed_lookups=failed_lookups,
     )
 
 

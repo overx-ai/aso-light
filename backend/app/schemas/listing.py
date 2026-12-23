@@ -25,7 +25,7 @@ class ScoredProposal(ListingProposal):
 
 class BrainstormTerm(BaseModel):
     term: str
-    popularity: int
+    popularity: int | None
     difficulty: int | None
     value: float | None
     popularity_source: str | None = None

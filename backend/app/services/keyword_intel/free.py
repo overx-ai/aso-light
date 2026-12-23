@@ -143,22 +143,23 @@ def results_difficulty(results: Sequence[dict], term: str) -> tuple[int, list[st
     return organic_difficulty([rating_count(r) for r in results], titles, term), titles
 
 
-def blend_popularity(*, asa: int | None, hints: int) -> tuple[int, str]:
+def blend_popularity(*, asa: int | None, hints: int | None) -> tuple[int | None, str | None]:
     if asa is not None and asa > ASA_POPULARITY_FLOOR:
         return asa, POPULARITY_SOURCE_ASA
-    return hints, POPULARITY_SOURCE_HINTS
+    return hints, None if hints is None else POPULARITY_SOURCE_HINTS
 
 
 @dataclass(slots=True)
 class VariantPick:
     best: str
-    score: int
+    score: int | None
     alternatives: list[str] = field(default_factory=list)
     not_searched_here: bool = False
 
 
-def pick_variant(scored: dict[str, int]) -> VariantPick:
-    ranked = sorted(scored.items(), key=lambda kv: -kv[1])
+def pick_variant(scored: dict[str, int | None]) -> VariantPick:
+    """A variant whose lookup failed (``None``) never beats one with a known score."""
+    ranked = sorted(scored.items(), key=lambda kv: (kv[1] is None, -(kv[1] or 0)))
     best, score = ranked[0]
     return VariantPick(
         best=best,
@@ -222,7 +223,8 @@ class FreeKeywordIntel:
         self._suggestions = suggestions or default_suggestions
         self._search = search or default_search
 
-    async def popularity(self, term: str, storefront: str) -> int:
+    async def popularity(self, term: str, storefront: str) -> int | None:
+        """``None`` when a lookup failed: walking on would score the term too low or as unsearched."""
         normalized = term.casefold().strip()
         key = (normalized, storefront.upper())
         cached = _hint_cache.get(key)
@@ -234,12 +236,13 @@ class FreeKeywordIntel:
         for prefix_len in range(1, min(len(normalized), MAX_PREFIX_PROBES) + 1):
             if normalized[prefix_len - 1].isspace():
                 continue
-            hints = [
-                h.casefold().strip()
-                for h in await self._suggestions.get_suggestions(
+            try:
+                found = await self._suggestions.get_suggestions(
                     normalized[:prefix_len], storefront.lower(),
                 )
-            ]
+            except ITunesSearchError:
+                return None
+            hints = [h.casefold().strip() for h in found]
             saw_hints = saw_hints or bool(hints)
             # Apple lists "breathing app" rather than the bare head term "breathing",
             # so a hint that starts with the whole term counts as the term itself.
@@ -253,8 +256,8 @@ class FreeKeywordIntel:
                 )
                 break
 
-        # get_suggestions swallows HTTP errors as []; a walk that saw no hints at all is
-        # most likely an outage, and caching its 0 would mark terms unsearched for a day.
+        # Apple also throttles with an empty answer; a walk that saw no hints at all is most
+        # likely that, and caching its 0 would mark terms unsearched for a day.
         if saw_hints:
             _hint_cache.pop(key, None)
             while len(_hint_cache) >= HINT_CACHE_MAX_ENTRIES:
@@ -313,9 +316,9 @@ class FreeKeywordIntel:
     async def pick_best_variant(self, variants: Sequence[str], locale: str, storefront: str) -> VariantPick:
         storefronts = list(dict.fromkeys([storefront, storefront_for_locale(locale)]))
 
-        async def mean_score(variant: str) -> int:
+        async def mean_score(variant: str) -> int | None:
             scores = [await self.popularity(variant, s) for s in storefronts]
-            return round(statistics.mean(scores))
+            return None if None in scores else round(statistics.mean(scores))
 
         scores = await gather_bounded(variants, mean_score, concurrency=REFRESH_CONCURRENCY)
         return pick_variant(dict(zip(variants, scores)))
@@ -329,8 +332,13 @@ class FreeKeywordIntel:
         found: dict[str, int] = {}
         for seed in seeds:
             prefix = seed.casefold().strip()
-            hints = await self._suggestions.get_suggestions(prefix, storefront.lower())
             seed_score = await self.popularity(prefix, storefront)
+            try:
+                hints = await self._suggestions.get_suggestions(prefix, storefront.lower())
+            except ITunesSearchError:
+                continue
+            if seed_score is None:
+                continue
             for position, hint in enumerate(hints):
                 term = hint.casefold().strip()
                 if (
@@ -387,13 +395,22 @@ class FreeKeywordIntel:
                 for term, p in zip(terms, picks)
             )
             validated = sorted(
-                (p for p in picks if not p.not_searched_here), key=lambda p: -p.score,
+                (p for p in picks if p.score), key=lambda p: -p.score,
             )
-            popularity = {
+            looked_up = {
                 p.best: await self.popularity(p.best, storefront) for p in validated
             }
+            unknown = [
+                term for term, p in zip(terms, picks)
+                if p.score is None or (p.score and looked_up[p.best] is None)
+            ]
+            if unknown:
+                warnings.append(
+                    f"{locale}: popularity lookup failed for {', '.join(unknown)}; left out"
+                )
+            popularity = {term: score for term, score in looked_up.items() if score is not None}
             expansion = await self.seed_expansion(
-                [p.best for p in validated[:SEED_EXPANSION_TOP]], storefront,
+                list(popularity)[:SEED_EXPANSION_TOP], storefront,
                 exclude=set(popularity),
             )
             expansion_out[locale] = list(expansion)
@@ -491,6 +508,17 @@ async def own_listing_terms(
     )
 
 
+def _keep_last_known(row: KeywordIntel, stored: KeywordIntelCache | None) -> None:
+    if stored is None:
+        return
+    if row.volume_score is None:
+        row.volume_score, row.popularity_source = stored.volume_score, stored.popularity_source
+    if row.raw_score is None:
+        row.raw_score = stored.raw_score
+    if row.difficulty_score is None:
+        row.difficulty_score = stored.difficulty_score
+
+
 class FreeIntelProvider(KeywordIntelProvider):
     """Scores the app's tracked keywords in each keyword locale's primary storefront."""
 
@@ -515,9 +543,16 @@ class FreeIntelProvider(KeywordIntelProvider):
         for keyword in keywords:
             by_storefront.setdefault(storefront_for_locale(keyword.locale), []).append(keyword)
 
+        stored = {(row.keyword, row.locale): row for row in (await session.execute(
+            select(KeywordIntelCache).where(
+                KeywordIntelCache.app_id == app_id, KeywordIntelCache.source == SOURCE_NAME,
+            )
+        )).scalars()}
+
         intel = FreeKeywordIntel()
         brand = brand_token(app.name)
         rows: list[KeywordIntel] = []
+        answered = False
         for storefront, group in by_storefront.items():
             result = await intel.score_terms(
                 [k.text for k in group], storefront,
@@ -525,8 +560,7 @@ class FreeIntelProvider(KeywordIntelProvider):
                 brand=brand,
             )
             for keyword, score in zip(group, result.scores):
-                self._hints_by_keyword_id[keyword.id] = score.hints_popularity
-                rows.append(KeywordIntel(
+                row = KeywordIntel(
                     keyword=keyword.text,
                     locale=storefront,
                     source=SOURCE_NAME,
@@ -534,7 +568,17 @@ class FreeIntelProvider(KeywordIntelProvider):
                     difficulty_score=score.difficulty,
                     raw_score=score.hints_popularity,
                     popularity_source=score.popularity_source,
-                ))
+                )
+                if score.hints_popularity is not None:
+                    self._hints_by_keyword_id[keyword.id] = score.hints_popularity
+                if score.hints_popularity is not None or score.difficulty is not None:
+                    answered = True
+                if score.hints_popularity is None or score.difficulty is None:
+                    self.failed_lookups += 1
+                    _keep_last_known(row, stored.get((keyword.text, storefront)))
+                rows.append(row)
+        if rows and not answered:
+            raise ITunesSearchError
         return rows
 
     async def after_upsert(self, session: AsyncSession) -> None:

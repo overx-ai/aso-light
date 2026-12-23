@@ -7,17 +7,17 @@ created: 2026-12-23
 updated: 2026-12-23
 source: bug 068 review
 repo: aso-light
-files: backend/app/services/keywords/suggestions.py, backend/app/services/keyword_intel/free.py, backend/app/services/keyword_intel/niche.py, backend/app/services/listing/service.py, backend/app/schemas/keyword_intel.py, backend/app/schemas/listing.py, backend/app/api/v1/keywords.py, backend/app/mcp/tools/keywords.py, backend/tests/test_keyword_hardening.py
+files: backend/app/services/keywords/suggestions.py, backend/app/services/keyword_intel/free.py, backend/app/services/keyword_intel/niche.py, backend/app/services/keyword_intel/base.py, backend/app/services/keyword_intel/service.py, backend/app/services/listing/service.py, backend/app/schemas/keyword_intel.py, backend/app/schemas/listing.py, backend/app/api/v1/keywords.py, backend/app/mcp/tools/keywords.py, backend/tests/test_keyword_hardening.py, backend/tests/test_listing_optimizer.py, frontend/src/types/index.ts, frontend/src/pages/ListingOptimizer.tsx
 release:
 ---
 
 # BUG 090 - A failed search-hints lookup scores a keyword as popularity 0
 
-> **TL;DR** — When Apple refuses a search-hints request, the keyword gets popularity 0 and can be marked "not searched here", so a good keyword looks worthless. The 0 is also saved. Until fixed: score a keyword with popularity 0 again before you drop it.
+> **TL;DR** — When Apple refused a search-hints request, the keyword got popularity 0 and looked worthless. It is "Unknown" now and is never saved. Zeros saved before stay until the next refresh: score such a keyword again before you drop it.
 
 ## Symptom
 
-From reading the code, not reproduced. Make the hints endpoint return 403 and score terms. Expected: unknown popularity, reported. Actual:
+Reproduced with a fake Apple. Make the hints endpoint return 403 and score terms. Expected: unknown popularity, reported. Actual:
 
 - popularity 0, `not_searched_here`, and in a localization the variant is left out;
 - the free provider writes the 0 to the shared `Keyword.popularity`;
@@ -29,12 +29,14 @@ From reading the code, not reproduced. Make the hints endpoint return 403 and sc
 
 ## Fix
 
-- Raise a dedicated error for a failed request and an unreadable body. A real empty answer stays `[]`.
-- A term with a failed probe has popularity null, is left out of packing and variant picking, and is counted, as `difficulty` is since bug 068.
-- The provider keeps the last known popularity and difficulty when a lookup failed, and reports the number of failures.
-- The suggestions route answers 502, the tool with an error. The niche scan and the digest count the term as skipped.
-- Spec 032 changes the popularity blend next; do this first.
+- `get_suggestions` raises `ITunesSearchError`, the error from bug 068, for a failed request and an unreadable body. The suggestions route answers 502, the tool with an error. A real empty answer stays `[]`.
+- Popularity is null when a lookup failed. The walk stops there: going on could find the term at a longer prefix and score it too low. An Apple Ads popularity still counts.
+- Such a term is left out of a pack, with a warning. A variant with a failed lookup never beats a scored one, is not called "not searched here", and does not replace a stored variant.
+- A provider refresh keeps the last known popularity and difficulty and reports `failed_lookups`. If nothing was answered, the provider is listed in `skipped_sources` with the reason.
+- The brainstorm shows "Unknown", never proposes such a term, and counts it in `unscored`. The niche scan and the digest count it as skipped.
+
+**Known limit.** Apple also throttles with an empty answer and status 200, which looks the same as "no hints". That still gives 0. It is not cached, so scoring again helps.
 
 ## Regression test
 
-In `backend/tests/test_keyword_hardening.py`: a refused hint gives null and never 0, writes nothing to `Keyword.popularity`, and leaves the term out of the pack; an empty 200 still gives 0.
+`backend/tests/test_keyword_hardening.py` (section "Bug 090") and `test_a_term_whose_hints_failed_is_unknown_and_keeps_its_stored_variant` in `backend/tests/test_listing_optimizer.py`.

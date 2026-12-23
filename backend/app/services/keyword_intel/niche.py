@@ -162,7 +162,11 @@ class NicheFinder:
         self._intel = FreeKeywordIntel(suggestions=self._suggestions, search=search or default_search)
 
     async def _long_tail(self, probe: str, country: str) -> list[str]:
-        hints = (h.casefold().strip() for h in await self._suggestions.get_suggestions(probe, country))
+        try:
+            found = await self._suggestions.get_suggestions(probe, country)
+        except ITunesSearchError:
+            return []
+        hints = (h.casefold().strip() for h in found)
         return [t for t in hints if t.startswith(probe) and not is_title_like(t)]
 
     async def candidates(self, seeds: Sequence[str], storefront: str) -> list[str]:
@@ -187,6 +191,9 @@ class NicheFinder:
         async def one(term: str) -> NicheOut | None:
             nonlocal skipped
             popularity = await self._intel.popularity(term, storefront)
+            if popularity is None:
+                skipped += 1
+                return None
             if popularity < NICHE_MIN_POPULARITY:
                 return None
             try:

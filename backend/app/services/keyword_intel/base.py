@@ -49,6 +49,9 @@ class KeywordIntelProvider(ABC):
     #: unique across providers and stable across versions.
     name: str
 
+    #: Keywords whose lookup failed in the last ``fetch``.
+    failed_lookups: int = 0
+
     @abstractmethod
     async def fetch(
         self, *, app_id: int, session: AsyncSession, **kwargs: Any,

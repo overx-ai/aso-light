@@ -106,7 +106,7 @@ function TermTable({
           <Table.Tr key={t.term}>
             <Table.Td>{t.term}</Table.Td>
             <Table.Td>
-              {t.popularity}
+              {t.popularity ?? "Unknown"}
               {t.popularity_source && (
                 <Text span size="xs" c="dimmed" ml={4}>
                   {t.popularity_source}
@@ -254,7 +254,7 @@ function BrainstormResult({
     <Stack gap="sm">
       {result.unscored > 0 && (
         <Alert color="yellow" icon={<IconAlertCircle size={16} />}>
-          The App Store search failed for {result.unscored} term(s), so their difficulty is
+          An App Store lookup failed for {result.unscored} term(s), so their value is
           unknown and none of them is listed as missing. Re-run the brainstorm later.
         </Alert>
       )}

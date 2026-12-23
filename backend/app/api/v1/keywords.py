@@ -116,7 +116,10 @@ async def get_suggestions(
     requests/minute per user: each call fetches Apple from the shared backend IP.
     """
     service = ITunesSuggestionsService()
-    suggestions = await service.get_suggestions(term, country, locale=locale)
+    try:
+        suggestions = await service.get_suggestions(term, country, locale=locale)
+    except ITunesSearchError as exc:
+        raise itunes_http_exception(exc) from exc
     return [KeywordSuggestion(term=s) for s in suggestions]
 
 

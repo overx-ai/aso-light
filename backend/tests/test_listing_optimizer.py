@@ -137,13 +137,26 @@ async def _seed(editable_fields: list[str] = ALL_EDITABLE, de_keywords: str = "d
         return app.id
 
 
+class RefusedHints(FakeSuggestions):
+    """Refuses every probe that starts with ``letter``."""
+
+    def __init__(self, letter: str) -> None:
+        self.letter = letter
+
+    async def get_suggestions(self, term: str, country: str = "us") -> list[str]:
+        if term.startswith(self.letter):
+            raise ITunesSearchError
+        return await super().get_suggestions(term, country)
+
+
 def _service(
     session, app: App, translator: FakeTranslator | None = None, search: FakeSearch | None = None,
+    hints: FakeSuggestions | None = None,
 ) -> ListingOptimizerService:
     return ListingOptimizerService(
         session, app,
         translator=translator or FakeTranslator(),
-        intel=FreeKeywordIntel(FakeSuggestions(), search or FakeSearch()),
+        intel=FreeKeywordIntel(hints or FakeSuggestions(), search or FakeSearch()),
     )
 
 
@@ -187,6 +200,33 @@ def test_a_term_whose_search_failed_is_unknown_and_never_proposed():
             assert out.unscored == 2
         proposed = {c["term"] for c in json.loads(translator.texts[-1])["candidates"]}
         assert proposed and not proposed & {"food diary", "fasting"}
+    run_async(go())
+
+
+def test_a_term_whose_hints_failed_is_unknown_and_keeps_its_stored_variant():
+    async def go():
+        app_id = await _seed()
+        async with async_session_factory() as session:
+            app = await session.get(App, app_id)
+            keyword = Keyword(text=f"fasting {uuid.uuid4().hex[:6]}", locale="en-US")
+            session.add(keyword)
+            await session.flush()
+            session.add(KeywordTracking(app_id=app_id, keyword_id=keyword.id))
+            await session.flush()
+            before = (await _service(session, app).brainstorm()).variants
+            clear_hint_cache()
+            refused = _service(session, app, hints=RefusedHints("f"))
+            fresh = await refused.brainstorm()
+            stored = await refused.stored_brainstorm()
+        for out in (fresh, stored):
+            unknown = {t.term for t in [*out.using, *out.missing] if t.popularity is None}
+            assert "food diary" in unknown
+            assert all(t.value is None for t in out.using if t.term in unknown)
+            assert not unknown & {t.term for t in out.missing}
+            assert out.unscored >= len(unknown)
+        kept = [v for v in before if v.source_term == keyword.text]
+        assert kept and kept == [v for v in stored.variants if v.source_term == keyword.text]
+        assert {v.score for v in fresh.variants if v.source_term == keyword.text} == {None}
     run_async(go())
 
 

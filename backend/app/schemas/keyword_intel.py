@@ -31,14 +31,16 @@ class KeywordIntelRefreshOut(BaseModel):
     written_total: int
     by_source: dict[str, int] = Field(default_factory=dict)
     skipped_sources: dict[str, str] = Field(default_factory=dict)
+    #: Keywords with a failed App Store lookup; they keep their last known values.
+    failed_lookups: int = 0
 
 
 class FreeTermScore(BaseModel):
     term: str
     storefront: str
-    popularity: int
-    popularity_source: str
-    hints_popularity: int
+    popularity: int | None
+    popularity_source: str | None
+    hints_popularity: int | None
     asa_popularity: int | None = None
     difficulty: int | None
 
@@ -99,7 +101,7 @@ class VariantPickOut(BaseModel):
     source_term: str
     locale: str
     best: str
-    score: int
+    score: int | None
     alternatives: list[str] = Field(default_factory=list)
     not_searched_here: bool
 

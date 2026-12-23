@@ -744,7 +744,7 @@ export interface KeywordCoverageItem {
 
 export interface BrainstormTerm {
   term: string;
-  popularity: number;
+  popularity: number | null;
   difficulty: number | null;
   value: number | null;
   popularity_source: string | null;
@@ -754,7 +754,7 @@ export interface VariantPick {
   source_term: string;
   locale: string;
   best: string;
-  score: number;
+  score: number | null;
   alternatives: string[];
   not_searched_here: boolean;
 }

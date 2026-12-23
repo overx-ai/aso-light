@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import plistlib
 from typing import Any
+from xml.parsers.expat import ExpatError
 
 import httpx
 
@@ -13,6 +14,7 @@ from app.data.storefronts import (
     normalize_country,
     storefront_header,
 )
+from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.keywords.throttle import itunes_throttle
 
 logger = logging.getLogger(__name__)
@@ -53,7 +55,10 @@ class ITunesSuggestionsService:
                 stored client calls keep working. ``en_us`` → ``us``.
 
         Returns:
-            List of suggested keyword strings.
+            List of suggested keyword strings; empty when Apple has none.
+
+        Raises:
+            ITunesSearchError: Apple gave no usable answer.
         """
         selected = country
         if locale is not None:
@@ -85,17 +90,16 @@ class ITunesSuggestionsService:
                     headers={"X-Apple-Store-Front": header},
                 )
                 response.raise_for_status()
-            except httpx.HTTPError:
+            except httpx.HTTPError as exc:
                 logger.warning(
                     "iTunes hints API request failed for term=%r country=%r",
                     term,
                     resolved_country,
                 )
-                return []
+                raise ITunesSearchError from exc
 
-            data = self._parse_response(response)
             suggestions: list[str] = []
-            for item in data.get("hints", []):
+            for item in self._parse_hints(response):
                 if isinstance(item, dict):
                     value = item.get("term", "")
                     if value:
@@ -117,18 +121,20 @@ class ITunesSuggestionsService:
             return suggestions
 
     @staticmethod
-    def _parse_response(response: httpx.Response) -> dict[str, Any]:
+    def _parse_hints(response: httpx.Response) -> list[Any]:
         """Decode the hints response, handling both JSON and Apple's plist XML."""
         body = response.content
-        if not body:
-            return {}
         try:
-            return response.json()
+            data = response.json()
         except ValueError:
-            pass
-        try:
-            parsed = plistlib.loads(body)
-        except (plistlib.InvalidFileException, ValueError, TypeError):
-            logger.warning("iTunes hints API returned unparseable body (%d bytes)", len(body))
-            return {}
-        return parsed if isinstance(parsed, dict) else {}
+            try:
+                data = plistlib.loads(body)
+            except (plistlib.InvalidFileException, ValueError, TypeError, ExpatError) as exc:
+                logger.warning("iTunes hints API returned unparseable body (%d bytes)", len(body))
+                raise ITunesSearchError from exc
+        # Apple also says "no hints" with a bare empty array.
+        hints = data.get("hints", []) if isinstance(data, dict) else data
+        if not isinstance(hints, list) or (hints and hints is data):
+            logger.warning("iTunes hints API returned an unusable body (%d bytes)", len(body))
+            raise ITunesSearchError
+        return hints

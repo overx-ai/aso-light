@@ -114,7 +114,7 @@ KEYWORDS_FIELD = "keywords"
 
 def _term_out(score: FreeTermScore) -> BrainstormTerm:
     value: float | None = None
-    if score.difficulty is not None:
+    if score.popularity is not None and score.difficulty is not None:
         value = round(PackCandidate(score.term, score.popularity, score.difficulty).value, 2)
     return BrainstormTerm(
         term=score.term,
@@ -136,7 +136,7 @@ def _row_value(row: KeywordIntelCache) -> float | None:
 def _row_out(row: KeywordIntelCache) -> BrainstormTerm:
     return BrainstormTerm(
         term=row.keyword,
-        popularity=row.volume_score or 0,
+        popularity=row.volume_score,
         difficulty=row.difficulty_score,
         value=_row_value(row),
         popularity_source=row.popularity_source,
@@ -149,7 +149,7 @@ def _variant_out(row: KeywordIntelCache) -> VariantPickOut:
         source_term=row.keyword,
         locale=row.locale,
         best=extra.get("best", row.keyword),
-        score=row.volume_score or 0,
+        score=row.volume_score,
         alternatives=extra.get("alternatives", []),
         not_searched_here=bool(extra.get("not_searched_here")),
     )
@@ -257,7 +257,7 @@ class ListingOptimizerService:
         seed_list = sorted(seeds, key=lambda t: (-len(t.split()), t))[:BRAINSTORM_MAX_SEEDS]
         seed_scores = await self.intel.score_terms(seed_list, storefront, asa_popularity=asa, brand=brand)
         validated = sorted(
-            (s for s in seed_scores.scores if s.popularity > 0), key=lambda s: -s.popularity,
+            (s for s in seed_scores.scores if s.popularity), key=lambda s: -s.popularity,
         )
         expansion = await self.intel.seed_expansion(
             [s.term for s in validated[:SEED_EXPANSION_TOP]], storefront, exclude=using,
@@ -271,7 +271,7 @@ class ListingOptimizerService:
         using_terms = sorted((_term_out(s) for s in seed_scores.scores), key=_by_value)
         scored = sorted((_term_out(s) for s in candidate_scores.scores), key=_by_value)
         searched = [*using_terms, *scored]
-        unscored = sum(t.difficulty is None for t in searched)
+        unscored = sum(t.value is None for t in searched)
         if searched and unscored == len(searched):
             raise ITunesSearchError
         missing = [
@@ -380,6 +380,7 @@ class ListingOptimizerService:
         await self.session.flush()
 
     async def store_variants(self, picks: Sequence[VariantPickOut]) -> None:
+        """A pick without a score comes from a failed lookup and must not replace a stored one."""
         await upsert_intel(self.session, self.app.id, [
             KeywordIntel(
                 keyword=p.source_term, locale=p.locale, source=VARIANT_SOURCE,
@@ -390,7 +391,7 @@ class ListingOptimizerService:
                     "not_searched_here": p.not_searched_here,
                 },
             )
-            for p in picks
+            for p in picks if p.score is not None
         ])
         await self.session.flush()
 
@@ -421,7 +422,7 @@ class ListingOptimizerService:
             source_locale=await self._source_locale(storefront),
             using=sorted(by_status.get(STATUS_USING, []), key=_by_value),
             missing=sorted(by_status.get(STATUS_MISSING, []), key=_by_value),
-            unscored=sum(row.difficulty_score is None for row in rows),
+            unscored=sum(_row_value(row) is None for row in rows),
             variants=[_variant_out(r) for r in await self._variant_rows()],
         )
 

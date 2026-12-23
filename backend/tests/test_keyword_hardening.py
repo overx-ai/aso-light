@@ -7,6 +7,7 @@ Covers:
 * I3 — ranking refresh caps (keyword x territory) work and bounds concurrency.
 * M5 — ``add_competitor`` rejects a non-numeric ``asc_app_id``.
 * Bug 068 — a failed iTunes request is reported, never read as "no results".
+* Bug 090 — the same for search hints: never read as popularity 0.
 
 Backend convention: keep the pytest entrypoint sync and drive coroutines via
 ``asyncio.run`` (see ``tests/conftest.py``).
@@ -30,11 +31,13 @@ from sqlalchemy import select
 
 import app.api.v1.keywords as rest_keywords_module
 import app.services.keywords.itunes_search as itunes_module
+import app.services.keywords.suggestions as suggestions_module
 from app.api.v1.clash import app_clash
 from app.api.v1.keywords import (
     COMPETITOR_KEYWORD_CAP,
     add_competitor as rest_add_competitor,
     check_competitor_keywords as rest_check_competitor_keywords,
+    get_suggestions as rest_get_suggestions,
     refresh_keyword_rankings,
     search_keywords,
 )
@@ -48,6 +51,7 @@ from app.models.app import App
 from app.models.competitor import CompetitorApp
 from app.models.credential import ASCCredential
 from app.models.keyword import Keyword, KeywordRanking, KeywordTracking
+from app.models.keyword_intel import KeywordIntelCache
 from app.models.personal_access_token import PersonalAccessToken
 from app.models.territory import Territory
 from app.models.user import User
@@ -55,8 +59,9 @@ from app.models.visibility import KeywordVisibilityWatch
 from app.schemas.keyword import CompetitorCreate
 from app.services.idea_digest import SEARCH_MAX_CONSECUTIVE_FAILURES, PacedSearch
 from app.services.keyword_intel.asa_recommendations import _normalize_popularity
-from app.services.keyword_intel.free import FreeKeywordIntel, clear_hint_cache
+from app.services.keyword_intel.free import FreeIntelProvider, FreeKeywordIntel, clear_hint_cache
 from app.services.keyword_intel.niche import NicheFinder
+from app.services.keyword_intel.service import run_providers
 from app.services.keywords.tracker import (
     MAX_RANKING_CHECKS,
     KeywordRankingTracker,
@@ -398,6 +403,7 @@ def itunes(monkeypatch):
         return None
 
     monkeypatch.setattr(itunes_module, "itunes_throttle", no_throttle)
+    monkeypatch.setattr(suggestions_module, "itunes_throttle", no_throttle)
     clear_hint_cache()
 
     def install(handler: ITunesHandler) -> list[httpx.Request]:
@@ -593,3 +599,129 @@ def test_refused_niche_scan_stops_searching_and_finds_nothing(itunes):
     assert out.niches == []
     assert out.skipped == len(seeds)
     assert len(requests) == SEARCH_MAX_CONSECUTIVE_FAILURES
+
+
+# ---------------------------------------------------------------------------
+# Bug 090 — a failed hints request is unknown popularity, never 0
+# ---------------------------------------------------------------------------
+
+
+def _hints_for(*failing: str, failure: ITunesHandler = _refused) -> ITunesHandler:
+    """Hints name every asked prefix itself; probes of a ``failing`` term fail. Searches work."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host != "search.itunes.apple.com":
+            return _serp("1")
+        probe = request.url.params["term"]
+        if any(term.startswith(probe) for term in failing):
+            return failure(request)
+        return httpx.Response(200, json={"hints": [{"term": probe}]})
+
+    return handler
+
+
+def _empty_body(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200)
+
+
+@pytest.mark.parametrize("failure", [_refused, _not_json, _empty_body, _timeout])
+def test_a_failed_hint_is_unknown_popularity(itunes, failure):
+    itunes(_hints_for("bad", failure=failure))
+    out = asyncio.run(FreeKeywordIntel().score_terms(["good", "bad"], "US", asa_popularity={}))
+    good, bad = out.scores
+    assert good.popularity == good.hints_popularity == 25
+    assert (bad.popularity, bad.hints_popularity, bad.popularity_source) == (None, None, None)
+    asa = asyncio.run(FreeKeywordIntel().score_terms(["bad"], "US", asa_popularity={"bad": 40}))
+    assert (asa.scores[0].popularity, asa.scores[0].popularity_source) == (40, "asa")
+
+
+@pytest.mark.parametrize("body", [
+    b'{"hints": []}', b'<?xml version="1.0"?><plist version="1.0"><array/></plist>',
+])
+def test_an_empty_hints_answer_is_popularity_zero(itunes, body):
+    itunes(lambda request: httpx.Response(200, content=body))
+    assert asyncio.run(FreeKeywordIntel().popularity("sleep", "US")) == 0
+
+
+def test_failed_suggestions_are_an_error_with_fixed_text(itunes, monkeypatch):
+    itunes(_refused)
+
+    async def go() -> None:
+        with pytest.raises(HTTPException) as caught:
+            await rest_get_suggestions("sleep", "us", None, {"user_id": 1})
+        assert caught.value.status_code == 502
+        assert caught.value.detail == itunes_module.ITUNES_UNAVAILABLE_DETAIL
+        text = await _call_tool(monkeypatch, 1, "keywords_suggestions", {"term": "sleep"})
+        assert text == itunes_module.ITUNES_UNAVAILABLE_DETAIL
+
+    asyncio.run(go())
+
+
+def test_pack_leaves_out_a_term_whose_hints_failed(itunes):
+    itunes(_hints_for("bad", "malo"))
+
+    async def variants(term: str, _locale: str) -> list[str]:
+        return {"good": ["hola", "malo"], "bad": ["malo"]}[term]
+
+    out = asyncio.run(FreeKeywordIntel().build_pack(
+        terms=["good", "bad"], storefront="US", source_locale="en-US", locales=["en-US", "es-MX"],
+        variants_for=variants, names_by_locale={}, subtitles_by_locale={},
+    ))
+    assert out.values_by_locale == {"en-US": "good", "es-MX": "hola"}
+    assert {(p.locale, p.source_term): (p.best, p.score is None, p.not_searched_here) for p in out.picks} == {
+        ("en-US", "good"): ("good", False, False),
+        ("en-US", "bad"): ("bad", True, False),
+        ("es-MX", "good"): ("hola", False, False),
+        ("es-MX", "bad"): ("malo", True, False),
+    }
+    assert out.warnings == [
+        "en-US: popularity lookup failed for bad; left out",
+        "es-MX: popularity lookup failed for bad; left out",
+    ]
+
+
+def test_provider_keeps_the_last_known_values_of_a_failed_lookup(itunes):
+    async def go() -> None:
+        await _ensure_schema()
+        seeded = await _seed_app_with_keywords(2)
+
+        async def refresh():
+            clear_hint_cache()
+            async with async_session_factory() as session:
+                out = await run_providers(session, seeded["app_id"], provider=FreeIntelProvider.name)
+                await session.commit()
+                rows = (await session.execute(
+                    select(Keyword.text, Keyword.popularity, KeywordIntelCache.volume_score,
+                           KeywordIntelCache.difficulty_score, KeywordIntelCache.popularity_source)
+                    .join(KeywordTracking, KeywordTracking.keyword_id == Keyword.id)
+                    .outerjoin(KeywordIntelCache, KeywordIntelCache.keyword == Keyword.text)
+                    .where(KeywordTracking.app_id == seeded["app_id"])
+                    .order_by(Keyword.text)
+                )).all()
+                return out, {text: tuple(rest) for text, *rest in rows}
+
+        itunes(_hints_for())
+        out, known = await refresh()
+        assert out.failed_lookups == 0
+        failing = max(known)
+        assert all(None not in values for values in known.values())
+
+        itunes(lambda request: (
+            _refused(request) if request.url.params["term"] == failing
+            else _hints_for()(request)
+        ))
+        out, after = await refresh()
+        assert (out.failed_lookups, out.skipped_sources) == (1, {})
+        assert after == known
+
+        itunes(_refused)
+        out, after = await refresh()
+        assert out.skipped_sources == {FreeIntelProvider.name: itunes_module.ITUNES_UNAVAILABLE_DETAIL}
+        assert after == known
+
+    asyncio.run(go())
+
+
+def test_niche_scan_counts_a_failed_hint_as_skipped(itunes):
+    itunes(_refused)
+    out = asyncio.run(NicheFinder().scan(["bad"], "US"))
+    assert (out.niches, out.skipped) == ([], 1)

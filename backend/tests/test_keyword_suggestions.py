@@ -26,6 +26,7 @@ from app.data.storefronts import (
     storefront_header,
 )
 from app.data.territories import TERRITORIES
+from app.services.keywords.itunes_search import ITunesSearchError
 from app.services.keywords.suggestions import ITunesSuggestionsService
 from tests._async_harness import run_async
 
@@ -92,8 +93,7 @@ def test_storefront_ids_are_unique_and_plausible():
 def _require_network() -> None:
     """Skip (not fail) when Apple is unreachable.
 
-    ``get_suggestions`` swallows transport errors and returns ``[]``, so an
-    offline run would otherwise look like a regression.
+    An offline run would otherwise look like a regression.
     """
     try:
         httpx.get(ITunesSuggestionsService.HINTS_URL, timeout=5.0)
@@ -114,7 +114,10 @@ def _hints_or_skip(term: str, **kwargs) -> list[str]:
     already pinned offline by ``test_header_is_sent_per_storefront``, so a CI
     box that Apple is throttling loses nothing but this corroboration.
     """
-    hints = run_async(ITunesSuggestionsService().get_suggestions(term, **kwargs))
+    try:
+        hints = run_async(ITunesSuggestionsService().get_suggestions(term, **kwargs))
+    except ITunesSearchError:
+        pytest.skip("iTunes refused the hints request")
     if not hints:
         pytest.skip(f"iTunes returned no hints for {term!r} {kwargs} — likely rate-limited")
     return hints
