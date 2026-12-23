@@ -1,14 +1,14 @@
 ---
 status: current
 created: 2026-06-01
-updated: 2026-06-01
+updated: 2026-12-23
 ---
 
 # 012 - Growth Recommendations Advisor
 
-> **TL;DR** — A prioritized recommendation feed built by cross-referencing metadata,
-> keywords, paid search, reviews and pricing. Pure signal-based rules with evidence keys
-> and deep links — no AI generation. Exposed over MCP as `growth_recommendations`.
+> **TL;DR** — An audit score per country with the fixes that gain most, and a feed that lists the
+> best of them with pricing advice. Rules on stored data only, no AI. MCP: `aso_aso_check` and
+> `growth_recommendations`.
 
 **Prerequisites**: [003 - Keyword Analysis](003-keyword-analysis.md), [006 - Metadata Editor + Cross-Loc](006-metadata-editor.md), [009 - Reviews Theme Classifier](009-reviews-theme-classifier.md), [010 - Keyword Intelligence](010-keyword-intelligence.md), [011 - Apple Search Ads Analytics](011-apple-search-ads-analytics.md)
 **Related**: [001 - Pricing System](001-pricing-system.md)
@@ -43,11 +43,12 @@ One score for the home store of each language the app has. It is our own estimat
 ### Top fixes
 
 At most five per country, at most three per rule, the highest gain first. Gain = popularity × (1 − difficulty) of the keywords covered.
+An unknown difficulty counts as 0 here, and is left out of the Competition part.
 
 | Code | Fix |
 |---|---|
 | `keyword-room` | A complete new keyword field: the old one without waste, filled with whole tracked keywords while they fit 100 characters |
-| `extra-locale` | Another language the store reads without keywords yet, filled with what is left. Never `en-GB`: about 120 stores show it as their main text |
+| `extra-locale` | Another language the store reads without keywords yet, filled with what is left. Never `en-GB`, which 115 stores show as their main text, and never the language of a larger market (`en-US` for Japan) |
 | `term-not-covered` | A keyword with searches for which no room is left |
 
 Nothing is applied. While `keywords_editable` is false, the field changes only with a new version.
@@ -55,7 +56,8 @@ Nothing is applied. While `keywords_editable` is false, the field changes only w
 ### Checks per locale
 
 Empty, over-long and underused fields, bad or missing links, and for the keyword field: `kw-duplicate`, `kw-redundant` (already in name or
-subtitle), `kw-spaces`, `kw-filler`, `kw-repeated-locale` (a store reads the word twice, in two of its languages). Hints of severity
+subtitle), `kw-spaces`, `kw-filler`, `kw-repeated-locale` (a store reads the word twice, in two of its languages; only
+for languages that `extra-locale` could suggest there). Hints of severity
 `info` can be hidden in the browser; one comes back when its text changes.
 
 ## Growth Advisor
@@ -66,7 +68,7 @@ subtitle), `kw-spaces`, `kw-filler`, `kw-repeated-locale` (a store reads the wor
 
 | Rule | Category | Fires when |
 |---|---|---|
-| `listing_recommendations` | keywords | A country has an audit fix: its best one, for up to three countries, larger markets first |
+| `listing_recommendations` | keywords | A country has an audit fix: its best one, for up to three countries, ordered by gain × market size |
 | `LocalizedUsdPricingRule` | pricing | Stores with much lower income pay the same USD price as the US |
 | `MissingPricingCacheRule` | pricing | A product has no stored prices |
 

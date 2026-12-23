@@ -34,7 +34,12 @@ import {
   useAsoCheck,
   usePaidOrganicJoin,
 } from "@/lib/hooks";
-import { canDismiss, issueKey, visibleIssues } from "@/lib/dismissedIssues";
+import {
+  canDismiss,
+  issueKey,
+  parseDismissed,
+  visibleIssues,
+} from "@/lib/dismissedIssues";
 import type {
   AsoCheckOut,
   AsoCountryScore,
@@ -283,6 +288,7 @@ export default function AsoCheckPage() {
   const [dismissed, setDismissed] = useLocalStorage<string[]>({
     key: `aso_dismissed_${appId}`,
     defaultValue: [],
+    deserialize: parseDismissed,
   });
   const issues = useMemo(
     () => visibleIssues(auditQuery.data?.items ?? [], dismissed),

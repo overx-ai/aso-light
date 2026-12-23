@@ -1,10 +1,10 @@
 ---
 id: 035
 title: "0-100 audit score per country with the top fixes"
-status: approved
+status: done
 priority: p1
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 repo: aso-light
 release:
 story:
@@ -15,7 +15,7 @@ tasks: []
 
 # 035 - 0-100 audit score per country with the top fixes
 
-> **TL;DR** — Will turn the audit from a list of field checks into a score per country, made of rankings, listing and competition, with the few fixes that gain most. It reads saved data only. Nothing to do.
+> **TL;DR** — The ASO Check page scores each country 0-100 from rankings, listing and competition, and names up to five fixes that gain most, most of them a complete new keyword field to copy. It reads stored data only. The market weights are rough tiers of our own.
 
 ## Requirements
 
@@ -51,17 +51,17 @@ tasks: []
 
 | ID | Description | Agent | Depends On | Status | Files |
 |---|---|---|---|---|---|
-| T1 | New rules and top fixes | dev | - | pending | backend/app/services/aso_check/audit.py |
-| T2 | Score module, REST and MCP output | dev | T1 | pending | backend/app/services/aso_check/score.py, backend/app/schemas/aso_check.py, backend/app/api/v1/aso_check.py, backend/app/mcp/tools/aso.py |
-| T3 | Growth evaluator for top fixes | dev | T2 | pending | backend/app/services/growth/recommendations.py |
-| T4 | Score cards and fixes on the audit page | dev | T2 | pending | frontend/src/pages/AsoCheckPage.tsx, frontend/src/types/index.ts |
-| T5 | Tests and docs | test-writer | T2 | pending | backend/tests/test_aso_score.py, docs/012-growth-recommendations.md |
+| T1 | New rules and top fixes | dev | - | done | backend/app/services/aso_check/audit.py |
+| T2 | Score module, REST and MCP output | dev | T1 | done | backend/app/services/aso_check/score.py, backend/app/schemas/aso_check.py, backend/app/api/v1/aso_check.py, backend/app/mcp/tools/aso.py |
+| T3 | Growth evaluator for top fixes | dev | T2 | done | backend/app/services/growth/recommendations.py |
+| T4 | Score cards and fixes on the audit page | dev | T2 | done | frontend/src/pages/AsoCheckPage.tsx, frontend/src/types/index.ts |
+| T5 | Tests and docs | test-writer | T2 | done | backend/tests/test_aso_score.py, docs/012-growth-recommendations.md |
 
 ## Acceptance Criteria
 
-- [ ] An app with no ranks gets a score from the remaining parts, labelled partial
-- [ ] A word repeated in `en-US` and `es-MX` is reported once for the US
-- [ ] Suggested keywords always fit the 100-character limit
-- [ ] The page makes no outside calls
-- [ ] All tests passing
-- [ ] Code review clean
+- [x] An app with no ranks gets a score from the remaining parts, labelled partial
+- [x] A word repeated in `en-US` and `es-MX` is reported once for the US
+- [x] Suggested keywords always fit the 100-character limit
+- [x] The page makes no outside calls
+- [x] All tests passing
+- [x] Code review clean

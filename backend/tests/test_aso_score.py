@@ -12,6 +12,7 @@ from app.db.session import async_session_factory
 from app.mcp.server import mcp
 from app.models.metadata import AppMetadataLocalization, AppMetadataState
 from app.services.aso_check.score import Listing, Market, evaluate
+from app.services.aso_check.service import _markets
 from app.services.growth.recommendations import GrowthRecommendationService
 from app.services.keyword_intel.tokenize import holds, terms
 from app.services.keywords.tracked import CountryTerm
@@ -81,6 +82,22 @@ def test_a_filler_word_of_a_tracked_term_stays():
     assert fix.value == "the,mind,yoga"
 
 
+def test_the_new_field_keeps_the_spelling_and_every_covered_keyword():
+    tracked = [_term("瞑想app", 90), _term("Fußball", 80), _term("l'eau", 70), _term("🧘", 60)]
+    result = evaluate(_market(*tracked, keywords="瞑想,app"))
+    assert [(f.code, f.value) for f in result.fixes] == [("keyword-room", "瞑想,app,Fußball,l'eau")]
+    assert result.uncovered == 2
+
+
+def test_extra_space_never_costs_a_larger_market():
+    def markets(*locales: str) -> dict[str, Market]:
+        return {m.country: m for m in _markets({code: Listing(code) for code in locales}, {}, {})}
+
+    assert markets("ja")["JP"].empty_locales == []
+    assert markets("en-US")["US"].empty_locales[0] == "es-MX"
+    assert markets("bn-BD", "hi")["IN"].main.locale == "hi"
+
+
 def test_extra_locale_takes_only_what_the_main_field_has_no_room_for():
     tracked = [_term("yoga", 80), _term("breathing", 60)]
     full = "k" * 95
@@ -133,6 +150,8 @@ def test_a_word_in_two_locales_of_a_store_is_reported_once_for_it(offline):
         world = await _world()
         await _listing(world, {
             "en-US": ("Calm", "Sleep", "yoga,relax"), "es-MX": ("Calma", "Dormir", "yoga,respirar"),
+            # Mexico reads en-GB too, but that is no extra space for it.
+            "en-GB": ("Calm", "Sleep", "yoga"),
         })
         out = await _check(world)
         repeats = [i for i in out.items if i.code == "kw-repeated-locale"]
@@ -164,6 +183,7 @@ def test_countries_rest_mcp_and_growth_agree(offline, monkeypatch):
             {"keyword": "calm", "store": "us", "popularity": 60, "difficulty": 40, "rank": 1},
             {"keyword": "yoga", "store": "us", "popularity": 50, "difficulty": 20, "rank": 1000},
             {"keyword": "schlaf", "store": "de", "popularity": 30, "difficulty": 10},
+            {"keyword": "ruhig", "store": "de", "popularity": 10, "difficulty": 10},
             {"keyword": "unknown", "store": "de"},
         )
         out = await _check(world)
@@ -184,7 +204,7 @@ def test_countries_rest_mcp_and_growth_agree(offline, monkeypatch):
 
         async with async_session_factory() as session:
             tips = await GrowthRecommendationService(session).recommendations_for_app(world.app_id)
-        [tip] = [t for t in tips if t.category == "keywords"]
-        assert tip.title.endswith(us.name) and tip.cta_path == f"/apps/{world.app_id}/aso-check"
+        assert [t.title.removeprefix("Cover more searches in ") for t in tips] == [us.name, de.name]
+        assert tips[0].cta_path == f"/apps/{world.app_id}/aso-check"
 
     run_async(go())

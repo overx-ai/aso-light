@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,23 +26,35 @@ from app.services.metadata.coloring import fields_by_locale
 # The new text of an extra locale also replaces what other stores show their readers. A locale that
 # is the main language of more stores than this (en-GB) is too much to give away for keywords.
 MAX_STORES_OF_EXTRA_LOCALE = 25
+_STORES_LED_BY = Counter(main_locale(country) for country in STOREFRONT_LOCALES)
+
+
+def _is_extra_space(locale: str, country: str) -> bool:
+    """Whether ``country`` may use the locale for its own keywords: never one that leads many stores,
+    or a larger market (en-US for Japan)."""
+    return (
+        _STORES_LED_BY[locale] <= MAX_STORES_OF_EXTRA_LOCALE
+        and market_weight(storefront_for_locale(locale)) <= market_weight(country)
+    )
 
 
 def _markets(
     listings: dict[str, Listing], tracked: dict[str, list[CountryTerm]], names: dict[str, str],
 ) -> list[Market]:
-    stores_led_by = Counter(main_locale(country) for country in STOREFRONT_LOCALES)
+    locales_by_home: dict[str, list[str]] = defaultdict(list)
+    for locale in sorted(listings):
+        locales_by_home[storefront_for_locale(locale)].append(locale)
     markets = []
-    for country in dict.fromkeys(map(storefront_for_locale, sorted(listings))):
-        homes = [locale for locale in sorted(listings) if storefront_for_locale(locale) == country]
-        main = min(homes, key=lambda locale: locale != main_locale(country))
+    for country, homes in locales_by_home.items():
+        preferred = (main_locale(country), *AUTO_PACK_LOCALES.get(country, ()))
+        main = next((locale for locale in preferred if locale in homes), homes[0])
         read = [locale for locale in get_indexed_locales_for_territory(country) if locale != main]
         markets.append(Market(
             country, names.get(country, country), main=listings[main],
             others=[listings[locale] for locale in read if locale in listings],
             empty_locales=[
                 locale for locale in AUTO_PACK_LOCALES.get(country, read)
-                if locale in read and stores_led_by[locale] <= MAX_STORES_OF_EXTRA_LOCALE
+                if locale in read and _is_extra_space(locale, country)
                 and not (locale in listings and listings[locale].keywords)
             ],
             terms=tracked.get(country, []),
@@ -66,7 +78,8 @@ async def check_listing(session: AsyncSession, app_id: int) -> AsoCheckOut:
         versions=[r for r in rows if r.kind == "version"],
     )
     for market in markets:
-        issues += repeated_between_locales(market.name, [market.main, *market.others])
+        spare = [listing for listing in market.others if _is_extra_space(listing.locale, market.country)]
+        issues += repeated_between_locales(market.name, [market.main, *spare])
     severities = Counter(issue.severity for issue in issues)
 
     countries = sorted(

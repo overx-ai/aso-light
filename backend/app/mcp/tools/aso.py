@@ -16,8 +16,9 @@ async def aso_check_tool(app_id: int) -> AsoCheckOut:
     country whose language the app has: ``score`` from rankings (40), listing (40) and competition
     (20), our own estimate. Parts in ``missing`` are unknown and left out, not 0. ``fixes`` holds up
     to five, the most valuable first. A fix with ``value`` gives the complete new keyword field,
-    checked to fit: show it to the user, then use ``metadata_update_locale``. Nothing is applied
-    here. While ``keywords_editable`` is false, the keyword field changes only with a new version.
+    checked to fit: show it to the user, then use ``metadata_update_locale`` with kind ``version``.
+    A locale that the app does not have yet needs ``metadata_create_locale`` instead. Nothing is
+    applied here. While ``keywords_editable`` is false, the keyword field changes only with a new version.
     ``items`` lists empty fields, length, wasted characters and bad links per locale.
     For current values run ``metadata_sync`` and ``keywords_refresh_rankings`` first;
     ``unchecked`` counts keywords without a popularity.

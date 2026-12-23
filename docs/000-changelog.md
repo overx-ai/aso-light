@@ -12,6 +12,13 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Added — audit score per country (2026-12-23)
+- ASO Check scores each country 0-100 from rankings, listing and competition, and names the fixes that gain most, with a complete keyword field to copy. New checks: spaces next to commas, filler words, words that a store reads twice. Hints can be hidden. The Growth page shows the best fixes ([spec 035](specs/035-audit-score-per-country.md)).
+- The check "tracked keyword not placed" is gone: it compared every keyword with every language. The fixes per country replace it.
+
+### Fixed — suggestions repeated words of a Japanese name (2026-12-23)
+- The optimizer, the proposal score and the audit find a keyword inside a name written without spaces ([bug 116](bugs/116-packer-and-proposals-miss-words-inside-unspaced-text.md)).
+
 ### Added — ranks in each keyword's own country (2026-12-23)
 - A rank refresh checks each keyword in the home store of its language, the longest unchecked first, and stores the competitors' ranks, popularity and difficulty from the same search. The Keywords page has a country filter, movers, the best rival and a visibility score per country ([spec 034](specs/034-country-rank-tracking-with-rivals.md)).
 - New: `GET /apps/{id}/keywords/visibility`, MCP `keywords_visibility`. `keywords_list_for_app` returns 100 rows per call and `listing_gaps` 20 keywords; both take `limit` and `offset`.

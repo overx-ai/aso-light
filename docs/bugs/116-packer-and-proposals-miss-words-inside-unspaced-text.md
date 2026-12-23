@@ -1,7 +1,7 @@
 ---
 id: 116
 title: "Suggested fields repeat words that a Japanese name already holds"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
 updated: 2026-12-23
@@ -13,7 +13,7 @@ release:
 
 # BUG 116 - Suggested fields repeat words that a Japanese name already holds
 
-> **TL;DR** — For Japanese, Chinese, Thai, Korean, Arabic and Hebrew, the optimizer can suggest a keyword that is already inside the app name, and show that as a gain. Until fixed, remove such terms from a suggested field.
+> **TL;DR** — For Japanese, Chinese, Thai, Korean, Arabic and Hebrew, the optimizer could suggest a keyword that is already inside the app name, and show that as a gain. Now the audit, the proposal score and the packer look inside such names, like the coverage view.
 
 ## Symptom
 
@@ -31,10 +31,9 @@ These three compare plain `words()`, where a text without spaces is one long wor
 
 ## Fix
 
-- Move `_terms` and `_holds` from `metadata/coloring.py` to `keyword_intel/tokenize.py` and use them in all three.
-- `kw-duplicate` stays as it is: `睡眠音,睡眠` is not a repeat.
-- Do it before spec 035, which reuses `covered_popularity` and the packer. [Bug 099](099-packed-keywords-have-altered-spelling.md) touches two of the same files.
+`terms` and `holds` moved from `metadata/coloring.py` to `keyword_intel/tokenize.py`. The audit (`kw-redundant`), `covered_popularity`
+and the packer use them too. `kw-duplicate` stays as it was: `睡眠音,睡眠` is not a repeat.
 
 ## Regression test
 
-With the name above: the current listing covers "瞑想", the audit reports it as redundant in the field, and the packer leaves it out.
+`tests/test_listing_audit.py::test_a_term_inside_a_name_without_spaces_is_already_there`, for Japanese, Korean and "Yogaヨガ".

@@ -44,3 +44,5 @@ MCP answer the same without a request to Apple.
 - `en-GB` is never suggested as an extra locale. Repeats between locales are in the issue list, not among the top fixes: they gain
   nothing by themselves.
 - docs/012 described rules that never existed in the code; it is rewritten from the code.
+- In review: the language of a larger market is never suggested as an extra locale (`en-US` for Japan), and repeats between locales
+  are reported only for the locales that could be suggested.

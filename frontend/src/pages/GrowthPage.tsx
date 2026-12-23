@@ -193,6 +193,7 @@ export default function GrowthPage() {
             onChange={(value) => setCategory(value as CategoryFilter)}
             data={[
               { value: "all", label: "All" },
+              { value: "keywords", label: "Keywords" },
               { value: "pricing", label: "Pricing" },
             ]}
           />

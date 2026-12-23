@@ -61,7 +61,7 @@ def _useful_keywords(listing: Listing, tracked: Sequence[CountryTerm]) -> list[s
     """The entries of the keyword field that add a word: no repeats, nothing from name or subtitle,
     and no filler word unless a tracked term needs it."""
     in_texts = terms(listing.name) + terms(listing.subtitle)
-    needed = {word for term in tracked for word in words(term.text)}
+    needed = {word for term in tracked for word in terms(term.text)}
     seen = filler_words(listing.locale) - needed
     useful = []
     for entry in (listing.keywords or "").split(KEYWORD_SEPARATOR):
@@ -80,7 +80,9 @@ def _fill(
     present = [*terms(listing.name), *terms(listing.subtitle), *terms(KEYWORD_SEPARATOR.join(entries))]
     covered = []
     for term in missing:
-        new = [word for word in dict.fromkeys(words(term.text)) if not holds(present, terms(word))]
+        # As the user spells them: words() would turn "Fußball" into "fussball" and "l'eau" into "l,eau".
+        spelled = dict.fromkeys(term.text.replace(KEYWORD_SEPARATOR, " ").split())
+        new = [word for word in spelled if not holds(present, terms(word))]
         if len(KEYWORD_SEPARATOR.join([*entries, *new])) <= KEYWORDS_LIMIT:
             entries += new
             present += [part for word in new for part in terms(word)]
@@ -114,8 +116,9 @@ def _fixes(market: Market, missing: list[CountryTerm]) -> list[FixOut]:
                 code="extra-locale", locale=extra.locale, field="keywords", gain=_gain(covered),
                 message=f"{market.name} also reads {extra.locale}, where you have no keywords yet.",
                 suggestion=(
-                    "Use only its keyword field for these. People who read this language see the name and "
-                    "subtitle, so translate those."
+                    "Use only its keyword field for these, and translate the name and subtitle: people who "
+                    "read this language see them. Stores that show this language get these keywords too. "
+                    "Add the language first if the app does not have it."
                 ),
                 value=value, terms=_names(covered),
             ))
@@ -135,14 +138,13 @@ def _fixes(market: Market, missing: list[CountryTerm]) -> list[FixOut]:
 
 def _listing_part(market: Market, scored: list[CountryTerm], missing: list[CountryTerm]) -> int:
     main = market.main
-    used = sum(
-        min(len(text or ""), FIELD_CHAR_LIMITS[name])
-        for name, text in (
-            ("name", main.name), ("subtitle", main.subtitle),
-            ("keywords", KEYWORD_SEPARATOR.join(_useful_keywords(main, market.terms))),
-        )
-    )
-    room = sum(FIELD_CHAR_LIMITS[name] for name in ("name", "subtitle", "keywords"))
+    texts = {
+        "name": main.name,
+        "subtitle": main.subtitle,
+        "keywords": KEYWORD_SEPARATOR.join(_useful_keywords(main, market.terms)),
+    }
+    used = sum(min(len(text or ""), FIELD_CHAR_LIMITS[name]) for name, text in texts.items())
+    room = sum(FIELD_CHAR_LIMITS[name] for name in texts)
     shares = [used / room]
     if total := sum(term.popularity for term in scored):
         shares.append(1 - sum(term.popularity for term in missing) / total)
@@ -152,14 +154,20 @@ def _listing_part(market: Market, scored: list[CountryTerm], missing: list[Count
 def _competition_part(scored: list[CountryTerm]) -> int | None:
     known = [term for term in scored if term.difficulty is not None]
     total = sum(term.popularity for term in known)
-    return 100 - round(sum(t.popularity * t.difficulty for t in known) / total) if total else None
+    if not total:
+        return None
+    return 100 - round(sum(term.popularity * term.difficulty for term in known) / total)
 
 
 def evaluate(market: Market) -> CountryScoreOut:
     scored = [term for term in market.terms if term.popularity is not None]
     listings = [market.main, *market.others]
     missing = sorted(
-        (term for term in scored if not any(listing.covers(term.text) for listing in listings)),
+        (
+            term for term in scored
+            # An emoji or a sign alone has no words, so no field can cover it.
+            if terms(term.text) and not any(listing.covers(term.text) for listing in listings)
+        ),
         key=lambda term: (-_worth(term), term.text),
     )
     parts: dict[ScorePart, int | None] = {

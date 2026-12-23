@@ -346,7 +346,7 @@ def _check_wasted_characters(locale: str, keywords: str, found: Collection[str])
         out.append(Issue(
             severity="info", locale=locale, field="keywords", code="kw-filler",
             message=f"Filler words in keywords for {locale}: {', '.join(filler)}.",
-            suggestion="Use the space for words that people search for.",
+            suggestion="Use the space for other words, unless a keyword such as 'app lock' needs them.",
         ))
     return out
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { issueKey, visibleIssues } from "@/lib/dismissedIssues";
+import { issueKey, parseDismissed, visibleIssues } from "@/lib/dismissedIssues";
 import type { AsoIssueOut } from "@/types";
 
 const issue = (over: Partial<AsoIssueOut> = {}): AsoIssueOut => ({
@@ -11,6 +11,15 @@ const issue = (over: Partial<AsoIssueOut> = {}): AsoIssueOut => ({
   message: "repeats: yoga",
   suggestion: null,
   ...over,
+});
+
+describe("parseDismissed", () => {
+  it("survives a broken stored value", () => {
+    expect(["{}", "null", "x", undefined].map(parseDismissed)).toEqual([
+      [], [], [], [],
+    ]);
+    expect(parseDismissed('["a"]')).toEqual(["a"]);
+  });
 });
 
 describe("visibleIssues", () => {

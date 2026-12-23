@@ -14,6 +14,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.data.market_weights import market_weight
 from app.models.iap import IAPPrice, InAppPurchase
 from app.models.subscription import (
     Subscription,
@@ -21,7 +22,6 @@ from app.models.subscription import (
     SubscriptionPrice,
 )
 from app.models.territory import Territory
-from app.data.market_weights import market_weight
 from app.schemas.aso_check import CountryScoreOut
 from app.schemas.growth import GrowthRecommendationOut, RecommendationEvidence
 from app.services.aso_check.service import check_listing
@@ -210,7 +210,7 @@ MAX_LISTING_RECOMMENDATIONS = 3
 def listing_recommendations(
     app_id: int, countries: list[CountryScoreOut],
 ) -> list[GrowthRecommendationOut]:
-    """The most valuable audit fix of each country, the large markets first."""
+    """The most valuable audit fix of each country, by gain times market size."""
     best = sorted(
         ((country, country.fixes[0]) for country in countries if country.fixes),
         key=lambda pair: -pair[1].gain * market_weight(pair[0].territory_code),
@@ -223,8 +223,8 @@ def listing_recommendations(
             title=f"Cover more searches in {country.name}",
             description=fix.message,
             impact=(
-                f"No field contains {country.uncovered} tracked keyword(s) that people search for "
-                "there, so the app is unlikely to rank for them."
+                f"{country.uncovered} tracked keyword(s) are in no field that this store reads, so the "
+                "app is unlikely to rank for them."
             ),
             cta_label="Open the audit",
             cta_path=f"/apps/{app_id}/aso-check",
@@ -255,19 +255,18 @@ class GrowthRecommendationService:
         app_id: int,
     ) -> list[GrowthRecommendationOut]:
         pricing_products = await self._load_pricing_products(app_id)
-        recommendations = listing_recommendations(
+        listing = listing_recommendations(
             app_id, (await check_listing(self.session, app_id)).countries,
         )
-        for product in pricing_products:
-            for rule in self.pricing_rules:
-                recommendations.extend(rule.evaluate(app_id=app_id, product=product))
-
+        pricing = [
+            item for product in pricing_products for rule in self.pricing_rules
+            for item in rule.evaluate(app_id=app_id, product=product)
+        ]
+        # The sort is stable, so the listing advice keeps its order by value.
         return sorted(
-            recommendations,
+            [*listing, *sorted(pricing, key=lambda item: item.title)],
             key=lambda item: (
-                {"critical": 0, "warning": 1, "info": 2}[item.severity],
-                item.category,
-                item.title,
+                {"critical": 0, "warning": 1, "info": 2}[item.severity], item.category,
             ),
         )
 
