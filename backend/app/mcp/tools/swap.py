@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1._deps import _get_asc_client_for_app
@@ -234,7 +234,9 @@ async def _finalize_swap(
     )
 
 
-CloneNewName = Annotated[str | None, Field(max_length=CLONE_NEW_NAME_MAX_LENGTH)]
+CloneNewName = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=CLONE_NEW_NAME_MAX_LENGTH),
+] | None
 
 
 @mcp.tool(name="swap_subscription_product")

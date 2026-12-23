@@ -822,9 +822,7 @@ async def _retry_revenuecat_part(
     and by now the product may be in review or live.
     """
     if previous.source_kind == "subscription":
-        source = await _get_verified_subscription(
-            previous.source_local_id, app.id, session,
-        )
+        await _get_verified_subscription(previous.source_local_id, app.id, session)
         product_type = "subscription"
     else:
         source = await _get_verified_iap(previous.source_local_id, app.id, session)

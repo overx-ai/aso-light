@@ -126,3 +126,4 @@ updated: 2026-12-23
 | B-067 | The Apple Ads MCP tools answer someone else's id differently from an unused one, so it can be detected; `asa_list_campaigns` loads all users' campaigns and filters in Python (mcp/tools/asa.py) | Backend | low | bug 125 review 2026-12-23 |
 | B-068 | A revoked Apple Ads key gives a bare 500 when negative keywords are changed: `ASAClient.from_credential` is outside the `try` (api/v1/asa_app.py, mcp/tools/asa.py) | Backend | low | bug 125 review 2026-12-23 |
 | B-069 | A failed removal of a negative keyword shows nothing (`useRemoveNegativeKeyword` in lib/hooks.ts has no `onError`) | Frontend | low | bug 125 review 2026-12-23 |
+| B-070 | A typed name that RevenueCat already has fails on every retry without advice: on a 409 from `create_new_product`, say "rename the other product in RevenueCat, then retry" (services/revenuecat/swap.py). Also trim `CloneRequest.new_name` (schemas/clone.py) | Backend | low | bug 131 review 2026-12-23 |

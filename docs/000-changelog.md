@@ -12,6 +12,9 @@ updated: 2026-12-23
 
 ## [Unreleased]
 
+### Fixed — a clone gets its own name in RevenueCat (2026-12-23)
+- Without a typed name, a clone asked RevenueCat to use the name of the old product, although names have to be unique there. It uses the new product id now ([bug 131](bugs/131-revenuecat-gets-the-name-of-the-old-product.md)).
+
 ### Fixed — a new reply never replaces a public one (2026-12-23)
 - Posting to a review that already has a reply replaced the public text. It is refused now, through the page and MCP, and the current reply is shown ([bug 130](bugs/130-a-reply-can-overwrite-a-public-one-unnoticed.md)).
 

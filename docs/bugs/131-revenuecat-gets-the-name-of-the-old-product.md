@@ -1,7 +1,7 @@
 ---
 id: 131
 title: "A clone gives RevenueCat the name of the old product"
-status: open
+status: fixed
 priority: p1
 created: 2026-12-23
 updated: 2026-12-23
@@ -25,7 +25,7 @@ Five places use `new_name or <name of the source>`: `api/v1/clone.py` (three) an
 
 ## Fix
 
-- The RevenueCat swap uses the new product id when the operation has no name, as the cloners do for Apple. `finalize_swap` takes the name from the operation, so REST, MCP and every retry behave the same, also for older operations.
+- The RevenueCat swap uses the new product id when the operation has no name, as the cloners do for Apple. `finalize_swap` takes the name from the operation, so REST, MCP and every retry behave the same. A name of only spaces counts as none.
 - No length check on the server: Apple refuses a name over 64 characters before anything is created, and the clone shows its reason. The dialog asks for a name in that case (bug 122).
 
 ## Regression test
