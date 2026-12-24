@@ -12,6 +12,9 @@ updated: 2026-12-24
 
 ## [Unreleased]
 
+### Fixed — a clone changes RevenueCat only if you saw the box (2026-12-24)
+- "Update RevenueCat" counts only when it is on the screen and ticked; if the clone preview fails, the dialog now says so ([bug 167](bugs/167-a-clone-can-ask-for-a-revenuecat-swap-you-never-saw.md)).
+
 ### Fixed — a subscription apply names planned price changes (2026-12-24)
 - If another price is already planned in App Store Connect for a country you apply a price to, the result names the country and the date ([bug 166](bugs/166-subscription-apply-is-silent-about-a-planned-change.md)).
 

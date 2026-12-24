@@ -31,8 +31,10 @@ import {
   failedStepCount,
   findUnfinishedOperation,
   retryLabel,
+  swapsRevenuecat,
   unfinishedSummary,
 } from "@/lib/cloneOperation";
+import QueryError from "@/components/QueryError";
 import type {
   CloneOperationOut,
   CloneScope,
@@ -195,7 +197,7 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
           new_product_id: productId,
           new_name: newName.trim() || null,
           scope,
-          swap_revenuecat: swapRevenuecat,
+          swap_revenuecat: swapsRevenuecat(preview, swapRevenuecat),
         },
       },
       {
@@ -320,7 +322,15 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
               </Text>
             )}
           </Stack>
-        ) : null}
+        ) : operation ? null : (
+          <div>
+            <QueryError query={previewQuery} what="the preview" />
+            <Text size="sm">
+              Without the preview, neither this clone nor a retry of it updates
+              RevenueCat.
+            </Text>
+          </div>
+        )}
 
         <TextInput
           label="New product ID"
@@ -419,7 +429,7 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
             onChange={(e) => copyPart("auto_archive", e.currentTarget.checked)}
             disabled={locked}
           />
-          {preview?.revenuecat_connected ? (
+          {(preview?.revenuecat_connected ?? operation?.swap_revenuecat) ? (
             <Checkbox
               label="Update RevenueCat (swap attached products)"
               checked={operation?.swap_revenuecat ?? swapRevenuecat}
@@ -513,7 +523,9 @@ function CloneDialog({ appId, target, sourceId, onClose }: CloneDialogProps) {
             <Button
               onClick={handleSubmit}
               loading={cloneMutation.isPending}
-              disabled={!productId || nameRequired || cannotStart}
+              disabled={
+                !productId || nameRequired || cannotStart || previewQuery.isFetching
+              }
               leftSection={<IconCheck size={16} />}
             >
               Run clone

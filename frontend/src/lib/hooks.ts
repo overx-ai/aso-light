@@ -2366,7 +2366,14 @@ function refreshRevenueCatLists(
   appId: string,
   drop: boolean,
 ) {
-  const lists = ["rc-apps", "rc-products", "rc-entitlements", "rc-offerings", "rc-packages"];
+  const lists = [
+    "rc-apps",
+    "rc-products",
+    "rc-entitlements",
+    "rc-offerings",
+    "rc-packages",
+    "clone-preview",
+  ];
   for (const list of lists) {
     const filter = { queryKey: [list, appId] };
     if (drop) queryClient.resetQueries(filter);

@@ -353,7 +353,7 @@ async def _is_new_product_approved(
 async def _had_revenuecat(op: CloneOperation, app: App, session: AsyncSession) -> bool:
     """Whether a key is linked, or a swap of the same old product was started with one.
 
-    Without either, a requested swap has nothing to do: the clone window always asks for it.
+    Without either, a requested swap has nothing to do.
     """
     if app.revenuecat_credential_id is not None:
         return True

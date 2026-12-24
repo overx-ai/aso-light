@@ -5,6 +5,7 @@ import {
   failedStepCount,
   findUnfinishedOperation,
   retryLabel,
+  swapsRevenuecat,
   unfinishedSummary,
 } from "@/lib/cloneOperation";
 import type { CloneOperationOut } from "@/types";
@@ -136,5 +137,17 @@ describe("earlierClone", () => {
   it("goes by the newest operation for the id", () => {
     const ops = [op({ id: 2, status: "partial" }), op({ status: "running" })];
     expect(earlierClone(ops, "subscription", "7", "app.pro.v2")).toBeUndefined();
+  });
+});
+
+describe("swapsRevenuecat", () => {
+  it("is off while the box is not on the screen", () => {
+    expect(swapsRevenuecat(undefined, true)).toBe(false);
+    expect(swapsRevenuecat({ revenuecat_connected: false }, true)).toBe(false);
+  });
+
+  it("follows the box when it is shown", () => {
+    expect(swapsRevenuecat({ revenuecat_connected: true }, true)).toBe(true);
+    expect(swapsRevenuecat({ revenuecat_connected: true }, false)).toBe(false);
   });
 });

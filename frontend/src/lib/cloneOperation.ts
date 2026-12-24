@@ -1,4 +1,12 @@
-import type { CloneOperationOut } from "@/types";
+import type { CloneOperationOut, ClonePreviewResponse } from "@/types";
+
+/** The "Update RevenueCat" box is shown only with a connection, so it counts only then. */
+export function swapsRevenuecat(
+  preview: Pick<ClonePreviewResponse, "revenuecat_connected"> | undefined,
+  ticked: boolean,
+): boolean {
+  return !!preview?.revenuecat_connected && ticked;
+}
 
 export function failedStepCount(op: CloneOperationOut): number {
   return [...op.asc_steps, ...op.revenuecat_steps].filter(
