@@ -49,6 +49,21 @@ def _cred_to_response(c: RevenueCatCredential) -> RevenueCatCredentialResponse:
     )
 
 
+def connection_test_result(
+    cred: RevenueCatCredential, apps: list[dict],
+) -> RCConnectionTestResponse:
+    message = f"Connected. Project has {len(apps)} app(s)."
+    app_found = not cred.rc_app_id or any(a.get("id") == cred.rc_app_id for a in apps)
+    if not app_found:
+        message += (
+            f" The saved RevenueCat app {cred.rc_app_id} is not one of them, so product "
+            "swaps cannot update RevenueCat. Correct the project ID or choose another app."
+        )
+    return RCConnectionTestResponse(
+        success=app_found, message=message, apps_count=len(apps),
+    )
+
+
 async def _resolve_rc_client_for_app(
     app: App, user_id: int, session: AsyncSession,
 ) -> tuple[RevenueCatClient, RevenueCatCredential]:
@@ -235,14 +250,10 @@ async def test_credential(
     user_id = int(current_user["user_id"])
     app = await _get_verified_app(app_id, user_id, session)
     try:
-        client, _ = await _resolve_rc_client_for_app(app, user_id, session)
+        client, cred = await _resolve_rc_client_for_app(app, user_id, session)
         async with client:
             apps = await client.list_apps()
-        return RCConnectionTestResponse(
-            success=True,
-            message=f"Connected. Project has {len(apps)} app(s).",
-            apps_count=len(apps),
-        )
+        return connection_test_result(cred, apps)
     except HTTPException as exc:
         return RCConnectionTestResponse(
             success=False, message=exc.detail,

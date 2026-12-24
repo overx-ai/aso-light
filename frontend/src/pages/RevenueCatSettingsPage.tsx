@@ -25,7 +25,11 @@ import {
 } from "@tabler/icons-react";
 import QueryError from "@/components/QueryError";
 import { confirmAction } from "@/lib/confirm";
-import { credentialRequest, type CredentialForm } from "@/lib/revenueCatSave";
+import {
+  appProblem,
+  credentialRequest,
+  type CredentialForm,
+} from "@/lib/revenueCatSave";
 import { dropSaved } from "@/lib/unsavedEdits";
 import {
   useRevenueCatCredential,
@@ -62,7 +66,12 @@ function RevenueCatSettings({ appId }: { appId: string }) {
   const handleSave = () => {
     saveMutation.mutate(
       { appId, request: credentialRequest(form, edits) },
-      { onSuccess: () => setEdits((current) => dropSaved(current, edits)) },
+      {
+        onSuccess: () => {
+          setEdits((current) => dropSaved(current, edits));
+          testMutation.reset();
+        },
+      },
     );
   };
 
@@ -77,13 +86,19 @@ function RevenueCatSettings({ appId }: { appId: string }) {
       onConfirm: () =>
         deleteMutation.mutate(
           { appId },
-          { onSuccess: () => setEdits({}) },
+          {
+            onSuccess: () => {
+              setEdits({});
+              testMutation.reset();
+            },
+          },
         ),
     });
   };
 
   const isConnected = !!credQuery.data;
   const apps = appsQuery.data ?? [];
+  const appError = appProblem(rcAppId, appsQuery.data);
 
   return (
     <Container size="md" py="md">
@@ -151,7 +166,10 @@ function RevenueCatSettings({ appId }: { appId: string }) {
                   onChange={(e) => edit({ secretKey: e.currentTarget.value })}
                   required={!isConnected}
                 />
-                {apps.length > 0 ? (
+                {isConnected ? (
+                  <QueryError query={appsQuery} what="the apps of this project" />
+                ) : null}
+                {!isConnected ? null : apps.length > 0 ? (
                   <Select
                     label="RevenueCat App"
                     description="The store-app this project tracks (matches your bundle id on RC's side)."
@@ -161,9 +179,10 @@ function RevenueCatSettings({ appId }: { appId: string }) {
                     }))}
                     value={rcAppId}
                     onChange={(v) => edit({ rcAppId: v })}
+                    error={appError}
                     clearable
                   />
-                ) : isConnected ? (
+                ) : (
                   <TextInput
                     label="RevenueCat App ID"
                     description="Copy from RC → Project → Apps."
@@ -171,8 +190,10 @@ function RevenueCatSettings({ appId }: { appId: string }) {
                     onChange={(e) =>
                       edit({ rcAppId: e.currentTarget.value || null })
                     }
+                    error={appError}
+                    disabled={appsQuery.isLoading}
                   />
-                ) : null}
+                )}
 
                 {testMutation.data ? (
                   <Alert

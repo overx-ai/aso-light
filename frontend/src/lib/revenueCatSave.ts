@@ -43,3 +43,17 @@ export function credentialRequest(
     },
   };
 }
+
+/** RevenueCat apps, products, entitlements and offerings all belong to one project. */
+export function changesConnection({ method, body }: CredentialRequest): boolean {
+  return method === "post" || "project_id" in body;
+}
+
+/** `apps` is undefined until the project's list is loaded. */
+export function appProblem(
+  rcAppId: string | null,
+  apps: { id: string }[] | undefined,
+): string | null {
+  if (!rcAppId || !apps || apps.some((app) => app.id === rcAppId)) return null;
+  return `The app ${rcAppId} is not in the saved project, so product swaps cannot update RevenueCat. Correct the project ID or choose another app, then save.`;
+}

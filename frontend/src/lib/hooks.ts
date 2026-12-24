@@ -5,6 +5,7 @@ import {
   useQuery,
   useMutation,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
 import api, { apiErrorMessage } from "@/lib/api";
@@ -20,7 +21,7 @@ import {
   type ResultToast,
 } from "@/lib/resultToasts";
 import { saveProductTexts, type ProductTextsSave } from "@/lib/productTexts";
-import type { CredentialRequest } from "@/lib/revenueCatSave";
+import { changesConnection, type CredentialRequest } from "@/lib/revenueCatSave";
 import { storeSaved } from "@/lib/unsavedEdits";
 import type {
   ASCCredential,
@@ -2359,6 +2360,20 @@ export function useRevenueCatCredential(appId: string) {
   });
 }
 
+/** With another project or key the old lists are wrong, not just old, so they are dropped. */
+function refreshRevenueCatLists(
+  queryClient: QueryClient,
+  appId: string,
+  drop: boolean,
+) {
+  const lists = ["rc-apps", "rc-products", "rc-entitlements", "rc-offerings", "rc-packages"];
+  for (const list of lists) {
+    const filter = { queryKey: [list, appId] };
+    if (drop) queryClient.resetQueries(filter);
+    else queryClient.invalidateQueries(filter);
+  }
+}
+
 export function useSaveRevenueCatCredential() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -2377,9 +2392,11 @@ export function useSaveRevenueCatCredential() {
       queryClient.invalidateQueries({
         queryKey: queryKeys.app(variables.appId),
       });
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.rcApps(variables.appId),
-      });
+      refreshRevenueCatLists(
+        queryClient,
+        variables.appId,
+        changesConnection(variables.request),
+      );
       notifications.show({
         title: "RevenueCat saved",
         message: "The RevenueCat connection was saved.",
@@ -2393,7 +2410,12 @@ export function useSaveRevenueCatCredential() {
     },
     onError: (error, variables) => {
       errorToast("Save failed", "Could not save RevenueCat credentials.")(error);
-      // The connection may have been removed elsewhere.
+      // The connection may have been removed elsewhere, or saved although the answer was lost.
+      refreshRevenueCatLists(
+        queryClient,
+        variables.appId,
+        changesConnection(variables.request),
+      );
       return queryClient.invalidateQueries({
         queryKey: queryKeys.rcCredential(variables.appId),
       });
@@ -2407,8 +2429,14 @@ export function useDeleteRevenueCatCredential() {
     mutationFn: async (params: { appId: string }): Promise<void> => {
       await api.delete(`/apps/${params.appId}/revenuecat/credential`);
     },
-    onSuccess: (_data, variables) =>
-      storeSaved(queryClient, queryKeys.rcCredential(variables.appId), null),
+    onSuccess: (_data, variables) => {
+      refreshRevenueCatLists(queryClient, variables.appId, true);
+      return storeSaved(
+        queryClient,
+        queryKeys.rcCredential(variables.appId),
+        null,
+      );
+    },
     onError: errorToast("Disconnect failed", "Could not disconnect RevenueCat."),
   });
 }

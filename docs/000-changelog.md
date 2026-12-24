@@ -12,6 +12,9 @@ updated: 2026-12-24
 
 ## [Unreleased]
 
+### Fixed — a RevenueCat app of another project is named (2026-12-24)
+- After a new project ID, the settings and the connection test say when the saved app is not in the project; cached RevenueCat lists of the old project are dropped ([bug 161](bugs/161-revenuecat-project-change-keeps-the-old-app.md)).
+
 ### Fixed — the swap checklist waits for failed Apple steps (2026-12-24)
 - If a step in App Store Connect failed, the MCP swap tools say not to change the app yet, also without RevenueCat ([bug 157](bugs/157-swap-checklist-says-ship-although-apple-steps-failed.md)).
 

@@ -13,6 +13,7 @@ from app.api.v1 import clone as clone_api
 from app.api.v1 import revenuecat as revenuecat_api
 from app.core.security import encrypt_value
 from app.mcp import context as mcp_context
+from app.mcp.tools import revenuecat as revenuecat_tools
 from app.mcp.tools import swap as swap_tools
 from app.models.app import App
 from app.models.clone_operation import CloneOperation
@@ -437,7 +438,7 @@ def test_a_repeated_swap_does_not_say_to_ship_after_revenuecat_was_disconnected(
     assert "PATH 3" not in "\n".join(result.ios_checklist)
 
 
-async def _link_key(ids: dict[str, int], encrypted: str | None) -> None:
+async def _link_key(ids: dict[str, int], encrypted: str | None, rc_app_id: str | None = None) -> None:
     from app.db.session import async_session_factory
 
     async with async_session_factory() as session:
@@ -446,6 +447,7 @@ async def _link_key(ids: dict[str, int], encrypted: str | None) -> None:
         if encrypted is not None:
             cred = RevenueCatCredential(
                 user_id=ids["user"], name="rc", project_id="proj1", secret_key_encrypted=encrypted,
+                rc_app_id=rc_app_id,
             )
             session.add(cred)
             await session.flush()
@@ -494,6 +496,27 @@ def test_the_connection_test_reports_an_unreadable_key(world, monkeypatch):
     answer = run_async(world.rest(revenuecat_api.test_credential))
 
     assert (answer.success, answer.message) == (False, REVENUECAT_KEY_UNREADABLE_DETAIL)
+
+
+@pytest.mark.parametrize("transport", ["rest", "mcp"])
+@pytest.mark.parametrize(("saved_app", "success"), [("app_ios", True), (None, True), ("", True), ("app_old_project", False)])
+def test_the_connection_test_names_an_app_of_another_project(world, monkeypatch, transport, saved_app, success):
+    run_async(_link_key(world.ids, "any", rc_app_id=saved_app))
+
+    async def _apps(self):
+        return [{"id": "app_ios"}]
+
+    monkeypatch.setattr(RevenueCatClient, "list_apps", _apps)
+    monkeypatch.setattr(revenuecat_tools, "get_user_id", lambda: world.ids["user"])
+    call = {
+        "rest": lambda: world.rest(revenuecat_api.test_credential),
+        "mcp": lambda: revenuecat_tools.test_credential(world.ids["app"]),
+    }[transport]
+
+    answer = run_async(call())
+
+    assert (answer.success, answer.apps_count) == (success, 1)
+    assert ("app_old_project" in answer.message) is not success
 
 
 def test_an_app_that_never_had_revenuecat_finishes_its_clone(world, monkeypatch):

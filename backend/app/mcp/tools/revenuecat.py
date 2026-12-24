@@ -14,7 +14,7 @@ from fastmcp.exceptions import ToolError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.revenuecat import apply_credential_update
+from app.api.v1.revenuecat import apply_credential_update, connection_test_result
 from app.core.security import encrypt_value
 from app.mcp.context import get_user_id, resolve_app, session_scope
 from app.mcp.server import mcp
@@ -144,6 +144,8 @@ async def update_credential(
     """Patch fields on the linked RevenueCat credential.
 
     A field that is left out stays as it is. An empty ``rc_app_id`` clears it.
+    An app belongs to one project: after a new ``project_id``, run
+    ``revenuecat_test_credential`` to see whether the saved app is in it.
     """
     given = {"name": name, "project_id": project_id, "rc_app_id": rc_app_id, "secret_key": secret_key}
     changes = RevenueCatCredentialUpdate(
@@ -179,19 +181,18 @@ async def delete_credential(app_id: int) -> dict[str, str]:
 
 @mcp.tool(name="revenuecat_test_credential")
 async def test_credential(app_id: int) -> RCConnectionTestResponse:
-    """Verify the linked RC credential by listing apps in its project."""
+    """Verify the linked RC credential by listing apps in its project.
+
+    Also fails when the saved ``rc_app_id`` is not in that project.
+    """
     async with session_scope() as session:
         user_id = get_user_id()
         app = await resolve_app(app_id, session)
         try:
-            client, _ = await _resolve_rc_client_for_app(app, user_id, session)
+            client, cred = await _resolve_rc_client_for_app(app, user_id, session)
             async with client:
                 apps = await client.list_apps()
-            return RCConnectionTestResponse(
-                success=True,
-                message=f"Connected. Project has {len(apps)} app(s).",
-                apps_count=len(apps),
-            )
+            return connection_test_result(cred, apps)
         except (ToolError, RevenueCatAPIError) as exc:
             return RCConnectionTestResponse(
                 success=False,
