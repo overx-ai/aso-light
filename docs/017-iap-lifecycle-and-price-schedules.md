@@ -146,8 +146,8 @@ pricing_create_iap  →  pricing_preview_iap_prices  →  pricing_apply_iap_pric
 
 The `/apps/{id}/iaps/{iap_id}/price-points/sync` URL is misleading: the app and IAP appear only because
 Apple's endpoint requires *some* product to quote tiers for, and `fetch_and_cache` strips the product
-out before writing. `fetch_and_cache_all(skip_cached=True)` skips territories already on disk, so
-re-running it fetches nothing.
+out before writing. `fetch_and_cache_all` skips territories whose list is younger than 30 days, so
+re-running it asks only for the rest and for the 28 countries without an App Store.
 
 `pricing_sync_iap_prices` is the only genuinely per-product sync — it reads *this* product's current
 prices, which no sibling can supply.

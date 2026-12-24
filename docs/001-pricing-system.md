@@ -192,24 +192,28 @@ only after "Apply to App Store". Selecting another product drops them.
 
 **File**: `backend/app/services/asc/price_point_cache.py`
 
-Apple price points are discrete (~40-80 per territory). Bulk-fetching all ~140k records takes 20+ minutes, so we cache per-territory JSON files on the filesystem.
+Apple price points are discrete, about 800 per territory, and the same for every product of a kind. Bulk-fetching all ~140k records takes 20+ minutes, so we cache per-territory JSON files on the filesystem. All apps share them.
 
 ### Storage
 
 ```
-backend/.cache/price_points/{product_asc_id}/{alpha2}.json
+backend/.cache/price_points/{subscription|iap}/{alpha2}.json
 ```
 
-Each file (~5 KB) contains the full list of price points for one territory. Supports both subscriptions and IAPs via the `product_type` parameter.
+Each file (~100 KB) holds the time it was loaded and the full list of price points for one territory. The `price_point_id` of a product is computed from the tier number.
 
 ### Cache Operations
 
 | Method | Purpose |
 |--------|---------|
-| `sync(pricing_svc, concurrency=2)` | Fetch all 175 territories from ASC, store as JSON files |
-| `get(territory_code)` | Read cached price points for a territory (async via `asyncio.to_thread`) |
-| `status()` | Return `{cached_territories, synced_at}` |
-| `clear()` | Delete entire cache directory for this product |
+| `fetch_and_cache_all(codes, product_asc_id, pricing_service)` | "Sync Price Tiers": loads the territories whose list is missing, empty or older than 30 days |
+| `fetch_and_cache(alpha2, product_asc_id, pricing_service)` | Load one territory; an apply does this when the file is missing |
+| `get(alpha2)`, `get_with_price_point_ids(alpha2, product_asc_id)` | Read the cached price points, or `None` |
+| `status()` | Return `{cached_territories, synced_at}`; `synced_at` is the oldest file |
+| `clear()` | Delete all files of this kind |
+
+If Apple answers with an empty list, a list that is already stored stays. The 28 seeded countries without an App Store always
+have an empty list, so every sync asks for them again.
 
 ### Security
 
@@ -361,7 +365,7 @@ Apple on every apply, because Apple replaces the whole schedule each time. Full 
 
 ## Important: Apple Price Point Constraint
 
-Apple prices are **not arbitrary** — each territory has ~40-80 discrete price points. The preview endpoint reads from the filesystem cache and returns:
+Apple prices are **not arbitrary** — each territory has about 800 discrete price points. The preview endpoint reads from the filesystem cache and returns:
 - `suggested_price`: the calculated ideal price
 - `nearest_apple_price`: the closest available Apple price point
 - `price_point_id`: the ID to use when applying

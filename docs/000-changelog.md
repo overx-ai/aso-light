@@ -12,6 +12,9 @@ updated: 2026-12-24
 
 ## [Unreleased]
 
+### Fixed — "Sync Price Tiers" loads old lists again (2026-12-24)
+- Lists of possible App Store prices that are empty or older than 30 days are loaded again; an empty answer from Apple no longer replaces a full list ([bug 164](bugs/164-cached-price-lists-are-never-loaded-again.md)).
+
 ### Fixed — a RevenueCat app of another project is named (2026-12-24)
 - After a new project ID, the settings and the connection test say when the saved app is not in the project; cached RevenueCat lists of the old project are dropped ([bug 161](bugs/161-revenuecat-project-change-keeps-the-old-app.md)).
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import uuid
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -26,7 +28,7 @@ from app.services.asc.errors import (
     ASCAPIError,
     CredentialDecryptError,
 )
-from app.services.asc.price_point_cache import PricePointCache
+from app.services.asc.price_point_cache import PricePointCache, compute_price_point_id
 from app.services.keywords.itunes_search import ITunesSearchService
 from tests._async_harness import run_async
 from tests.test_app_analytics_upsert_dedupe import _ensure_schema
@@ -106,6 +108,10 @@ def test_only_refused_keys_are_an_error(monkeypatch, broken_keys, surface):
     assert getattr(error, "status_code", 502) == 502
 
 
+def _tier(alpha3: str, price: float = 0.99) -> dict:
+    return {"price_point_id": compute_price_point_id("s1", alpha3, "1"), "customer_price": price}
+
+
 @pytest.fixture
 def tiers(monkeypatch, tmp_path):
     monkeypatch.setattr("app.services.asc.price_point_cache._CACHE_ROOT", tmp_path)
@@ -115,7 +121,7 @@ def tiers(monkeypatch, tmp_path):
         async def get_price_points(self, _product_id, territory_code):
             if error := failing.get(territory_code):
                 raise error
-            return []
+            return [_tier(territory_code)]
 
     cache = PricePointCache()
     return failing, lambda *codes: run_async(cache.fetch_and_cache_all(list(codes), "s1", Apple()))
@@ -134,6 +140,35 @@ def test_a_country_that_failed_is_not_counted_as_synced(tiers):
         sync("US", "DE", "FR")
     failing.clear()
     assert sync("US", "DE", "FR").territories_failed == 0
+
+
+def test_a_price_tier_sync_loads_empty_and_old_countries_again(monkeypatch, tmp_path):
+    monkeypatch.setattr("app.services.asc.price_point_cache._CACHE_ROOT", tmp_path)
+    (tmp_path / "subscription").mkdir()
+    now = datetime.now(timezone.utc)
+    stored = {
+        "US": (now - timedelta(days=1), [{"tier_num": "1", "customer_price": 5}]),
+        "DE": (now - timedelta(days=400), [{"tier_num": "1", "customer_price": 5}]),
+        "FR": (now, []),
+        "JP": (now - timedelta(days=400), [{"tier_num": "1", "customer_price": 5}]),
+    }
+    for code, (fetched_at, tiers) in stored.items():
+        (tmp_path / "subscription" / f"{code}.json").write_text(
+            json.dumps({"fetched_at": fetched_at.isoformat(), "tiers": tiers}),
+        )
+    asked = []
+
+    class Apple:
+        async def get_price_points(self, _product_id, territory_code):
+            asked.append(territory_code)
+            return [] if territory_code == "JPN" else [_tier(territory_code, 7)]
+
+    cache = PricePointCache()
+    run_async(cache.fetch_and_cache_all(list(stored), "s1", Apple()))
+
+    assert sorted(asked) == ["DEU", "FRA", "JPN"]
+    prices = {code: run_async(cache.get(code))[0]["customer_price"] for code in stored}
+    assert prices == {"US": 5, "DE": 7, "FR": 7, "JP": 5}
 
 
 async def _sync_ads():

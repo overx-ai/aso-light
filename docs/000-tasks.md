@@ -93,7 +93,6 @@ updated: 2026-12-23
 | B-032 | Prices stored as float; use Numeric/Decimal (models/subscription.py:75, iap.py:52) | Backend | low | audit 2026-11-28 |
 | B-035 | MCP subscription/IAP apply duplicates REST apply (mcp/tools/pricing.py:1038, :1985); one shared service | Backend | low | audit 2026-11-28 |
 | B-036 | 72 MCP tool sites call _get_asc_client_for_app instead of resolve_asc_client (mcp/tools/metadata.py:116 etc.) | Backend | low | audit 2026-11-28 |
-| B-038 | price_point_cache writes in place and unlinks on parse error; temp file + os.replace (price_point_cache.py:284/117) | Backend | low | audit 2026-11-28 |
 | B-039 | ASC 429 backoff and throttle are per client instance; module-level registry by key_id (asc/client.py:107/240) | Backend | low | audit 2026-11-28 |
 | B-040 | ratelimit _buckets never evicted (core/ratelimit.py:30) | Backend | low | audit 2026-11-28 |
 | B-041 | services/reviews/serialize.py unused while REST and MCP keep their own serializers | Backend | low | audit 2026-11-28 |
@@ -156,3 +155,5 @@ updated: 2026-12-23
 | B-100 | RevenueCat settings: if the answer to a disconnect is lost, the page keeps saying "Connected" (`useDeleteRevenueCatCredential` does not reload the connection on an error) | Frontend | low | bug 161 review 2026-12-24 |
 | B-101 | RevenueCat settings: after the project was changed elsewhere (an agent or another tab), the old project's lists show until the reload on opening the page ends, and stay if it fails; a correct app can then be marked as not in the project | Frontend | low | bug 161 review 2026-12-24 |
 | B-102 | Connecting RevenueCat with a new key does not trim spaces or turn an empty app id into none, unlike an update (`RevenueCatCredentialCreate`, MCP `revenuecat_set_credential`); an app id with a stray space is reported as not in the project | Backend | low | bug 161 review 2026-12-24 |
+| B-103 | `test_relationship_loading.py` fails now and then with "UNIQUE constraint failed: territories.code": the fixture makes up a three-character country code, and two can be the same. Use a counter or a longer code | Backend | low | bug 161 test run 2026-12-24 |
+| B-104 | A price tier sync through a subscription without monthly prices can replace lists filtered for the upfront plan (bug 120) with lists that also hold monthly points; Apple should refuse such a point, not verified | Backend | low | bug 164 review 2026-12-24 |

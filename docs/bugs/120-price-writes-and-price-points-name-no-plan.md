@@ -33,7 +33,7 @@ In a country with only the monthly plan, an apply sends the upfront price as an 
 - Not covered: a monthly plan that is available but has no price yet. Its subscription is still priced without naming a plan.
 - If the price list cannot be read, no price is sent. The read is tried once per apply, not once per country.
 - This costs one more read of the price list per apply. A clone has read it already.
-- The price point lists in `backend/.cache/price_points/subscription/` are shared by all subscriptions of all apps. Lists cached before this fix, or loaded through a subscription without monthly prices, were asked for without the filter and may hold points of both plans. "Sync Price Tiers" skips countries it has: to load filtered lists, delete that folder and sync from the subscription with both plans. A point of the monthly plan sent as `UPFRONT` should be refused by Apple, not applied; that is an assumption.
+- The price point lists in `backend/.cache/price_points/subscription/` are shared by all subscriptions of all apps. Lists cached before this fix, or loaded through a subscription without monthly prices, were asked for without the filter and may hold points of both plans. "Sync Price Tiers" skips lists younger than 30 days ([bug 164](164-cached-price-lists-are-never-loaded-again.md)): to load filtered lists, delete that folder and sync from the subscription with both plans. A point of the monthly plan sent as `UPFRONT` should be refused by Apple, not applied; that is an assumption.
 
 Apple documents both parameters as optional and gives neither a default nor a request example with `UPFRONT`. A country where Apple refuses the price fails with Apple's reason and keeps its price; if the list is refused, it fails with "failed to fetch price tiers".
 

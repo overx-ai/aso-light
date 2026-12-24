@@ -521,7 +521,7 @@ async def sync_price_points(
     # App-wide tier cache: every subscription on this app shares the
     # same ladder, so syncing once via any sub populates the cache for
     # all of them. We pass this sub's asc_id to the API caller below.
-    # Don't clear() — fetch_and_cache_all skips already-cached entries
+    # Don't clear() — fetch_and_cache_all skips recently cached entries
     # so a retry only re-fetches the ones that previously failed.
     cache = PricePointCache()
 
@@ -1292,7 +1292,7 @@ async def sync_iap_price_points(
 
     # App-wide IAP tier cache: shared across every IAP on this app.
     # Don't clear() — Apple rate-limits this endpoint heavily; let
-    # fetch_and_cache_all skip already-cached entries so a retry only
+    # fetch_and_cache_all skip recently cached entries so a retry only
     # picks up the ones that previously failed.
     cache = PricePointCache(product_type="iap")
 

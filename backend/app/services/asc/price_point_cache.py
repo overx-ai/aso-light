@@ -30,9 +30,6 @@ territory and may be slightly off for apps on a different commission
 tier (15% small-business vs 30%). It is informational only — the apply
 path uses ``price_point_id`` not ``proceeds``, and ``get_subscription_prices``
 already reads accurate per-app proceeds from the DB rows.
-
-If you have a stale per-app cache from before this change, delete
-``backend/.cache/price_points/`` and re-run "Sync Price Tiers" once.
 """
 
 from __future__ import annotations
@@ -43,9 +40,10 @@ import json
 import logging
 import re
 import shutil
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from app.data.territories import ALPHA2_TO_ALPHA3
 from app.schemas.pricing import PricePointSyncResponse
@@ -57,6 +55,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _CACHE_ROOT = Path(__file__).resolve().parents[3] / ".cache" / "price_points"
+_TIERS_MAX_AGE = timedelta(days=30)
 _SAFE_PATH_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
@@ -108,18 +107,34 @@ class PricePointCache:
         self.product_type = product_type
         self._dir = _CACHE_ROOT / product_type
 
-    def _read_sync(self, alpha2: str) -> list[dict] | None:
+    def _load(self, alpha2: str) -> dict | None:
         _validate_path_segment(alpha2, "alpha2")
         path = self._dir / f"{alpha2}.json"
         try:
-            data = json.loads(path.read_text())
-            return data.get("tiers", [])
+            return json.loads(path.read_text())
         except FileNotFoundError:
             return None
-        except (json.JSONDecodeError, OSError):
+        except OSError as exc:
+            logger.warning("Cannot read cache file %s: %r", path, exc)
+            return None
+        except ValueError:
             logger.warning("Corrupt cache file %s, removing", path)
             path.unlink(missing_ok=True)
             return None
+
+    def _read_sync(self, alpha2: str) -> list[dict] | None:
+        data = self._load(alpha2)
+        return None if data is None else data.get("tiers", [])
+
+    def _outdated_sync(self, territory_codes: list[str]) -> list[str]:
+        """The countries whose list is missing, empty or old."""
+        cutoff = (datetime.now(timezone.utc) - _TIERS_MAX_AGE).isoformat()
+        return [
+            code for code in territory_codes
+            if not (data := self._load(code))
+            or not data.get("tiers")
+            or (data.get("fetched_at") or "") < cutoff
+        ]
 
     async def get(self, alpha2: str) -> list[dict] | None:
         """Return cached tier ladder for a territory, or None.
@@ -195,6 +210,9 @@ class PricePointCache:
                 "proceeds": pp.get("proceeds", 0.0),
             })
 
+        if not tiers and (stored := await self.get(alpha2)):
+            logger.warning("Apple listed no tiers for %s, keeping the stored ones", alpha2)
+            return stored
         await asyncio.to_thread(self._write_sync, alpha2, tiers)
         return tiers
 
@@ -204,25 +222,17 @@ class PricePointCache:
         product_asc_id: str,
         pricing_service: ASCPricingService,
         concurrency: int = 2,
-        skip_cached: bool = True,
     ) -> PricePointSyncResponse:
-        """Fetch and cache every territory; skip those already cached.
+        """Fetch and cache every territory whose tiers are missing, empty or old.
 
         Apple's price-points endpoint is rate-limited aggressively for
         IAPs. Retrying a sync should only re-fetch the territories that
         previously failed — not re-do the ones that already succeeded.
-        Pass ``skip_cached=False`` to force a full refresh.
 
         Raises Apple's error when every territory it asked for failed.
         """
         requested = len(territory_codes)
-        if skip_cached:
-            cached_codes = {
-                f.stem for f in self._dir.glob("*.json")
-            } if self._dir.exists() else set()
-            territory_codes = [
-                code for code in territory_codes if code not in cached_codes
-            ]
+        territory_codes = await asyncio.to_thread(self._outdated_sync, territory_codes)
 
         sem = asyncio.Semaphore(concurrency)
 
@@ -289,4 +299,8 @@ class PricePointCache:
             "fetched_at": datetime.now(timezone.utc).isoformat(),
             "tiers": tiers,
         }
-        path.write_text(json.dumps(data, indent=2))
+        # A reader that meets a half-written file deletes it as corrupt. The name is unique
+        # because two syncs can write the same country at once.
+        unfinished = path.with_suffix(f".{uuid4().hex}.tmp")
+        unfinished.write_text(json.dumps(data, indent=2))
+        unfinished.replace(path)

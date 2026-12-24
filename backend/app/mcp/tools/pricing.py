@@ -873,7 +873,12 @@ async def subscription_price_points_status(
 async def sync_subscription_price_points(
     app_id: int, subscription_id: int,
 ) -> PricePointSyncResponse:
-    """Sync Apple subscription price tiers into the app-wide filesystem cache."""
+    """Sync Apple subscription price tiers into the app-wide filesystem cache.
+
+    Loads only countries whose list is missing, empty or older than 30 days.
+    Loading all of them can take 20 minutes or more; if the call is cut off, call
+    again and it goes on with the countries that are left.
+    """
     async with session_scope() as session:
         app = await resolve_app(app_id, session)
         subscription = await _get_verified_subscription(
@@ -1665,7 +1670,12 @@ async def iap_price_points_status(
 async def sync_iap_price_points(
     app_id: int, iap_id: int,
 ) -> PricePointSyncResponse:
-    """Sync Apple IAP price tiers into the app-wide filesystem cache."""
+    """Sync Apple IAP price tiers into the app-wide filesystem cache.
+
+    Loads only countries whose list is missing, empty or older than 30 days.
+    Loading all of them can take 20 minutes or more; if the call is cut off, call
+    again and it goes on with the countries that are left.
+    """
     async with session_scope() as session:
         app = await resolve_app(app_id, session)
         iap = await _get_verified_iap(iap_id, app.id, session)
