@@ -251,6 +251,10 @@ An apply also needs that price list before its first price, and reads it if the 
 each price names the upfront plan ([bug 120](bugs/120-price-writes-and-price-points-name-no-plan.md)). If that
 read fails, no price is sent and every territory is reported as failed.
 
+The same list shows planned changes. In every territory where a price was applied, synced or not, `notices` names the
+first upfront price that starts after the new one, with its date
+([bug 166](bugs/166-subscription-apply-is-silent-about-a-planned-change.md)).
+
 If Apple does not answer, or still limits the rate or fails to list price tiers (5xx) after all retries, a subscription
 apply stops there. The countries not tried count as failed; up to five are named
 ([bug 154](bugs/154-price-writes-keep-trying-during-an-outage.md)). The price of the country that got no answer may have

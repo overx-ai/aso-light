@@ -16,6 +16,7 @@ from app.mcp.tools import pricing as mcp_pricing
 from app.schemas.pricing import PriceApplyRequest
 from app.services.asc.errors import ASC_KEY_REJECTED_DETAIL, ASCAPIError
 from app.services.asc.price_point_cache import PricePointCache
+from app.services.asc.pricing import next_price_change_date
 from tests._async_harness import run_async
 from tests.test_price_versions import _cache_sub_price, _seed_subscription
 from tests.test_pricing_fixes import _seed_iap_fixture
@@ -258,6 +259,50 @@ def test_a_price_that_starts_later_is_what_the_band_compares_with(
         assert "2999-01-01" in item.reason
     if applied:
         assert apple.price_reads == 1
+
+
+def test_a_planned_change_that_will_replace_the_new_price_is_named(monkeypatch, apple, surface):
+    tomorrow = next_price_change_date().isoformat()
+    page = _price_page(
+        ["USA", "DEU", "FRA", "ITA", "ESP"],
+        {"DEU": "2999-03-01", "FRA": tomorrow, "ITA": "2999-03-01", "ESP": "2999-03-01"},
+    )
+    page["data"] += _price_page(["DEU"], {"DEU": "2999-01-01"})["data"]
+    [monthly] = [row for row in page["data"] if row["id"] == "price-ESP"]
+    monthly["attributes"]["planType"] = "MONTHLY"
+    get = apple._get
+
+    async def _get(path, params=None):
+        return page if path == PRICES_URL else await get(path, params)
+
+    monkeypatch.setattr(apple, "_get", _get)
+
+    async def go():
+        ids = await _seed(monkeypatch, ["US", "DE", "FR"])
+        return await surface.apply(ids, _request("pp-near", "US", "DE", "FR", "ES"))
+
+    result = run_async(go())
+
+    assert result.applied == 4
+    [notice] = result.notices
+    assert notice.startswith("DE: ") and "2999-01-01" in notice
+
+
+def test_a_first_price_is_told_about_the_one_planned_later(monkeypatch, apple, surface):
+    apple.priced = ["USA", "DEU"]
+    apple.starts = {"DEU": "2999-01-01"}
+
+    async def go():
+        ids = await _seed(monkeypatch, ["US"])
+        return [
+            await surface.apply(ids, _request(point, "US", "DE")) for point in ("pp-far", "pp-near")
+        ]
+
+    skipped, applied = run_async(go())
+
+    assert skipped.notices == []
+    [notice] = applied.notices
+    assert notice.startswith("DE: ") and "2999-01-01" in notice
 
 
 def test_one_read_finds_the_plans_when_every_requested_territory_is_synced(monkeypatch, apple, surface):

@@ -77,6 +77,7 @@ class ASCPricingService:
     def __init__(self, client: ASCClient):
         self.client = client
         self._sells_monthly_plan: dict[str, bool | ASCAPIError] = {}
+        self._upfront_starts: dict[str, list[tuple[str | None, str]]] = {}
 
     @property
     def base_v2(self) -> str:
@@ -347,7 +348,23 @@ class ASCPricingService:
         self._sells_monthly_plan[subscription_id] = any(
             price.get("attributes", {}).get("planType") == MONTHLY_PLAN for price in prices
         )
+        self._upfront_starts[subscription_id] = [
+            (self._price_territory(price), price.get("attributes", {}).get("startDate") or "")
+            for price in prices if _is_upfront(price)
+        ]
         return prices, included
+
+    def planned_price_change(self, subscription_id: str, territory: str, after: date) -> str | None:
+        """ISO date of the first upfront price that starts after ``after`` in an alpha-3
+        territory, from the last price list read by this service. Makes no request.
+        """
+        return min(
+            (
+                start for code, start in self._upfront_starts.get(subscription_id, [])
+                if code == territory and start > after.isoformat()
+            ),
+            default=None,
+        )
 
     async def _needs_plan_named(self, subscription_id: str) -> bool:
         """Whether Apple holds monthly prices for it. Apple documents no default plan for a

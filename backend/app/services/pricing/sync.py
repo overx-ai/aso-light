@@ -70,6 +70,9 @@ IAP_CHANGES_UNCHECKED_NOTICE = (
 )
 IAP_READ_BACK_OUTDATED_DETAIL = "Apple does not list the new prices yet"
 IAP_READ_BACK_FAILED_DETAIL = "Apple's answer could not be read"
+SUBSCRIPTION_CHANGE_PLANNED_NOTICE = (
+    "{territory}: another price is planned from {date} in App Store Connect and should replace this one."
+)
 SUBSCRIPTION_UNSYNCED_DETAIL = (
     "App Store Connect has prices for this subscription that are not synced here "
     "({territories}). Sync prices and check them before applying."
@@ -426,6 +429,30 @@ async def assert_subscription_prices_synced(
             SUBSCRIPTION_UNSYNCED_DETAIL.format(territories=named_territories(unsynced)),
         )
     return {code: (price["customer_price"], price["starts_on"]) for code, price in at_apple.items()}
+
+
+def planned_change_notices(
+    pricing: ASCPricingService,
+    subscription: Subscription,
+    applied: Mapping[str, date | None],
+) -> list[str]:
+    """Name the applied territories (alpha-2) whose new price a planned change will replace.
+
+    ``applied`` holds the start date sent with each price, None for an undated one.
+    Every price sent needs Apple's price list, so it has been read by now.
+    """
+    today = datetime.now(APPLE_PRICING_TZ).date()
+    planned = {
+        code: pricing.planned_price_change(
+            subscription.asc_subscription_id, ALPHA2_TO_ALPHA3.get(code, code),
+            after=start or today,
+        )
+        for code, start in sorted(applied.items())
+    }
+    return [
+        SUBSCRIPTION_CHANGE_PLANNED_NOTICE.format(territory=code, date=start)
+        for code, start in planned.items() if start
+    ]
 
 
 def not_tried(codes: list[str]) -> str:

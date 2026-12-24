@@ -12,6 +12,9 @@ updated: 2026-12-24
 
 ## [Unreleased]
 
+### Fixed — a subscription apply names planned price changes (2026-12-24)
+- If another price is already planned in App Store Connect for a country you apply a price to, the result names the country and the date ([bug 166](bugs/166-subscription-apply-is-silent-about-a-planned-change.md)).
+
 ### Fixed — an apply names the countries it skipped (2026-12-24)
 - After a price apply, the Pricing page names each skipped country with the reason and offers to send those prices anyway; after an outage, the failure and the countries not tried are named first ([bug 165](bugs/165-web-page-hides-prices-that-start-later.md)).
 

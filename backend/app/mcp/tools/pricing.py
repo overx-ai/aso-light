@@ -13,6 +13,7 @@ import asyncio
 import base64
 import logging
 from dataclasses import asdict
+from datetime import date
 from typing import Any
 
 from fastapi import HTTPException
@@ -113,6 +114,7 @@ from app.services.pricing.safety import keeps_current_price, safety_skip_item
 from app.services.pricing.sync import (
     assert_subscription_prices_synced,
     not_tried,
+    planned_change_notices,
     read_iap_prices,
     refresh_iap_prices_for_apply,
     store_applied_iap_prices,
@@ -1028,6 +1030,9 @@ async def apply_subscription_prices(
     for a requested territory that is not synced here: call
     ``pricing_sync_subscription_prices`` first.
 
+    ``notices`` names each applied territory where another price is already
+    planned in App Store Connect for a later date.
+
     ``intro_offer`` sets one free trial in every territory Apple prices, also
     with empty ``items``; no sync is needed. A different live offer there is
     deleted and created again, and an offer where Apple has no price is
@@ -1066,6 +1071,7 @@ async def apply_subscription_prices(
         skipped_items: list[PriceApplySkippedItem] = []
         resolved: dict[str, float] = {}
         applied_alpha2: list[str] = []
+        applied_starts: dict[str, date | None] = {}
         kept_price_alpha2: list[str] = []
 
         async with await _get_asc_client_for_app(app, session) as client:
@@ -1141,15 +1147,17 @@ async def apply_subscription_prices(
                 preserve = keeps_current_price(
                     body.preserve_current_price_on_increase, current_price, new_price,
                 )
+                start_date = subscription_price_start_date(current_price)
                 try:
                     await pricing_service.create_subscription_price(
                         subscription_id=subscription.asc_subscription_id,
                         price_point_id=item.price_point_id,
                         preserve_current_price=preserve,
-                        start_date=subscription_price_start_date(current_price),
+                        start_date=start_date,
                     )
                     applied += 1
                     applied_alpha2.append(tc)
+                    applied_starts[tc] = start_date
                     if preserve:
                         kept_price_alpha2.append(tc)
                 except ASCAPIError as exc:
@@ -1162,6 +1170,7 @@ async def apply_subscription_prices(
                 # The last error is the one that stopped the loop. Clients show only the first few.
                 errors[:0] = [errors.pop(), not_tried(left)]
 
+            notices = planned_change_notices(pricing_service, subscription, applied_starts)
             free_trial = FreeTrialResult()
             if body.intro_offer is not None:
                 free_trial = await apply_free_trial(
@@ -1176,6 +1185,7 @@ async def apply_subscription_prices(
             skipped=skipped,
             errors=errors,
             skipped_items=skipped_items,
+            notices=notices,
             **asdict(free_trial),
         )
         await record_apply_version(
