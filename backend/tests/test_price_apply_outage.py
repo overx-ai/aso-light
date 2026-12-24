@@ -50,6 +50,21 @@ def test_no_answer_stops_the_apply_and_one_server_error_does_not(
     )
 
 
+def test_the_failure_that_stopped_the_apply_is_named_first(monkeypatch, apple, surface):  # noqa: F811
+    failures = [SERVER_ERROR, NO_ANSWER]
+
+    async def fail(path, json=None):
+        raise failures.pop(0)
+
+    monkeypatch.setattr(apple, "_post", fail)
+
+    stopped_at, not_tried, earlier = _apply(monkeypatch, surface).errors
+
+    assert stopped_at.startswith("Territory DE: ")
+    assert "Not tried after that failure" in not_tried
+    assert earlier.startswith("Territory US: ")
+
+
 def test_an_outage_while_price_tiers_are_read_stops_the_apply(monkeypatch, apple, surface):  # noqa: F811
     reads = []
 

@@ -67,8 +67,10 @@ import PriceMultiplierPanel from "@/components/pricing/PriceMultiplierPanel";
 import ExportImportButtons from "@/components/pricing/ExportImportButtons";
 import LocalizationEditor from "@/components/pricing/LocalizationEditor";
 import { useManualPrices } from "@/components/pricing/useManualPrices";
+import { offerForce } from "@/lib/forceSkipped";
 import ReviewScreenshotUpload from "@/components/pricing/ReviewScreenshotUpload";
 import type {
+  PriceApplyRequest,
   IntroOfferDuration,
   PricePreviewRequest,
   PricePreviewResponse,
@@ -252,20 +254,24 @@ function SubscriptionsTab({ appId }: { appId: string }) {
       items: { territory_code: string; price_point_id: string; force?: boolean }[],
       introOffer?: { duration: IntroOfferDuration; number_of_periods: number } | null,
     ) => {
-      applyMutation.mutate(
-        {
-          appId: pAppId,
-          subId: pSubId,
-          data: {
-            items,
-            ...(introOffer ? { intro_offer: introOffer } : {}),
-            source_config: previewRequest,
+      const product = subOptions.find((o) => o.value === pSubId)?.label ?? "";
+      const apply = (data: PriceApplyRequest) =>
+        applyMutation.mutate(
+          { appId: pAppId, subId: pSubId, data },
+          {
+            onSuccess: (result) => {
+              discardApplied(pSubId);
+              offerForce(product, result, data, apply);
+            },
           },
-        },
-        { onSuccess: () => discardApplied(pSubId) },
-      );
+        );
+      apply({
+        items,
+        ...(introOffer ? { intro_offer: introOffer } : {}),
+        source_config: previewRequest,
+      });
     },
-    [applyMutation, previewRequest, discardApplied],
+    [applyMutation, previewRequest, discardApplied, subOptions],
   );
 
   const panelPreview = useMemo(
@@ -674,12 +680,20 @@ function IAPsTab({ appId }: { appId: string }) {
       items: { territory_code: string; price_point_id: string; force?: boolean }[],
     ) => {
       if (!selectedIapId) return;
-      applyMutation.mutate(
-        { appId, iapId: selectedIapId, data: { items, source_config: previewRequest } },
-        { onSuccess: () => discardApplied(selectedIapId) },
-      );
+      const product = iapOptions.find((o) => o.value === selectedIapId)?.label ?? "";
+      const apply = (data: PriceApplyRequest) =>
+        applyMutation.mutate(
+          { appId, iapId: selectedIapId, data },
+          {
+            onSuccess: (result) => {
+              discardApplied(selectedIapId);
+              offerForce(product, result, data, apply);
+            },
+          },
+        );
+      apply({ items, source_config: previewRequest });
     },
-    [appId, selectedIapId, applyMutation, previewRequest, discardApplied],
+    [appId, selectedIapId, applyMutation, previewRequest, discardApplied, iapOptions],
   );
 
   const selectedIap = useMemo(() => {

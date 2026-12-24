@@ -13,7 +13,7 @@ release:
 
 # BUG 121 - No ±50% check where a subscription's price starts later
 
-> **TL;DR** — In a country whose only yearly price at Apple starts on a later date, an apply sent any new price without the ±50% check. It is now compared with that upcoming price. REST and MCP answers name the date of a skipped country; the web page only counts it and offers no force button there.
+> **TL;DR** — In a country whose only yearly price at Apple starts on a later date, an apply sent any new price without the ±50% check. It is now compared with that upcoming price. REST and MCP answers name the date of a skipped country; the web page does too since [bug 165](165-web-page-hides-prices-that-start-later.md).
 
 ## Symptom
 
@@ -29,7 +29,7 @@ Reproduced with a fake Apple, by REST and MCP. The only price for Germany starts
 - `assert_subscription_prices_synced` hands those prices to the apply, which uses them for the ±50% check. The reason of a skipped country names the start date.
 - `force` still applies the price. An accepted price is sent undated as before, so it is the country's opening price. The later price is not touched, so it should replace the applied one on its date. That Apple accepts an undated price beside a later one is an assumption, not tried against the live API.
 - Not covered: a country with only the monthly plan has no upfront price to compare with.
-- Not covered: the web page. Its preview knows no current price for such a country, so it says the limit cannot check it, shows no force button, and the toast after the apply names neither country nor date.
+- Not covered: the preview of the web page. It knows no current price for such a country, so it says the limit cannot check it and shows no force button. The offer after the apply came with [bug 165](165-web-page-hides-prices-that-start-later.md).
 - The check and the plan lookup of bug 120 share one read of the price list.
 
 ## Regression test

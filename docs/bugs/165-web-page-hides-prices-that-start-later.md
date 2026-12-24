@@ -1,19 +1,19 @@
 ---
 id: 165
 title: "The pricing page does not show a price that starts later, nor which countries an apply skipped"
-status: open
+status: fixed
 priority: p2
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-24
 source: bug 121 review
 repo: aso-light
-files: backend/app/api/v1/pricing.py, backend/app/schemas/pricing.py, frontend/src/components/pricing/PriceMultiplierPanel.tsx, frontend/src/components/pricing/PriceGrid.tsx, frontend/src/types/index.ts, frontend/src/lib/resultToasts.ts
+files: frontend/src/lib/forceSkipped.ts, frontend/src/lib/resultToasts.ts, frontend/src/lib/confirm.tsx, frontend/src/pages/PricingPage.tsx, backend/app/api/v1/pricing.py, backend/app/mcp/tools/pricing.py, backend/tests/test_price_apply_outage.py
 release:
 ---
 
 # BUG 165 - The pricing page does not show a price that starts later
 
-> **TL;DR** — If a country's only price at Apple starts later, the web page shows no current price and offers no force button. The apply then skips the country and only says "1 skipped". Until fixed, use `force` through the API or an AI agent.
+> **TL;DR** — If a country's only price at Apple starts later, the apply skipped the country and the page only said "1 skipped". It now names each skipped country with the reason and the date, and asks whether to send those prices anyway. Nothing to do.
 
 ## Symptom
 
@@ -25,11 +25,16 @@ The preview knows only stored prices, and a sync stores none before the start da
 
 ## Fix
 
-- Show the countries and reasons from `skipped_items` after an apply, for subscriptions and in-app purchases.
-- Offer to send the skipped countries again with `force`, or show the upcoming price and its date in the preview so that the existing force button appears.
+- The message after an apply names the skipped countries and the reasons, up to three.
+- After an apply that skipped countries, a window lists all of them with the old price, the new price and the reason, for subscriptions and in-app purchases. Confirming sends exactly these prices again with `force`, without the free trial. The countries the preview already marked as skipped are not sent, as before, so they are not in this list.
+- The window does not open if the page was left during the apply or another question is open. The message still appears; sync the prices, then preview and apply again to get the offer.
+- A country whose stored price is unreadable is not offered: `force` does not help there.
+- The "Not tried" line of [bug 154](154-price-writes-keep-trying-during-an-outage.md) and the failure that stopped the apply come first in `errors`, by REST and MCP, so the message always shows them.
 
-- Show the "Not tried" line of [bug 154](154-price-writes-keep-trying-during-an-outage.md) always. The message lists only the first three errors (`MAX_LISTED_ERRORS` in `resultToasts.ts`), so it can be hidden.
+Not changed: the preview still shows no current price for such a country.
 
 ## Regression test
 
-The text built from an answer with a skipped country names the country and the reason.
+- `frontend/src/lib/forceSkipped.test.ts`: only the skipped prices are offered, all are named, unreadable prices are not offered, and an open question is not replaced.
+- `frontend/src/lib/resultToasts.test.ts`: the message names the country and the reason.
+- `backend/tests/test_price_apply_outage.py`: the failure that stopped the apply and the "Not tried" line come before earlier errors.

@@ -934,7 +934,8 @@ async def apply_subscription_prices(
 
         if left:
             failed += len(left)
-            errors.append(not_tried(left))
+            # The last error is the one that stopped the loop. Clients show only the first few.
+            errors[:0] = [errors.pop(), not_tried(left)]
 
         free_trial = FreeTrialResult()
         if body.intro_offer is not None:

@@ -85,6 +85,18 @@ describe("priceApplyToast", () => {
     expect(toast.message).toContain("DE: still changes");
   });
 
+  it("names the skipped countries and the reasons", () => {
+    const toast = priceApplyToast({
+      ...applied,
+      skipped: 1,
+      skipped_items: [
+        { territory_code: "DE", reason: "starts on 2027-03-01", current_price: 9.99, new_price: 3.99, diff_percent: -60 },
+      ],
+    });
+    expect(toast.color).toBe("yellow");
+    expect(toast.message).toContain("1 skipped: DE: starts on 2027-03-01");
+  });
+
   it("falls back to the failed count when the intro offer error is empty", () => {
     const toast = priceApplyToast({
       ...applied,

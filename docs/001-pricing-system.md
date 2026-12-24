@@ -228,7 +228,7 @@ When applying prices, each territory is checked against current prices:
 | Price increase | > +50% | Territory skipped, unless the item has `force` |
 | Price decrease | > -50% | Territory skipped, unless the item has `force` |
 
-The safety check uses `nearest_apple_price` (or `suggested_price` as fallback when no Apple price tier is cached). Skipped territories are reported in the apply response with reason, current price, new price, and diff percent.
+The safety check uses `nearest_apple_price` (or `suggested_price` as fallback when no Apple price tier is cached). Skipped territories are reported in the apply response with reason, current price, new price, and diff percent. The Pricing page then lists them and offers to send them again with `force`.
 
 **File**: `backend/app/api/v1/pricing.py` — `apply_subscription_prices()`, `apply_iap_prices()`
 

@@ -36,7 +36,10 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+// A question can also come from a finished request. It must not replace the one being answered,
+// or a click meant for the first would confirm the second.
 export function confirmAction(request: ConfirmRequest): void {
+  if (state.opened) return;
   setState({ opened: true, request });
 }
 
@@ -77,7 +80,9 @@ export function ConfirmDialog() {
       zIndex={getDefaultZIndex("popover")}
     >
       <Stack>
-        <Text size="sm">{request?.message}</Text>
+        <Text size="sm" style={{ whiteSpace: "pre-line" }}>
+          {request?.message}
+        </Text>
         <Group justify="flex-end">
           <Button
             variant="subtle"

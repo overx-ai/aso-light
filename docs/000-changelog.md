@@ -12,6 +12,9 @@ updated: 2026-12-24
 
 ## [Unreleased]
 
+### Fixed — an apply names the countries it skipped (2026-12-24)
+- After a price apply, the Pricing page names each skipped country with the reason and offers to send those prices anyway; after an outage, the failure and the countries not tried are named first ([bug 165](bugs/165-web-page-hides-prices-that-start-later.md)).
+
 ### Fixed — "Sync Price Tiers" loads old lists again (2026-12-24)
 - Lists of possible App Store prices that are empty or older than 30 days are loaded again; an empty answer from Apple no longer replaces a full list ([bug 164](bugs/164-cached-price-lists-are-never-loaded-again.md)).
 

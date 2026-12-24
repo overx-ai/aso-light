@@ -58,7 +58,9 @@ export function priceApplyToast(result: PriceApplyResponse): ResultToast {
       `Applied ${result.applied} price(s) to App Store Connect.`,
       result.failed > 0 && `${result.failed} failed.`,
       result.skipped > 0 &&
-        `${result.skipped} skipped (exceeded safety limit).`,
+        `${result.skipped} skipped: ${listErrors(
+          result.skipped_items.map((s) => `${s.territory_code}: ${s.reason}`),
+        )}.`,
       result.errors.length > 0 && listErrors(result.errors),
       notices.length > 0 && listErrors(notices),
       introFailed &&
